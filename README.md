@@ -4,7 +4,7 @@
 
 Stremio Neo is a free, unofficial upgrade for the Stremio app: a new look, trailers everywhere, and no more picking through stream lists. Same account, same add-ons.
 
-**[⬇ Download for Windows](https://github.com/jeromenicholas07/stremio-neo/releases/latest/download/StremioNeo.exe)** · [Mac](https://github.com/jeromenicholas07/stremio-neo/releases/latest/download/StremioNeo-mac.zip) · [iPhone / iPad](docs/GUIDE.md#iphone-and-ipad) · [Try in browser](https://jeromenicholas07.github.io/stremio-neo/#/)
+**[⬇ Download for Windows](https://github.com/jeromenicholas07/stremio-neo/releases/latest/download/StremioNeo.exe)** · [Mac](docs/GUIDE.md#mac) · [iPhone / iPad](docs/GUIDE.md#iphone-and-ipad) · [Try in browser](https://jeromenicholas07.github.io/stremio-neo/#/)
 
 ![Stremio Neo home screen](screenshots/neo-home.jpg)
 
@@ -43,7 +43,7 @@ That's it. Neo updates itself, and adds a **Stremio Neo** entry to your Start Me
 |---|---|---|
 | **Windows** | Everything | [`StremioNeo.exe`](https://github.com/jeromenicholas07/stremio-neo/releases/latest/download/StremioNeo.exe) |
 | **iPhone / iPad** | Interface, Auto-Pick, Trakt (debrid streams only) | [Add to Home Screen](docs/GUIDE.md#iphone-and-ipad) |
-| **Mac** | Interface, Auto-Pick, Trakt (new, lightly tested) | [`StremioNeo-mac.zip`](https://github.com/jeromenicholas07/stremio-neo/releases/latest/download/StremioNeo-mac.zip) |
+| **Mac** | Interface, Auto-Pick, Trakt (new, lightly tested) | [One Terminal command](docs/GUIDE.md#mac) |
 
 ## More
 
