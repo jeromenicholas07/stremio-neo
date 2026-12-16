@@ -37,7 +37,7 @@ You get watchlist, rating and history sync, scrobbling, and home rows such as Re
 
 ## Mac
 
-1. Install [Stremio](https://www.stremio.com/downloads) into Applications and sign in once.
+1. Install [Stremio](https://www.stremio.com/downloads) into Applications, sign in once, then quit it (⌘Q).
 2. Open **Terminal** (press ⌘ Space, type `Terminal`, press Return), paste this line and press Return:
 
    ```
