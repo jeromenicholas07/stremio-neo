@@ -43,7 +43,7 @@ That's it. Neo updates itself, and adds a **Stremio Neo** entry to your Start Me
 |---|---|---|
 | **Windows** | Everything | [`StremioNeo.exe`](https://github.com/jeromenicholas07/stremio-neo/releases/latest/download/StremioNeo.exe) |
 | **iPhone / iPad** | Interface, Auto-Pick, Trakt (debrid streams only) | [Add to Home Screen](docs/GUIDE.md#iphone-and-ipad) |
-| **Mac** | Interface, Auto-Pick, Trakt (new, lightly tested) | [One Terminal command](docs/GUIDE.md#mac) |
+| **Mac** | Interface, Auto-Pick, Trakt (new, lightly tested) | [Download, allow once](docs/GUIDE.md#mac) |
 
 ## More
 

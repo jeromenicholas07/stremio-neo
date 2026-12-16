@@ -37,22 +37,22 @@ You get watchlist, rating and history sync, scrobbling, and home rows such as Re
 
 ## Mac
 
-1. Install [Stremio](https://www.stremio.com/downloads) into Applications, sign in once, then quit it (⌘Q).
-2. Open **Terminal** (press ⌘ Space, type `Terminal`, press Return), paste this line and press Return:
+No Terminal needed. It takes about two minutes, and macOS asks you to allow Stremio Neo once.
 
-   ```
-   curl -fsSL https://raw.githubusercontent.com/jeromenicholas07/stremio-neo/main/mac/install.sh | bash
-   ```
+1. **Get Stremio.** Download it from [stremio.com/downloads](https://www.stremio.com/downloads), drag it into **Applications**, open it and sign in. Then quit it (press ⌘Q).
+2. **Get Stremio Neo.** Download [`StremioNeo-mac.zip`](https://github.com/jeromenicholas07/stremio-neo/releases/latest/download/StremioNeo-mac.zip). Safari unzips it for you; in Chrome, double-click the zip in your Downloads folder. Drag **Stremio Neo** into **Applications**.
+3. **Open it once.** Double-click **Stremio Neo** in Applications. macOS says it can't check the app for malware. That's expected, because Stremio Neo is free and isn't registered with Apple. Click **Done**.
+4. **Allow it.** Click the Apple menu (top-left corner) → **System Settings** → **Privacy & Security**. Scroll down to *"Stremio Neo" was blocked* and click **Open Anyway**. Enter your Mac password (or use Touch ID), then click **Open Anyway** once more.
 
-   It puts **Stremio Neo** in Applications and opens it. From then on, open it from Applications or Launchpad. Run the same line again to update.
+Stremio opens with the Neo interface. From now on, open **Stremio Neo** rather than Stremio. Dragging it to the Dock makes that easy.
 
-**Why Terminal?** Stremio Neo isn't notarised by Apple, so macOS blocks it when it comes from a browser download ("Apple could not verify…"). The Terminal install doesn't get that flag. If you'd rather download by hand:
+- No **Open Anyway** button? It only shows for about an hour after step 3. Do step 3 again, then step 4.
+- On macOS 14 or older, step 4 is simpler: right-click **Stremio Neo**, choose **Open**, then **Open**.
+- Comfortable with Terminal? This one line does steps 2 to 4 for you (every Mac already has what it needs):
 
-1. Download [`StremioNeo-mac.zip`](https://github.com/jeromenicholas07/stremio-neo/releases/latest/download/StremioNeo-mac.zip), unzip it and drag **Stremio Neo** into Applications.
-2. Double-click it. When macOS says it can't verify the app, click **Done**.
-3. Open **System Settings → Privacy & Security**, scroll down to *"Stremio Neo" was blocked*, click **Open Anyway**, then **Open Anyway** again and enter your password.
-
-On macOS 14 or older, right-click **Stremio Neo** and choose **Open** instead of step 3.
+  ```
+  curl -fsSL https://raw.githubusercontent.com/jeromenicholas07/stremio-neo/main/mac/install.sh | bash
+  ```
 
 The Mac build opens Stremio with the Neo interface. It doesn't include the helper services the Windows launcher runs, so the subtitle-sync speed-up, blocked-file check and optional extras are Windows only. It is new and lightly tested; please [open an issue](https://github.com/jeromenicholas07/stremio-neo/issues) if it doesn't start.
 
