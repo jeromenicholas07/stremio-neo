@@ -52,12 +52,12 @@ class StremioLauncher
     }
 
     // The Trakt session lives here as well as in the webview's localStorage.
-    // localStorage sits inside the Stremio install directory
-    // (Programs\Stremio\stremio-shell-ng.exe.WebView2\...), so anything that
-    // resets that profile -- a repair install, a move, clearing site data --
-    // silently signs the user out. This copy is under the launcher's own
-    // shared dir, which survives payload version bumps and Stremio reinstalls
-    // alike, and is what the UI restores from when localStorage comes up empty.
+    // localStorage sits in the browser profile (see NeoProfileDir), so anything
+    // that resets that profile -- clearing site data, a lost or damaged
+    // profile -- silently signs the user out. This copy is a plain file under
+    // the launcher's own shared dir, which survives payload version bumps and
+    // Stremio reinstalls alike, and is what the UI restores from when
+    // localStorage comes up empty.
     //
     // Encrypted with DPAPI under the current user account: a refresh token is
     // a long-lived credential and shouldn't sit in plaintext on disk.
@@ -92,14 +92,27 @@ class StremioLauncher
         // Kill any previous instances and free ports
         KillExisting();
 
-        // Find Stremio Shell
+        // Find Stremio Shell: Stremio Neo's own copy first, then a regular
+        // Stremio install.
         string shell = FindShell();
         if (shell == null)
         {
-            Console.WriteLine("Stremio not found. Install from https://www.stremio.com/downloads");
-            Console.WriteLine("Press any key to exit...");
-            Console.ReadKey();
+            Console.WriteLine("Stremio not found.");
+            ShowError("Stremio Neo couldn't find Stremio.\n\n"
+                + "Open Stremio Neo again (StremioNeo.exe) and it will set Stremio up.");
             return 1;
+        }
+
+        // The browser profile: Stremio sign-in, Neo's settings, Skip Intro
+        // data. KillExisting above has already closed any shell using it.
+        string profile = EnsureNeoProfile();
+        if (profile == null)
+        {
+            // The old profile couldn't be moved over this time. Run the regular
+            // Stremio with its own profile, exactly as launches did before Neo
+            // had one, so nobody is signed out; the move is retried next start.
+            string regular = FindRegularShell();
+            if (regular != null) shell = regular;
         }
 
         string stremioDir = Path.GetDirectoryName(shell);
@@ -169,7 +182,17 @@ class StremioLauncher
         Console.WriteLine("[OK] Launching Stremio...");
         Console.WriteLine("[INFO] URL: " + webuiUrl);
         string shellArgs = "--webui-url=" + webuiUrl + " --development";
-        var proc = Process.Start(shell, shellArgs);
+        var shellStart = new ProcessStartInfo(shell, shellArgs)
+        {
+            UseShellExecute = false,
+            WorkingDirectory = stremioDir
+        };
+        // WebView2 reads this when the app names no profile folder itself,
+        // which stremio-shell-ng doesn't.
+        if (profile != null) shellStart.EnvironmentVariables["WEBVIEW2_USER_DATA_FOLDER"] = profile;
+        Console.WriteLine("[INFO] Shell: " + shell);
+        Console.WriteLine("[INFO] Profile: " + (profile ?? "(Stremio's own, next to the shell)"));
+        var proc = Process.Start(shellStart);
 
         // A shell that exits straight away hasn't failed -- it found a peer on
         // the single-instance pipe, handed our arguments over and quit, leaving
@@ -182,7 +205,7 @@ class StremioLauncher
                 + (SHELL_FORWARD_GRACE_MS / 1000.0) + "s or less (code " + proc.ExitCode
                 + ") - another Stremio instance took our arguments. Retrying...");
             KillStremioShell();
-            proc = Process.Start(shell, shellArgs);
+            proc = Process.Start(shellStart);
         }
 
         // Maximize window + apply dark title bar once the main window appears.
@@ -678,7 +701,26 @@ class StremioLauncher
 
     // ── Find Stremio / FFmpeg ────────────────────────────────
 
+    // Stremio Neo's own copy of Stremio, which StremioNeo.exe sets up and
+    // updates (EnsurePrivateStremio in StremioLauncherFULL.cs). It only counts
+    // once its ready marker is written: a half-finished setup has none.
+    static string NeoStremioShell()
+    {
+        string dir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "StremioLauncherFULL", "stremio");
+        string exe = Path.Combine(dir, "stremio-shell-ng.exe");
+        if (File.Exists(exe) && File.Exists(Path.Combine(dir, ".neo-ready"))) return exe;
+        return null;
+    }
+
     static string FindShell()
+    {
+        return NeoStremioShell() ?? FindRegularShell();
+    }
+
+    // A regular Stremio install, as the Stremio installer lays it out.
+    static string FindRegularShell()
     {
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         string progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
@@ -694,6 +736,110 @@ class StremioLauncher
         foreach (var c in candidates)
             if (File.Exists(c)) return c;
         return null;
+    }
+
+    // ── Browser profile ──────────────────────────────────────
+    //
+    // WebView2 keeps its profile (cookies, localStorage, IndexedDB: the Stremio
+    // sign-in, Neo's settings, Skip Intro data) next to the exe unless told
+    // otherwise, in <exe>.WebView2. Neo gives the shell a profile of its own
+    // under the shared dir instead, so it stays put whichever copy of Stremio
+    // runs, and survives Neo's copy being replaced and the regular Stremio
+    // being uninstalled (whose uninstaller offers to delete its folder).
+
+    static string NeoProfileDir()
+    {
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "StremioLauncherFULL", "shared", "webview-profile");
+    }
+
+    // Folders in a WebView2 profile that only hold caches. They are most of
+    // its size (gigabytes after a while) and are rebuilt on demand, so the
+    // one-time move leaves them behind.
+    static readonly string[] ProfileCacheDirs = {
+        "Cache", "Code Cache", "GPUCache", "Service Worker", "DawnCache",
+        "DawnWebGPUCache", "DawnGraphiteCache", "GraphiteDawnCache", "GrShaderCache",
+        "GPUPersistentCache", "ShaderCache", "Crashpad", "component_crx_cache",
+        "extensions_crx_cache"
+    };
+
+    // Returns the profile folder to hand the shell, or null when the old
+    // profile exists but couldn't be copied this time.
+    static string EnsureNeoProfile()
+    {
+        string profile = NeoProfileDir();
+        if (Directory.Exists(profile)) return profile;
+
+        // First start with a profile of our own: bring over the one the
+        // regular Stremio has been using, so nobody is signed out or loses
+        // their settings. The original is left as it was.
+        string regular = FindRegularShell();
+        string old = regular != null ? regular + ".WebView2" : null;
+        string tmp = profile + ".tmp";
+        try
+        {
+            if (old == null || !Directory.Exists(old))
+            {
+                Directory.CreateDirectory(profile);
+                return profile;
+            }
+            if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+            CopyProfile(old, tmp);
+            Directory.Move(tmp, profile);
+            Console.WriteLine("[OK] Browser profile copied from " + old + " to " + profile);
+            return profile;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("[WARN] Browser profile not moved yet (" + ex.Message + ")");
+            try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch { }
+            return null;
+        }
+    }
+
+    static void CopyProfile(string src, string dst)
+    {
+        Directory.CreateDirectory(dst);
+        foreach (string file in Directory.GetFiles(src))
+        {
+            CopyFileRetrying(file, Path.Combine(dst, Path.GetFileName(file)));
+        }
+        foreach (string sub in Directory.GetDirectories(src))
+        {
+            string name = Path.GetFileName(sub);
+            if (Array.IndexOf(ProfileCacheDirs, name) >= 0) continue;
+            CopyProfile(sub, Path.Combine(dst, name));
+        }
+    }
+
+    // A shell killed a moment ago can leave its WebView2 processes holding
+    // profile files for a second or two.
+    static void CopyFileRetrying(string src, string dst)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Copy(src, dst, true);
+                return;
+            }
+            catch (IOException)
+            {
+                if (attempt >= 5) throw;
+                Thread.Sleep(1000);
+            }
+        }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
+
+    // The launcher has no console, so anything the user must see goes in a
+    // message box.
+    static void ShowError(string text)
+    {
+        try { MessageBoxW(IntPtr.Zero, text, "Stremio Neo", 0x10 /* MB_ICONERROR */); } catch { }
     }
 
     static string FindFFmpeg(string stremioDir)

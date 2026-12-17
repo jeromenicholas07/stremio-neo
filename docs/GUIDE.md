@@ -4,15 +4,17 @@
 
 ## Setup
 
-About ten minutes. Steps 1 to 3 must be done on a computer, even if you mainly want Neo on your iPhone.
+About ten minutes on a Windows PC (on a Mac, see [Mac](#mac)). You don't need to install Stremio: Stremio Neo sets up its own copy of the official Stremio app.
 
-1. **Install Stremio** from [stremio.com/downloads](https://www.stremio.com/downloads). This is the official app; Neo runs inside it.
-2. **Create a Stremio account** (Sign up, or Log in). It stores your library, add-ons and settings.
-3. **Add your add-ons.** Stremio has nothing to play on its own. Open **Add-ons**, install the ones you trust, and click **Configure** on any that need a key. Add-ons are saved to your account, so you only do this once.
-4. **Download [`StremioNeo.exe`](https://github.com/jeromenicholas07/stremio-neo/releases/latest/download/StremioNeo.exe)** and save it somewhere permanent.
-5. **Double-click it.** Windows shows a blue "Windows protected your PC" box the first time because the file isn't code-signed: click **More info**, then **Run anyway**.
+1. **Download [`StremioNeo.exe`](https://github.com/jeromenicholas07/stremio-neo/releases/latest/download/StremioNeo.exe)** and save it somewhere permanent.
+2. **Double-click it.** Windows shows a blue "Windows protected your PC" box the first time because the file isn't code-signed: click **More info**, then **Run anyway**.
+3. **Let it set up (first time only).** If Stremio is already on the PC, Neo copies it, along with your sign-in and settings. Otherwise it downloads Stremio from Stremio's own site (about 75 MB, a minute or two).
+4. **Sign in, or create a Stremio account.** It stores your library, add-ons and settings.
+5. **Add your add-ons.** Stremio has nothing to play on its own. Open **Add-ons**, install the ones you trust, and click **Configure** on any that need a key. Add-ons are saved to your account, so you only do this once.
 
-Keep the launcher running while you watch; closing it closes Stremio. Neo updates itself on every start.
+Open Neo from the **Stremio Neo** entry in the Start Menu. Keep it running while you watch; closing it closes Stremio. Neo keeps itself and its copy of Stremio up to date.
+
+**Had the regular Stremio app?** Once Neo has opened, you can uninstall Stremio (**Settings → Apps → Installed apps → Stremio → Uninstall**). Neo keeps its own copy, and your sign-in. When the uninstaller asks about Stremio's data folder, either answer is fine.
 
 ## Auto-Pick
 
@@ -62,7 +64,7 @@ The Mac app plays torrents and debrid streams through Stremio's own streaming se
 
 ## iPhone and iPad
 
-Nothing to install from the App Store. First do Setup steps 1 to 3 on a computer.
+Nothing to install from the App Store. First do [Setup](#setup) on a computer, so your account has its add-ons.
 
 1. In **Safari**, open [jeromenicholas07.github.io/stremio-neo](https://jeromenicholas07.github.io/stremio-neo/#/).
 2. Tap **Share → Add to Home Screen → Add**.
@@ -85,8 +87,8 @@ Off by default, under **Settings → Modern UI**: torrent search results in Sear
 | Nothing plays | That's the add-on side. Check your add-ons are still installed and configured. |
 | Auto-Pick chose the wrong stream | Reorder or switch off sources and qualities, or turn Auto-Pick off for that show. |
 | I had the older "Stremio Custom UI" launcher | It updates itself to Neo on its next start. If it opens blank, download `StremioNeo.exe`. |
-| Start over | Delete `%LOCALAPPDATA%\StremioLauncherFULL`. The next launch rebuilds it. |
-| Remove it | Delete that folder, `StremioNeo.exe` and the **Stremio Neo** Start Menu entry. Stremio itself is untouched. |
+| Start over | Delete `%LOCALAPPDATA%\StremioLauncherFULL`. The next launch sets everything up again; you'll need to sign in again. |
+| Remove it | Delete that folder (it holds Neo's copy of Stremio too), `StremioNeo.exe`, and the **Stremio Neo** Start Menu entry. A regular Stremio install, if you kept one, is untouched. |
 | iPhone: no "Add to Home Screen" | You're not in Safari. |
 | iPhone: sound but no picture | Tap the **Infuse** or **VLC** button in the player. |
 

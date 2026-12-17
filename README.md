@@ -31,17 +31,17 @@ Stremio Neo is a free, unofficial upgrade for the Stremio app: a new look, trail
 
 ## Install (Windows)
 
-1. Install [Stremio](https://www.stremio.com/downloads) and sign in.
-2. Download [`StremioNeo.exe`](https://github.com/jeromenicholas07/stremio-neo/releases/latest/download/StremioNeo.exe) and keep it somewhere permanent.
-3. Double-click it. On the blue Windows warning, click **More info → Run anyway**.
+1. Download [`StremioNeo.exe`](https://github.com/jeromenicholas07/stremio-neo/releases/latest/download/StremioNeo.exe) and keep it somewhere permanent.
+2. Double-click it. On the blue Windows warning, click **More info → Run anyway**.
+3. Sign in with your Stremio account.
 
-That's it. Neo updates itself, and adds a **Stremio Neo** entry to your Start Menu.
+That's it. You don't need to install Stremio: the first time, Neo sets up its own copy (copying the Stremio you have, or downloading it from Stremio). Neo updates itself, and adds a **Stremio Neo** entry to your Start Menu.
 
 ## Platforms
 
 | | Works | Get it |
 |---|---|---|
-| **Windows** | Everything | [`StremioNeo.exe`](https://github.com/jeromenicholas07/stremio-neo/releases/latest/download/StremioNeo.exe) |
+| **Windows** | Everything; sets up its own Stremio | [`StremioNeo.exe`](https://github.com/jeromenicholas07/stremio-neo/releases/latest/download/StremioNeo.exe) |
 | **iPhone / iPad** | Interface, Auto-Pick, Trakt (debrid streams only) | [Add to Home Screen](docs/GUIDE.md#iphone-and-ipad) |
 | **Mac** | Interface, Auto-Pick, Trakt; sets up its own Stremio | [Download, allow once](docs/GUIDE.md#mac) |
 

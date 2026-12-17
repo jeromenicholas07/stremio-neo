@@ -5,6 +5,10 @@
 // %LOCALAPPDATA%\StremioLauncherFULL\<version>\, then starts all services.
 // Subsequent runs skip downloads and go straight to launching.
 //
+// It also keeps Stremio Neo's own copy of the official Stremio app in
+// %LOCALAPPDATA%\StremioLauncherFULL\stremio\ (see EnsurePrivateStremio), so
+// nobody has to install Stremio separately.
+//
 // Deployable via GitHub Pages alongside the web UI. No CI required — compile
 // locally with:
 //   csc.exe /target:winexe /out:StremioLauncherFULL.exe ^
@@ -25,8 +29,10 @@ using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 class StremioLauncherFULL
@@ -43,7 +49,7 @@ class StremioLauncherFULL
     // with the freshly-downloaded exe and relaunches. Bump this whenever you
     // ship a new StremioLauncherFULL.exe — and update the same value in the
     // version file deployed to gh-pages (the deploy script handles this).
-    const string LAUNCHER_VERSION = "2026-11-23-incognito-favcache";
+    const string LAUNCHER_VERSION = "2026-12-17-standalone";
 
     // Bump BASE_LAUNCHER_VERSION whenever StremioLauncher.exe changes. We
     // write this string into <rootDir>\StremioLauncher.version on a fresh
@@ -51,7 +57,7 @@ class StremioLauncherFULL
     // on disk differs we re-download just the base launcher. This is the
     // same pattern as ADDON_VERSION below — small targeted update, no
     // full re-install.
-    const string BASE_LAUNCHER_VERSION = "2026-11-18-credits-gpu";
+    const string BASE_LAUNCHER_VERSION = "2026-12-17-standalone";
 
     // Bump ADDON_VERSION on every addon code change. The launcher checks
     // <rootDir>\stremio-adult-addon\.addon-version against this on every
@@ -85,12 +91,26 @@ class StremioLauncherFULL
     const int FLARESOLVERR_PORT = 8191;
 
     // Authenticode subject on every official Stremio binary. We only execute a
-    // staged installer out of %TEMP% if it's signed by this publisher — see
-    // CheckStremioAppUpdate.
+    // Stremio installer if it's signed by this publisher — see
+    // CheckStremioAppUpdate and InstallStremioFresh.
     const string STREMIO_SIGNER = "Smart Code OOD";
     // Stremio's installer is ~73MB and unpacks a 115MB libmpv; five minutes is
     // slow-disk headroom, not an expected duration.
     const int STREMIO_INSTALL_TIMEOUT_MS = 5 * 60 * 1000;
+
+    // Stremio's own update service, the one stremio-shell-ng asks. It names a
+    // descriptor that lists the current Windows installer and its sha256.
+    const string STREMIO_UPDATE_URL = "https://www.strem.io/updater/check?product=stremio-shell-ng";
+    // The only host an installer is fetched from.
+    const string STREMIO_DOWNLOAD_HOST = "dl.strem.io";
+    // Used when the update service can't be reached.
+    const string STREMIO_FALLBACK_SETUP_URL = "https://dl.strem.io/stremio-shell-ng/v5.0.29/StremioSetup-v5.0.29_x64.exe";
+    const string STREMIO_FALLBACK_SETUP_SHA256 = "3ab2ca140026cd02b28dce81df1b5cd84d38e688119c4361fa2e2e518ebe13b3";
+    // Stremio's installer (Inno Setup, fixed AppId) registers every install
+    // under this one key: the "Stremio" entry in Installed apps.
+    const string STREMIO_UNINSTALL_KEY = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\{DD3870DA-AF3C-4C73-B010-72944AB610C6}_is1";
+    // Written last into Neo's Stremio folder; StremioLauncher.cs checks for it.
+    const string STREMIO_READY_MARKER = ".neo-ready";
 
     static Process _prowlarrProc;
     static Process _addonProc;
@@ -171,16 +191,25 @@ class StremioLauncherFULL
             return 0;
         }
 
-        // Install any Stremio release the shell staged into %TEMP% on an
-        // earlier run, then (re)claim the Start Menu shortcuts. Order matters:
-        // the installer reclaims "Stremio.lnk" for the stock shell, so the
-        // shortcut pass has to come after it to undo that in the same launch.
-        CheckStremioAppUpdate();
-        EnsureShortcuts();
-
         string appRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "StremioLauncherFULL");
+
+        // Neo's own Stremio: first bring it up to any release the shell staged
+        // into %TEMP% on an earlier run, then make sure it exists at all (a
+        // failed update leaves no ready marker, so the setup redoes it). Then
+        // (re)claim the Start Menu shortcuts. Order matters: Stremio's
+        // installer writes "Stremio.lnk" for its own shell, so the shortcut
+        // pass has to come after it to undo that in the same launch.
+        CheckStremioAppUpdate(appRoot);
+        bool ownStremio = EnsurePrivateStremio(appRoot);
+        if (!ownStremio && FindRegularStremioDir() == null)
+        {
+            ShowError("Stremio Neo couldn't finish setting up.\n\n"
+                + "Check your internet connection, then open Stremio Neo again.");
+            return 1;
+        }
+        EnsureShortcuts(LauncherHome(appRoot));
         string rootDir = Path.Combine(appRoot, PAYLOAD_VERSION);
         // Shared state that must survive version bumps. Prowlarr's DB holds
         // the user's configured indexers, API keys, and app-sync profiles —
@@ -798,23 +827,278 @@ class StremioLauncherFULL
     // flag on [Run] entries means silent mode also skips the vanilla relaunch),
     // then make sure the shortcuts point back here.
 
+    // ── Neo's own Stremio ────────────────────────────────────
+    //
+    // Stremio Neo runs a private copy of the official Stremio app from
+    // %LOCALAPPDATA%\StremioLauncherFULL\stremio, so the regular Stremio can be
+    // uninstalled and nobody has to install it first. The copy comes from the
+    // regular install when there is one (a plain file copy), otherwise from
+    // Stremio's own signed installer, run silently into our folder. Neo's
+    // browser profile is moved separately, by StremioLauncher.cs.
+
+    static string PrivateStremioDir(string appRoot)
+    {
+        return Path.Combine(appRoot, "stremio");
+    }
+
+    static bool HasStremioFiles(string dir)
+    {
+        foreach (string name in new[] { "stremio-shell-ng.exe", "stremio-runtime.exe", "server.js", "libmpv-2.dll" })
+        {
+            if (!File.Exists(Path.Combine(dir, name))) return false;
+        }
+        return true;
+    }
+
+    static bool PrivateStremioReady(string dir)
+    {
+        return File.Exists(Path.Combine(dir, STREMIO_READY_MARKER)) && HasStremioFiles(dir);
+    }
+
+    /// <summary>A regular Stremio install's folder, or null.</summary>
+    static string FindRegularStremioDir()
+    {
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string progX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        string[] candidates = {
+            Path.Combine(local, "Programs", "Stremio"),
+            Path.Combine(local, "Programs", "LNV", "Stremio-4"),
+            Path.Combine(progFiles, "Stremio"),
+            Path.Combine(progX86, "Stremio"),
+        };
+        foreach (string dir in candidates)
+        {
+            if (File.Exists(Path.Combine(dir, "stremio-shell-ng.exe"))) return dir;
+        }
+        return null;
+    }
+
     /// <summary>
-    /// Install a newer Stremio release if its installer is already sitting in
-    /// %TEMP%, staged there by the shell's auto-updater on a previous run.
-    /// Runs before anything else starts, so no Stremio process holds a lock.
-    /// Every failure path is non-fatal — we log and boot on the old version.
+    /// Make sure Neo's own Stremio exists. Returns false if it doesn't and
+    /// couldn't be set up; the base launcher then falls back to a regular
+    /// install, if any.
     /// </summary>
-    static void CheckStremioAppUpdate()
+    static bool EnsurePrivateStremio(string appRoot)
+    {
+        string dir = PrivateStremioDir(appRoot);
+        if (PrivateStremioReady(dir)) return true;
+
+        string regular = FindRegularStremioDir();
+        Console.WriteLine("[stremio-setup] " + (regular != null ? "copying " + regular : "downloading Stremio")
+            + " -> " + dir);
+        using (var ui = SetupWindow.Open(regular != null
+            ? "Setting up Stremio Neo (first time only)..."
+            : "Setting up Stremio Neo. This happens once and takes a minute or two."))
+        {
+            try
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                Directory.CreateDirectory(dir);
+                if (regular != null) CopyStremioProgram(regular, dir);
+                else InstallStremioFresh(dir, ui);
+                if (!HasStremioFiles(dir)) throw new Exception("Stremio's files are missing after setup");
+                File.WriteAllText(Path.Combine(dir, STREMIO_READY_MARKER), DateTime.UtcNow.ToString("o"));
+                Console.WriteLine("[stremio-setup] done");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[stremio-setup] FAILED: " + ex.Message);
+                return false;
+            }
+        }
+    }
+
+    // Everything Stremio's installer puts in its folder, minus its
+    // uninstaller, its browser profile (<exe>.WebView2) and any launcher exe
+    // someone saved there. Reading files a running Stremio has open is fine.
+    static readonly string[] NotStremioFiles = {
+        "StremioCustom.exe", "StremioNeo.exe", "StremioLauncher.exe", "StremioLauncherFULL.exe"
+    };
+
+    static void CopyStremioProgram(string src, string dst)
+    {
+        foreach (string file in Directory.GetFiles(src))
+        {
+            string name = Path.GetFileName(file);
+            if (name.StartsWith("unins", StringComparison.OrdinalIgnoreCase)) continue;
+            bool skip = false;
+            foreach (string n in NotStremioFiles)
+            {
+                if (string.Equals(name, n, StringComparison.OrdinalIgnoreCase)) skip = true;
+            }
+            if (skip) continue;
+            File.Copy(file, Path.Combine(dst, name), true);
+        }
+        foreach (string sub in Directory.GetDirectories(src))
+        {
+            if (sub.EndsWith(".WebView2", StringComparison.OrdinalIgnoreCase)) continue;
+            CopyDirectory(sub, Path.Combine(dst, Path.GetFileName(sub)));
+        }
+    }
+
+    /// <summary>
+    /// Fresh PC: fetch the current official installer from Stremio's servers,
+    /// check it (sha256 from Stremio's update service, Authenticode signer)
+    /// and run it into Neo's folder. The installer also adds the WebView2
+    /// runtime if the PC lacks it.
+    /// </summary>
+    static void InstallStremioFresh(string dir, SetupWindow ui)
+    {
+        string url, sha256;
+        if (!LatestStremioSetup(out url, out sha256))
+        {
+            Console.WriteLine("[stremio-setup] update service unreachable, using the pinned installer");
+            url = STREMIO_FALLBACK_SETUP_URL;
+            sha256 = STREMIO_FALLBACK_SETUP_SHA256;
+        }
+
+        // A folder of our own: CheckStremioAppUpdate only looks in %TEMP% itself.
+        string work = Path.Combine(Path.GetTempPath(), "StremioNeo-setup");
+        if (Directory.Exists(work)) Directory.Delete(work, true);
+        Directory.CreateDirectory(work);
+        try
+        {
+            string setup = Path.Combine(work, Path.GetFileName(new Uri(url).AbsolutePath));
+            Console.WriteLine("[stremio-setup] downloading " + url);
+            DownloadWithProgress(url, setup, ui);
+            string actual = Sha256Hex(setup);
+            if (!string.Equals(actual, sha256, StringComparison.OrdinalIgnoreCase))
+                throw new Exception("installer checksum mismatch (" + actual + ")");
+            if (!IsSignedByStremio(setup))
+                throw new Exception("installer not signed by " + STREMIO_SIGNER);
+            ui.Status("Installing Stremio...");
+            RunStremioSetup(setup, dir);
+        }
+        finally
+        {
+            try { Directory.Delete(work, true); } catch { }
+        }
+    }
+
+    /// <summary>The current Windows installer's URL and sha256, per Stremio's update service.</summary>
+    static bool LatestStremioSetup(out string url, out string sha256)
+    {
+        url = null;
+        sha256 = null;
+        try
+        {
+            string check = GetTextIPv4(STREMIO_UPDATE_URL);
+            Match desc = Regex.Match(check, "\"versionDesc\"\\s*:\\s*\"([^\"]+)\"");
+            if (!desc.Success) return false;
+            string descriptor = GetTextIPv4(desc.Groups[1].Value);
+            foreach (Match item in Regex.Matches(descriptor, "\\{[^{}]*\\}"))
+            {
+                if (!Regex.IsMatch(item.Value, "\"os\"\\s*:\\s*\"windows\"")) continue;
+                Match u = Regex.Match(item.Value, "\"url\"\\s*:\\s*\"(https://[^\"]+)\"");
+                Match c = Regex.Match(item.Value, "\"checksum\"\\s*:\\s*\"([0-9a-fA-F]{64})\"");
+                if (!u.Success || !c.Success) continue;
+                var uri = new Uri(u.Groups[1].Value);
+                if (!string.Equals(uri.Host, STREMIO_DOWNLOAD_HOST, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!uri.AbsolutePath.EndsWith("_x64.exe", StringComparison.OrdinalIgnoreCase)) continue;
+                url = uri.AbsoluteUri;
+                sha256 = c.Groups[1].Value;
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("[stremio-setup] update service: " + ex.Message);
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Run an official Stremio installer silently into <paramref name="dir"/>.
+    ///
+    /// Stremio's installer registers every install under one fixed uninstall
+    /// key, shared with any regular Stremio on the PC. Left alone, it would
+    /// install over the regular Stremio instead (Inno Setup reuses the folder
+    /// that key names), and it would list Neo's copy in Installed apps as
+    /// "Stremio", where uninstalling it would break Neo. So the key is set
+    /// aside for the run and put back exactly as it was, or removed when there
+    /// was none.
+    /// </summary>
+    static void RunStremioSetup(string setup, string dir)
+    {
+        Dictionary<string, KeyValuePair<object, RegistryValueKind>> saved = ReadUninstallKey();
+        DeleteUninstallKey();
+        try
+        {
+            var psi = new ProcessStartInfo(setup,
+                "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCANCEL /SP- /DIR=\"" + dir + "\""
+                + " /MERGETASKS=\"!runapp,!desktopicon,!assoctorrent\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            var p = Process.Start(psi);
+            if (!p.WaitForExit(STREMIO_INSTALL_TIMEOUT_MS))
+                throw new Exception("installer still running after " + (STREMIO_INSTALL_TIMEOUT_MS / 1000) + "s");
+            if (p.ExitCode != 0)
+                throw new Exception("installer exited with code " + p.ExitCode);
+        }
+        finally
+        {
+            DeleteUninstallKey();
+            if (saved != null) WriteUninstallKey(saved);
+        }
+        // Its uninstaller has no Installed-apps entry to answer to any more.
+        foreach (string f in Directory.GetFiles(dir, "unins*"))
+        {
+            try { File.Delete(f); } catch { }
+        }
+    }
+
+    static Dictionary<string, KeyValuePair<object, RegistryValueKind>> ReadUninstallKey()
+    {
+        using (var k = Registry.CurrentUser.OpenSubKey(STREMIO_UNINSTALL_KEY))
+        {
+            if (k == null) return null;
+            var values = new Dictionary<string, KeyValuePair<object, RegistryValueKind>>();
+            foreach (string name in k.GetValueNames())
+            {
+                values[name] = new KeyValuePair<object, RegistryValueKind>(
+                    k.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames),
+                    k.GetValueKind(name));
+            }
+            return values;
+        }
+    }
+
+    static void DeleteUninstallKey()
+    {
+        try { Registry.CurrentUser.DeleteSubKeyTree(STREMIO_UNINSTALL_KEY, false); }
+        catch (Exception ex) { Console.WriteLine("[stremio-setup] WARN: uninstall key: " + ex.Message); }
+    }
+
+    static void WriteUninstallKey(Dictionary<string, KeyValuePair<object, RegistryValueKind>> values)
     {
         try
         {
-            Version installed = GetInstalledStremioVersion();
-            if (installed == null)
+            using (var k = Registry.CurrentUser.CreateSubKey(STREMIO_UNINSTALL_KEY))
             {
-                // No Stremio install detected at all — nothing to upgrade, and
-                // running an installer unattended here would be a surprise.
-                return;
+                foreach (var v in values) k.SetValue(v.Key, v.Value.Key, v.Value.Value);
             }
+        }
+        catch (Exception ex) { Console.WriteLine("[stremio-setup] WARN: couldn't restore uninstall key: " + ex.Message); }
+    }
+
+    /// <summary>
+    /// Update Neo's Stremio to a release the shell's own updater staged into
+    /// %TEMP% (StremioSetup-v*_x64.exe) on an earlier run. A regular Stremio
+    /// install is left alone: it updates itself when it runs.
+    /// </summary>
+    static void CheckStremioAppUpdate(string appRoot)
+    {
+        try
+        {
+            string dir = PrivateStremioDir(appRoot);
+            if (!PrivateStremioReady(dir)) return;
+            Version installed = ParseVersion(FileVersionInfo.GetVersionInfo(
+                Path.Combine(dir, "stremio-shell-ng.exe")).ProductVersion);
+            if (installed == null) return;
 
             string setup = null;
             Version staged = null;
@@ -837,79 +1121,135 @@ class StremioLauncherFULL
                 return;
             }
 
-            Console.WriteLine("[stremio-update] " + installed + " -> " + staged + ", installing silently...");
-            var psi = new ProcessStartInfo(setup,
-                "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /NOCANCEL /NOICONS")
+            Console.WriteLine("[stremio-update] " + installed + " -> " + staged + ", installing into " + dir);
+            // No marker while files are being replaced: if this fails half-way,
+            // EnsurePrivateStremio sets the copy up again from scratch.
+            File.Delete(Path.Combine(dir, STREMIO_READY_MARKER));
+            using (SetupWindow.Open("Updating Stremio..."))
             {
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            var p = Process.Start(psi);
-            if (!p.WaitForExit(STREMIO_INSTALL_TIMEOUT_MS))
-            {
-                Console.WriteLine("[stremio-update] WARN: installer still running after "
-                    + (STREMIO_INSTALL_TIMEOUT_MS / 1000) + "s — continuing without waiting");
-                return;
+                RunStremioSetup(setup, dir);
             }
-
-            if (p.ExitCode != 0)
-            {
-                Console.WriteLine("[stremio-update] WARN: installer exited with code " + p.ExitCode);
-                return;
-            }
-
-            Version now = GetInstalledStremioVersion();
-            Console.WriteLine("[stremio-update] done — now on " + (now != null ? now.ToString() : "(unknown)"));
+            if (!HasStremioFiles(dir)) throw new Exception("Stremio's files are missing after the update");
+            File.WriteAllText(Path.Combine(dir, STREMIO_READY_MARKER), DateTime.UtcNow.ToString("o"));
+            Console.WriteLine("[stremio-update] done — now on " + staged);
             try { File.Delete(setup); } catch { /* temp cleanup is best-effort */ }
         }
         catch (Exception ex)
         {
-            Console.WriteLine("[stremio-update] check failed: " + ex.Message);
+            Console.WriteLine("[stremio-update] failed: " + ex.Message);
         }
     }
 
-    /// <summary>
-    /// Installed Stremio version from the per-user Inno uninstall entry.
-    /// Looked up by DisplayName rather than a hardcoded AppId GUID so a
-    /// future re-key doesn't silently disable the updater.
-    /// </summary>
-    static Version GetInstalledStremioVersion()
+    // ── Downloads that prefer IPv4 ───────────────────────────
+    //
+    // Where DNS64 hands out a synthesized AAAA for a host but the NAT64 path
+    // behind it is dead, HttpWebRequest (no Happy Eyeballs) dials the IPv6
+    // address first and never gets past it. Every hop fails IPv6 outright when
+    // the host also has IPv4; redirects are followed by hand because the bind
+    // delegate belongs to one host's ServicePoint.
+
+    static IPEndPoint PreferIPv4(ServicePoint servicePoint, IPEndPoint remote, int retryCount)
+    {
+        if (remote.AddressFamily == AddressFamily.InterNetworkV6 && HostHasIPv4(servicePoint.Address.DnsSafeHost))
+        {
+            throw new SocketException((int)SocketError.AddressFamilyNotSupported);
+        }
+        return null;
+    }
+
+    static bool HostHasIPv4(string host)
     {
         try
         {
-            using (var uninstall = Registry.CurrentUser.OpenSubKey(
-                @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"))
+            foreach (IPAddress a in Dns.GetHostAddresses(host))
             {
-                if (uninstall == null) return null;
-                foreach (string name in uninstall.GetSubKeyNames())
-                {
-                    using (var k = uninstall.OpenSubKey(name))
-                    {
-                        if (k == null) continue;
-                        string display = k.GetValue("DisplayName") as string;
-                        if (display == null || !display.StartsWith("Stremio", StringComparison.OrdinalIgnoreCase))
-                            continue;
-
-                        Version v = ParseVersion(k.GetValue("DisplayVersion") as string);
-                        if (v != null) return v;
-                    }
-                }
+                if (a.AddressFamily == AddressFamily.InterNetwork) return true;
             }
         }
-        catch { /* fall through to the exe probe */ }
+        catch { }
+        return false;
+    }
 
-        // Fallback: read it straight off the shell binary.
+    static HttpWebResponse OpenIPv4(string url)
+    {
+        for (int hop = 0; hop < 6; hop++)
+        {
+            var uri = new Uri(url);
+            if (uri.Scheme != Uri.UriSchemeHttps) throw new WebException("refusing non-HTTPS URL " + url);
+            var wr = (HttpWebRequest)WebRequest.Create(uri);
+            wr.AllowAutoRedirect = false;
+            wr.Timeout = 30000;
+            wr.ReadWriteTimeout = 60000;
+            wr.UserAgent = "StremioNeo";
+            wr.ServicePoint.BindIPEndPointDelegate = PreferIPv4;
+            var resp = (HttpWebResponse)wr.GetResponse();
+            int code = (int)resp.StatusCode;
+            string location = resp.Headers["Location"];
+            if (code >= 300 && code < 400 && !string.IsNullOrEmpty(location))
+            {
+                resp.Close();
+                url = new Uri(uri, location).AbsoluteUri;
+                continue;
+            }
+            return resp;
+        }
+        throw new WebException("too many redirects");
+    }
+
+    static string GetTextIPv4(string url)
+    {
+        using (var resp = OpenIPv4(url))
+        using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+        {
+            return sr.ReadToEnd();
+        }
+    }
+
+    static void DownloadWithProgress(string url, string dest, SetupWindow ui)
+    {
+        using (var resp = OpenIPv4(url))
+        using (var input = resp.GetResponseStream())
+        using (var output = File.Create(dest))
+        {
+            long total = resp.ContentLength;
+            long done = 0;
+            long shownMb = -1;
+            var buf = new byte[81920];
+            int n;
+            while ((n = input.Read(buf, 0, buf.Length)) > 0)
+            {
+                output.Write(buf, 0, n);
+                done += n;
+                long mb = done >> 20;
+                if (mb != shownMb)
+                {
+                    shownMb = mb;
+                    ui.Status(total > 0
+                        ? "Downloading Stremio (" + mb + " of " + (total >> 20) + " MB)..."
+                        : "Downloading Stremio (" + mb + " MB)...");
+                }
+            }
+            if (total > 0 && done != total) throw new IOException("download cut short");
+        }
+    }
+
+    static string Sha256Hex(string path)
+    {
+        using (var sha = SHA256.Create())
+        using (var fs = File.OpenRead(path))
+        {
+            return BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "");
+        }
+    }
+
+    static void ShowError(string text)
+    {
         try
         {
-            string shell = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Programs", "Stremio", "stremio-shell-ng.exe");
-            if (File.Exists(shell))
-                return ParseVersion(FileVersionInfo.GetVersionInfo(shell).ProductVersion);
+            System.Windows.Forms.MessageBox.Show(text, "Stremio Neo",
+                System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Error);
         }
         catch { }
-
-        return null;
     }
 
     /// <summary>"StremioSetup-v5.0.24_x64.exe" → 5.0.24</summary>
@@ -959,13 +1299,11 @@ class StremioLauncherFULL
     /// keep reclaiming; "Stremio Neo.lnk" is a name it never writes, so it
     /// stays correct no matter what and is the safe one to pin.
     /// </summary>
-    static void EnsureShortcuts()
+    static void EnsureShortcuts(string exe)
     {
-        string exe;
-        try { exe = Process.GetCurrentProcess().MainModule.FileName; }
-        catch (Exception ex)
+        if (exe == null)
         {
-            Console.WriteLine("[shortcut] skipped — can't resolve own path: " + ex.Message);
+            Console.WriteLine("[shortcut] skipped — can't resolve own path");
             return;
         }
 
@@ -981,6 +1319,96 @@ class StremioLauncherFULL
         // Pre-rename installs created this alias; "Stremio Neo" replaces it.
         try { File.Delete(Path.Combine(programs, "Stremio Custom.lnk")); } catch { }
         WriteShortcut(Path.Combine(programs, "Startup", "Stremio.lnk"), exe, true);
+    }
+
+    /// <summary>
+    /// The exe the shortcuts should start: normally this one. A launcher kept
+    /// inside the regular Stremio's folder (where the old "Stremio Custom"
+    /// setup put it) would go with an uninstall of Stremio, so it is copied to
+    /// Neo's own folder and the shortcuts (Start Menu, Startup, Desktop,
+    /// taskbar) move to the copy. This start carries on from the old place;
+    /// the next one starts from the new.
+    /// </summary>
+    static string LauncherHome(string appRoot)
+    {
+        string exe;
+        try { exe = Process.GetCurrentProcess().MainModule.FileName; }
+        catch { return null; }
+
+        string regular = FindRegularStremioDir();
+        if (regular == null || !SamePath(Path.GetDirectoryName(exe), regular)) return exe;
+
+        string home = Path.Combine(appRoot, "StremioNeo.exe");
+        try
+        {
+            Directory.CreateDirectory(appRoot);
+            File.Copy(exe, home, true);
+            Console.WriteLine("[home] launcher copied out of Stremio's folder to " + home);
+        }
+        catch (Exception ex)
+        {
+            // Most likely the copy there is the one running: still the place to point at.
+            Console.WriteLine("[home] copy to " + home + " failed: " + ex.Message);
+            if (!File.Exists(home)) return exe;
+        }
+        RepointShortcuts(exe, home);
+        return home;
+    }
+
+    static bool SamePath(string a, string b)
+    {
+        try
+        {
+            return string.Equals(Path.GetFullPath(a).TrimEnd('\\'), Path.GetFullPath(b).TrimEnd('\\'),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// Desktop and taskbar shortcuts the user made to <paramref name="oldExe"/>
+    /// follow it to <paramref name="newExe"/>. The Start Menu ones are
+    /// EnsureShortcuts' job.
+    /// </summary>
+    static void RepointShortcuts(string oldExe, string newExe)
+    {
+        string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        string[] dirs = {
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+            Path.Combine(appData, @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"),
+            Path.Combine(appData, @"Microsoft\Internet Explorer\Quick Launch\User Pinned\StartMenu"),
+        };
+        foreach (string dir in dirs)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
+                foreach (string lnk in Directory.GetFiles(dir, "*.lnk"))
+                {
+                    string target = ShortcutTarget(lnk);
+                    if (target != null && SamePath(target, oldExe)) WriteShortcut(lnk, newExe, true);
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[shortcut] WARN: " + dir + " — " + ex.Message);
+            }
+        }
+    }
+
+    static string ShortcutTarget(string lnkPath)
+    {
+        try
+        {
+            Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+            if (shellType == null) return null;
+            object shell = Activator.CreateInstance(shellType);
+            object lnk = shellType.InvokeMember("CreateShortcut",
+                BindingFlags.InvokeMethod, null, shell, new object[] { lnkPath });
+            return lnk.GetType().InvokeMember("TargetPath",
+                BindingFlags.GetProperty, null, lnk, null) as string;
+        }
+        catch { return null; }
     }
 
     /// <summary>
@@ -1559,5 +1987,83 @@ static class LogNoise
             if (line.IndexOf(keywords[i], StringComparison.OrdinalIgnoreCase) >= 0) return true;
         }
         return false;
+    }
+}
+
+// A small "setting up" window. The launcher is a winexe with no console, so
+// without it a first start that downloads Stremio looks like nothing happened.
+// Closing it doesn't stop the setup.
+sealed class SetupWindow : IDisposable
+{
+    System.Windows.Forms.Form _form;
+    System.Windows.Forms.Label _label;
+    readonly ManualResetEvent _shown = new ManualResetEvent(false);
+
+    public static SetupWindow Open(string text)
+    {
+        var w = new SetupWindow();
+        var t = new Thread(() => w.Run(text)) { IsBackground = true };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        w._shown.WaitOne(5000);
+        return w;
+    }
+
+    void Run(string text)
+    {
+        try
+        {
+            System.Windows.Forms.Application.EnableVisualStyles();
+            var form = new System.Windows.Forms.Form
+            {
+                Text = "Stremio Neo",
+                FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog,
+                MaximizeBox = false,
+                StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen,
+                ClientSize = new System.Drawing.Size(460, 110),
+                Font = System.Drawing.SystemFonts.MessageBoxFont
+            };
+            try { form.Icon = System.Drawing.Icon.ExtractAssociatedIcon(System.Windows.Forms.Application.ExecutablePath); } catch { }
+            _label = new System.Windows.Forms.Label
+            {
+                Text = text,
+                Location = new System.Drawing.Point(20, 18),
+                Size = new System.Drawing.Size(420, 44)
+            };
+            var bar = new System.Windows.Forms.ProgressBar
+            {
+                Style = System.Windows.Forms.ProgressBarStyle.Marquee,
+                MarqueeAnimationSpeed = 30,
+                Location = new System.Drawing.Point(20, 70),
+                Size = new System.Drawing.Size(420, 18)
+            };
+            form.Controls.Add(_label);
+            form.Controls.Add(bar);
+            form.Shown += delegate { _shown.Set(); };
+            _form = form;
+            System.Windows.Forms.Application.Run(form);
+        }
+        catch { }
+        finally { _shown.Set(); }
+    }
+
+    public void Status(string text)
+    {
+        try
+        {
+            var f = _form;
+            if (f != null && f.IsHandleCreated) f.BeginInvoke((Action)(() => _label.Text = text));
+        }
+        catch { }
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            var f = _form;
+            if (f != null && f.IsHandleCreated) f.BeginInvoke((Action)(() => f.Close()));
+        }
+        catch { }
     }
 }
