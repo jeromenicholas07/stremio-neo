@@ -1,30 +1,107 @@
 #!/bin/bash
 # Stremio Neo for macOS.
-# Opens the official Stremio app with the Stremio Neo interface.
+#
+# Runs its own private copy of the official Stremio app with the Stremio Neo
+# interface, so the regular Stremio app isn't needed. The copy lives in
+# ~/Library/Application Support/Stremio Neo and is set up on first launch:
+# copied from an installed Stremio if there is one, otherwise downloaded from
+# Stremio's own server and checked against a known checksum. The copy is never
+# modified, so Stremio's signature and notarisation stay valid.
 
-WEBUI_URL="https://jeromenicholas07.github.io/stremio-neo/"
+# ?v= changes every launch so the web view never shows a cached, older
+# index.html (GitHub Pages lets browsers keep it for 10 minutes).
+WEBUI_URL="https://jeromenicholas07.github.io/stremio-neo/?v=mac-$(date +%s)"
 
-STREMIO_APP=""
-for candidate in "/Applications/Stremio.app" "$HOME/Applications/Stremio.app"; do
-    if [ -d "$candidate" ]; then
-        STREMIO_APP="$candidate"
-        break
-    fi
-done
+NEO_SUPPORT="$HOME/Library/Application Support/Stremio Neo"
+STREMIO_APP="$NEO_SUPPORT/Stremio.app"
 
-if [ -z "$STREMIO_APP" ]; then
-    osascript -e 'display dialog "Stremio is not installed.\n\nInstall it from stremio.com/downloads, sign in once, then open Stremio Neo again." buttons {"OK"} default button "OK" with title "Stremio Neo" with icon caution'
-    open "https://www.stremio.com/downloads"
-    exit 1
+# Official Stremio for macOS, as listed by Homebrew's "stremio" cask.
+STREMIO_VERSION="5.1.26"
+if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = "1" ]; then
+    DMG_URL="https://dl.strem.io/stremio-shell-macos/v$STREMIO_VERSION/Stremio_arm64.dmg"
+    DMG_SHA256="f85286f24856e78d7160eb493e6e86994871979a10bc02aa55470c893346fbb4"
+else
+    DMG_URL="https://dl.strem.io/stremio-shell-macos/v$STREMIO_VERSION/Stremio_x64.dmg"
+    DMG_SHA256="a1d5124a0f928f121d6c141540755302aa126495cdc55e767f255799d31b6e15"
 fi
 
-# A running Stremio ignores new launch arguments, so close it first.
-if pgrep -xq "Stremio"; then
-    osascript -e 'tell application "Stremio" to quit' >/dev/null 2>&1
+LOG="$NEO_SUPPORT/setup.log"
+
+alert() {
+    osascript -e "display dialog \"$1\" buttons {\"OK\"} default button \"OK\" with title \"Stremio Neo\" with icon caution" >/dev/null 2>&1
+}
+
+# A window that stays up while the one-time setup runs, so nothing looks stuck.
+show_progress() {
+    osascript -e 'display dialog "Setting up Stremio Neo. This happens once and takes a minute or two.\n\nStremio Neo opens by itself when it is ready." buttons {"Hide"} default button "Hide" with title "Stremio Neo" with icon note giving up after 900' >/dev/null 2>&1 &
+    PROGRESS_PID=$!
+}
+
+hide_progress() {
+    [ -n "$PROGRESS_PID" ] && kill "$PROGRESS_PID" 2>/dev/null
+    PROGRESS_PID=""
+}
+
+stremio_ok() {
+    [ -x "$1/Contents/MacOS/Stremio" ] || [ -x "$1/Contents/MacOS/stremio" ]
+}
+
+setup_stremio() {
+    local work="$NEO_SUPPORT/.setup"
+    rm -rf "$work"
+    mkdir -p "$work" || return 1
+
+    # An installed Stremio saves the download.
+    for candidate in "/Applications/Stremio.app" "$HOME/Applications/Stremio.app"; do
+        if stremio_ok "$candidate"; then
+            echo "copying $candidate"
+            ditto "$candidate" "$work/Stremio.app" && break
+            rm -rf "$work/Stremio.app"
+        fi
+    done
+
+    if ! stremio_ok "$work/Stremio.app"; then
+        echo "downloading $DMG_URL"
+        curl -fL --retry 3 --connect-timeout 20 -o "$work/Stremio.dmg" "$DMG_URL" || return 1
+        echo "$DMG_SHA256  $work/Stremio.dmg" | shasum -a 256 -c - || return 1
+        hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$work/mnt" "$work/Stremio.dmg" </dev/null || return 1
+        ditto "$work/mnt/Stremio.app" "$work/Stremio.app"
+        local copied=$?
+        hdiutil detach -quiet "$work/mnt" || hdiutil detach -force -quiet "$work/mnt"
+        [ "$copied" -eq 0 ] || return 1
+    fi
+
+    stremio_ok "$work/Stremio.app" || return 1
+    # Fetched or copied by us, so no "downloaded from the internet" prompt.
+    xattr -dr com.apple.quarantine "$work/Stremio.app" 2>/dev/null
+    rm -rf "$STREMIO_APP"
+    mv "$work/Stremio.app" "$STREMIO_APP" || return 1
+    rm -rf "$work"
+}
+
+mkdir -p "$NEO_SUPPORT"
+
+if ! stremio_ok "$STREMIO_APP"; then
+    show_progress
+    setup_stremio >"$LOG" 2>&1
+    ok=$?
+    hide_progress
+    if [ "$ok" -ne 0 ] || ! stremio_ok "$STREMIO_APP"; then
+        alert "Stremio Neo couldn't finish setting up.\n\nCheck your internet connection, then open Stremio Neo again."
+        exit 1
+    fi
+fi
+
+# A running Stremio (ours or the regular app) ignores new launch arguments, so
+# close it first. Signals rather than AppleScript: no permission prompt.
+stremio_running() { pgrep -f "/Stremio.app/Contents/" >/dev/null 2>&1; }
+if stremio_running; then
+    pkill -TERM -f "/Stremio.app/Contents/MacOS/" 2>/dev/null
     for _ in 1 2 3 4 5 6 7 8 9 10; do
-        pgrep -xq "Stremio" || break
+        stremio_running || break
         sleep 0.5
     done
+    stremio_running && pkill -KILL -f "/Stremio.app/Contents/" 2>/dev/null && sleep 1
 fi
 
 exec open -n "$STREMIO_APP" --args --webui-url="$WEBUI_URL"

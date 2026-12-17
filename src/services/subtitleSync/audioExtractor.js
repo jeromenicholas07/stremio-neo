@@ -1,6 +1,7 @@
 const TARGET_SAMPLE_RATE = 16000;
 const FETCH_TIMEOUT_MS = 30000;
 const EXTRACT_SERVER_URL = 'http://127.0.0.1:12471';
+const { LAUNCHER_PROXY_URL } = require('stremio/common/CONSTANTS');
 
 function fetchWithTimeout(url, opts, timeoutMs) {
     const controller = new AbortController();
@@ -473,9 +474,11 @@ function getFetchBase(ssUrl) {
             return '/streaming-server';
         }
         // Remote origin (GitHub Pages / Stremio Shell with remote webui-url):
-        // Route through the CORS proxy on port 12470.
-        // Always use 127.0.0.1 to avoid Mixed Content blocks from HTTPS pages.
-        return 'http://127.0.0.1:12470';
+        // on Windows route through the launcher's CORS proxy on port 12470;
+        // elsewhere (the Mac app) the Stremio app's own server answers
+        // cross-origin requests itself. ssUrl is already on 127.0.0.1, which
+        // avoids Mixed Content blocks from HTTPS pages.
+        return LAUNCHER_PROXY_URL || ssOrigin;
     } catch (_) { /* */ }
     return '/streaming-server';
 }

@@ -1,14 +1,22 @@
 // Copyright (C) 2017-2023 Smart code 203358507
 
 const CHROMECAST_RECEIVER_APP_ID = '1634F54B';
-// When running from a remote origin (e.g. GitHub Pages), route through the
-// CORS proxy on port 12470 so the streaming server accepts cross-origin requests.
+// When running from a remote origin (e.g. GitHub Pages) on Windows, route
+// through the launcher's CORS proxy on port 12470: the launcher runs the
+// streaming server itself, without CORS headers. Anywhere else (the Mac app,
+// browsers on other systems) there is no launcher, and the Stremio app's own
+// server on 11470 answers cross-origin requests itself (it runs with NO_CORS).
 const _isRemoteOrigin = typeof window !== 'undefined'
     && window.location.hostname !== 'localhost'
     && window.location.hostname !== '127.0.0.1'
     && window.location.protocol !== 'file:';
-const DEFAULT_STREAMING_SERVER_URL = _isRemoteOrigin
-    ? 'http://127.0.0.1:12470/'
+const _isWindows = typeof navigator !== 'undefined'
+    && /Windows/i.test(navigator.userAgent || '');
+const LAUNCHER_PROXY_URL = _isRemoteOrigin && _isWindows
+    ? 'http://127.0.0.1:12470'
+    : null;
+const DEFAULT_STREAMING_SERVER_URL = LAUNCHER_PROXY_URL
+    ? `${LAUNCHER_PROXY_URL}/`
     : 'http://127.0.0.1:11470/';
 const SUBTITLES_SIZES = [75, 100, 125, 150, 175, 200, 250];
 const SUBTITLES_FONTS = ['PlusJakartaSans', 'Arial', 'Halvetica', 'Times New Roman', 'Verdana', 'Courier', 'Lucida Console', 'sans-serif', 'serif', 'monospace'];
@@ -128,6 +136,7 @@ const PROTOCOL = 'stremio:';
 
 module.exports = {
     CHROMECAST_RECEIVER_APP_ID,
+    LAUNCHER_PROXY_URL,
     DEFAULT_STREAMING_SERVER_URL,
     SUBTITLES_SIZES,
     SUBTITLES_FONTS,

@@ -6,8 +6,9 @@
 # Why a Terminal command: Stremio Neo isn't notarised by Apple, so macOS blocks
 # it when it comes from a browser download. Files fetched with curl aren't
 # flagged as downloaded, so the app opens normally. The app itself is a short
-# shell script (mac/StremioNeo in this repository) that opens the official
-# Stremio app with the Neo interface.
+# shell script (mac/StremioNeo in this repository) that sets up its own copy
+# of the official Stremio app on first launch and opens it with the Neo
+# interface.
 set -euo pipefail
 
 ZIP_URL="${STREMIO_NEO_ZIP_URL:-https://github.com/jeromenicholas07/stremio-neo/releases/latest/download/StremioNeo-mac.zip}"
@@ -42,14 +43,6 @@ ditto "$TMP/unzipped/$APP_NAME" "$DEST/$APP_NAME"
 xattr -dr com.apple.quarantine "$DEST/$APP_NAME" 2>/dev/null || true
 
 say "Installed: $DEST/$APP_NAME"
-
-if [ ! -d "/Applications/Stremio.app" ] && [ ! -d "$HOME/Applications/Stremio.app" ]; then
-    say ""
-    say "One more step: Stremio Neo runs inside the official Stremio app, which isn't installed."
-    say "Install Stremio from the page that just opened, sign in once, then open Stremio Neo from Applications."
-    open "https://www.stremio.com/downloads"
-    exit 0
-fi
-
-say "Opening Stremio Neo. Next time, open it from Applications or Launchpad."
+say "Opening Stremio Neo. The first time, it sets itself up (a minute or two)."
+say "Next time, open it from Applications or the Dock."
 open "$DEST/$APP_NAME"

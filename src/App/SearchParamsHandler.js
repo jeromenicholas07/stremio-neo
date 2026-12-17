@@ -52,15 +52,19 @@ const SearchParamsHandler = () => {
     }, [searchParams]);
 
     // Auto-fix: when running from a remote origin (GitHub Pages), ensure the
-    // streaming server URL points to the CORS proxy at http://127.0.0.1:12470/.
-    // Fixes: stale 11470 URLs, LAN IPs (192.168.x.x) that cause Mixed Content blocks.
+    // streaming server URL is the right local one: the launcher's CORS proxy at
+    // http://127.0.0.1:12470/ on Windows, the Stremio app's own server at
+    // http://127.0.0.1:11470/ elsewhere (the Mac app). The setting syncs with
+    // the account, so a Mac can receive the Windows value and vice versa.
+    // Also fixes LAN IPs (192.168.x.x) that cause Mixed Content blocks.
     React.useEffect(() => {
         if (!profile || !profile.settings) return;
         const currentUrl = profile.settings.streamingServerUrl;
         const correctUrl = CONSTANTS.DEFAULT_STREAMING_SERVER_URL;
-        // Fix if: wrong port (11470), wrong host (LAN IP), or any mismatch on remote origins
+        // Fix if: the other local port (11470 / 12470), or wrong host (LAN IP)
         const needsFix = currentUrl && correctUrl && currentUrl !== correctUrl
             && (currentUrl.indexOf(':11470') !== -1
+                || currentUrl.indexOf(':12470') !== -1
                 || (currentUrl.indexOf('127.0.0.1') === -1 && currentUrl.indexOf('localhost') === -1));
         if (needsFix) {
             // eslint-disable-next-line no-console

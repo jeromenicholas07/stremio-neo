@@ -20,6 +20,7 @@
 // never blocked by the preflight itself.
 
 const isIOS = require('./isIOS');
+const { LAUNCHER_PROXY_URL } = require('./CONSTANTS');
 
 // Optional free Cloudflare Worker CORS proxy (see worker/). On iOS there is no
 // local streaming server or launcher to size-probe through, so — when the Worker
@@ -58,6 +59,8 @@ function log(...args) {
 //   - same origin as the streaming server → '' (direct)
 //   - localhost dev                       → '/streaming-server' (webpack proxy, same-origin)
 //   - remote origin (e.g. GitHub Pages)   → 'http://127.0.0.1:12470' (launcher CORS proxy)
+//     on Windows; elsewhere (the Mac app) the Stremio app's own server, which
+//     answers cross-origin requests itself
 function getFetchBase(ssBaseUrl) {
     try {
         if (typeof window === 'undefined') return 'http://127.0.0.1:12470';
@@ -68,9 +71,22 @@ function getFetchBase(ssBaseUrl) {
         if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
             return '/streaming-server';
         }
-        return 'http://127.0.0.1:12470';
+        return LAUNCHER_PROXY_URL || loopbackServerOrigin(ssBaseUrl);
     } catch {
         return '/streaming-server';
+    }
+}
+
+// The streaming server's origin on loopback (an https page may only reach
+// http on 127.0.0.1), on the server's own port rather than the launcher's.
+function loopbackServerOrigin(ssBaseUrl) {
+    try {
+        const u = new URL(ssBaseUrl);
+        u.hostname = '127.0.0.1';
+        if (u.port === '12470') u.port = '11470';
+        return u.origin;
+    } catch {
+        return 'http://127.0.0.1:11470';
     }
 }
 
