@@ -104,4 +104,10 @@ if stremio_running; then
     stremio_running && pkill -KILL -f "/Stremio.app/Contents/" 2>/dev/null && sleep 1
 fi
 
+# NO_CORS=1 lets the Neo page on GitHub Pages talk to Stremio's streaming
+# server: without it the server only answers Stremio's own sites. Stremio
+# passes its environment on to the server. `open --env` needs macOS 13+.
+if open --help 2>&1 | grep -q -- "--env"; then
+    exec open -n --env NO_CORS=1 "$STREMIO_APP" --args --webui-url="$WEBUI_URL"
+fi
 exec open -n "$STREMIO_APP" --args --webui-url="$WEBUI_URL"
