@@ -37,24 +37,28 @@ You get watchlist, rating and history sync, scrobbling, and home rows such as Re
 
 ## Mac
 
-No Terminal needed. It takes about two minutes, and macOS asks you to allow Stremio Neo once.
+No Terminal needed, and you don't need the regular Stremio app: Stremio Neo sets up its own copy of Stremio.
 
-1. **Get Stremio.** Download it from [stremio.com/downloads](https://www.stremio.com/downloads), drag it into **Applications**, open it and sign in. Then quit it (press ⌘Q).
-2. **Get Stremio Neo.** Download [`StremioNeo-mac.zip`](https://github.com/jeromenicholas07/stremio-neo/releases/latest/download/StremioNeo-mac.zip). Safari unzips it for you; in Chrome, double-click the zip in your Downloads folder. Drag **Stremio Neo** into **Applications**.
-3. **Open it once.** Double-click **Stremio Neo** in Applications. macOS says it can't check the app for malware. That's expected, because Stremio Neo is free and isn't registered with Apple. Click **Done**.
-4. **Allow it.** Click the Apple menu (top-left corner) → **System Settings** → **Privacy & Security**. Scroll down to *"Stremio Neo" was blocked* and click **Open Anyway**. Enter your Mac password (or use Touch ID), then click **Open Anyway** once more.
+1. **Download** [`StremioNeo-mac.zip`](https://github.com/jeromenicholas07/stremio-neo/releases/latest/download/StremioNeo-mac.zip). Safari unzips it for you; in Chrome, double-click the zip in your Downloads folder. Drag **Stremio Neo** into **Applications**.
+2. **Open it once.** Double-click **Stremio Neo** in Applications. macOS says it can't check the app for malware. That's expected, because Stremio Neo is free and isn't registered with Apple. Click **Done**.
+3. **Allow it.** Click the Apple menu (top-left corner) → **System Settings** → **Privacy & Security**. Scroll down to *"Stremio Neo" was blocked* and click **Open Anyway**. Enter your Mac password (or use Touch ID), then click **Open Anyway** once more.
+4. **Let it set up (first time only).** Stremio Neo fetches the official Stremio app from Stremio's own site (about 120 MB, a minute or two), then opens. If the regular Stremio app is already installed, it copies that instead. Sign in with your Stremio account.
 
-Stremio opens with the Neo interface. From now on, open **Stremio Neo** rather than Stremio. Dragging it to the Dock makes that easy.
-
-- No **Open Anyway** button? It only shows for about an hour after step 3. Do step 3 again, then step 4.
-- On macOS 14 or older, step 4 is simpler: right-click **Stremio Neo**, choose **Open**, then **Open**.
-- Comfortable with Terminal? This one line does steps 2 to 4 for you (every Mac already has what it needs):
+- No **Open Anyway** button? It only shows for about an hour after step 2. Do step 2 again, then step 3.
+- On macOS 14 or older, step 3 is simpler: right-click **Stremio Neo**, choose **Open**, then **Open**.
+- Comfortable with Terminal? This one line does steps 1 to 3 for you (every Mac already has what it needs):
 
   ```
   curl -fsSL https://raw.githubusercontent.com/jeromenicholas07/stremio-neo/main/mac/install.sh | bash
   ```
 
-The Mac build opens Stremio with the Neo interface. It doesn't include the helper services the Windows launcher runs, so the subtitle-sync speed-up, blocked-file check and optional extras are Windows only. It is new and lightly tested; please [open an issue](https://github.com/jeromenicholas07/stremio-neo/issues) if it doesn't start.
+**Every day**
+
+- Open **Stremio Neo** from Applications, or drag it to the Dock and open it from there. While you watch, the Dock shows Stremio's icon; that's normal.
+- You can delete the regular Stremio app from Applications. Stremio Neo keeps its own copy, with the same account, add-ons and library.
+- To remove Stremio Neo completely, delete it from Applications, then in Finder choose **Go → Go to Folder…**, enter `~/Library/Application Support` and delete the **Stremio Neo** folder.
+
+The Mac app plays torrents and debrid streams through Stremio's own streaming server. It doesn't include the helper services the Windows launcher runs, so the subtitle-sync speed-up, blocked-file check and optional extras are Windows only. Please [open an issue](https://github.com/jeromenicholas07/stremio-neo/issues) if it doesn't start.
 
 ## iPhone and iPad
 
