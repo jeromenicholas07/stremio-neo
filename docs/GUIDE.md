@@ -87,8 +87,8 @@ Off by default, under **Settings → Modern UI**: torrent search results in Sear
 | Nothing plays | That's the add-on side. Check your add-ons are still installed and configured. |
 | Auto-Pick chose the wrong stream | Reorder or switch off sources and qualities, or turn Auto-Pick off for that show. |
 | I had the older "Stremio Custom UI" launcher | It updates itself to Neo on its next start. If it opens blank, download `StremioNeo.exe`. |
-| Start over | Delete `%LOCALAPPDATA%\StremioLauncherFULL`. The next launch sets everything up again; you'll need to sign in again. |
-| Remove it | Delete that folder (it holds Neo's copy of Stremio too), `StremioNeo.exe`, and the **Stremio Neo** Start Menu entry. A regular Stremio install, if you kept one, is untouched. |
+| Start over | Delete `%LOCALAPPDATA%\StremioLauncherFULL`, then download and open `StremioNeo.exe` again. It sets everything up again; you'll need to sign in again. |
+| Remove it | Delete `%LOCALAPPDATA%\StremioLauncherFULL` (it holds Neo's copy of Stremio too), `StremioNeo.exe` if you saved one elsewhere, and the **Stremio Neo** Start Menu entry. A regular Stremio install, if you kept one, is untouched. |
 | iPhone: no "Add to Home Screen" | You're not in Safari. |
 | iPhone: sound but no picture | Tap the **Infuse** or **VLC** button in the player. |
 

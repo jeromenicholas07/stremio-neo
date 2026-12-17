@@ -85,7 +85,7 @@ class StremioLauncher
         catch { /* never block startup on console init */ }
     }
 
-    static int Main()
+    static int Main(string[] args)
     {
         TryAttachDebugConsole();
 
@@ -182,6 +182,13 @@ class StremioLauncher
         Console.WriteLine("[OK] Launching Stremio...");
         Console.WriteLine("[INFO] URL: " + webuiUrl);
         string shellArgs = "--webui-url=" + webuiUrl + " --development";
+        // A stremio:// link Neo was opened with (StremioNeo.exe passes it on).
+        // The shell opens it once the interface is up.
+        if (args.Length > 0 && args[0].StartsWith("stremio:", StringComparison.OrdinalIgnoreCase)
+            && args[0].IndexOf('"') < 0)
+        {
+            shellArgs += " \"" + args[0] + "\"";
+        }
         var shellStart = new ProcessStartInfo(shell, shellArgs)
         {
             UseShellExecute = false,

@@ -173,12 +173,19 @@ class StremioLauncherFULL
         catch { /* never block startup on console init */ }
     }
 
-    static int Main()
+    static int Main(string[] args)
     {
         TryAttachDebugConsole();
 
         // TLS 1.2 required for GitHub / nodejs.org downloads
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+
+        // Started for a stremio:// link (an add-on's Install button, an "open
+        // in Stremio" link; see EnsureStremioProtocol). With Neo already
+        // open, hand the link to it and stop here; otherwise start Neo as
+        // usual and it opens the link once it's up.
+        string link = StremioLink(args);
+        if (link != null && ForwardToRunningShell(link)) return 0;
 
         // Check for self-update FIRST. If a new build is available we
         // download it, swap in over our own exe, and relaunch — by the time
@@ -209,7 +216,9 @@ class StremioLauncherFULL
                 + "Check your internet connection, then open Stremio Neo again.");
             return 1;
         }
-        EnsureShortcuts(LauncherHome(appRoot));
+        string home = LauncherHome(appRoot);
+        EnsureShortcuts(home);
+        EnsureStremioProtocol(home, appRoot);
         string rootDir = Path.Combine(appRoot, PAYLOAD_VERSION);
         // Shared state that must survive version bumps. Prowlarr's DB holds
         // the user's configured indexers, API keys, and app-sync profiles —
@@ -386,7 +395,7 @@ class StremioLauncherFULL
 
         try
         {
-            var psi = new ProcessStartInfo(baseExe)
+            var psi = new ProcessStartInfo(baseExe, link != null ? "\"" + link + "\"" : "")
             {
                 UseShellExecute = false,
                 CreateNoWindow = false,
@@ -1353,6 +1362,106 @@ class StremioLauncherFULL
         }
         RepointShortcuts(exe, home);
         return home;
+    }
+
+    // ── stremio:// links ─────────────────────────────────────
+
+    /// <summary>The stremio:// link Neo was started with, if any.</summary>
+    static string StremioLink(string[] args)
+    {
+        if (args == null) return null;
+        foreach (string a in args)
+        {
+            if (a != null && a.StartsWith("stremio:", StringComparison.OrdinalIgnoreCase)
+                && a.Length < 4096 && a.IndexOf('"') < 0)
+                return a;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// If a Stremio shell is running, pass it the link and return true.
+    /// stremio-shell-ng keeps one instance per user (a named pipe that doesn't
+    /// depend on the exe's path): a second shell started with a link hands it
+    /// to the running one and exits.
+    /// </summary>
+    static bool ForwardToRunningShell(string link)
+    {
+        try
+        {
+            if (Process.GetProcessesByName("stremio-shell-ng").Length == 0) return false;
+            string appRoot = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "StremioLauncherFULL");
+            string dir = PrivateStremioDir(appRoot);
+            string shell = PrivateStremioReady(dir) ? Path.Combine(dir, "stremio-shell-ng.exe") : null;
+            if (shell == null)
+            {
+                string regular = FindRegularStremioDir();
+                if (regular != null) shell = Path.Combine(regular, "stremio-shell-ng.exe");
+            }
+            if (shell == null) return false;
+            var p = Process.Start(new ProcessStartInfo(shell, "\"" + link + "\"") { UseShellExecute = false });
+            p.WaitForExit(15000);
+            Console.WriteLine("[link] handed " + link + " to the running Stremio");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("[link] couldn't forward: " + ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Open stremio:// links with Neo. A working handler that belongs to
+    /// someone else (a regular Stremio still installed, whose shell hands
+    /// links to a running Neo anyway) is left alone. One that is missing,
+    /// points at a file that's gone (a regular Stremio was uninstalled), or
+    /// points at Neo's own copy of Stremio (registered by Stremio's installer
+    /// on a fresh PC, which would open the stock interface) is set to Neo.
+    /// </summary>
+    static void EnsureStremioProtocol(string exe, string appRoot)
+    {
+        if (exe == null) return;
+        try
+        {
+            string current = null;
+            using (var cmd = Registry.ClassesRoot.OpenSubKey(@"stremio\shell\open\command"))
+            {
+                if (cmd != null) current = cmd.GetValue("") as string;
+            }
+            string currentExe = CommandExe(current);
+            string ownShell = Path.Combine(PrivateStremioDir(appRoot), "stremio-shell-ng.exe");
+            if (currentExe != null && File.Exists(currentExe) && !SamePath(currentExe, ownShell)) return;
+
+            using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Classes\stremio"))
+            {
+                k.SetValue("", "URL:Stremio Protocol");
+                k.SetValue("URL Protocol", "");
+                using (var icon = k.CreateSubKey("DefaultIcon")) icon.SetValue("", exe + ",0");
+                using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue("", "\"" + exe + "\" \"%1\"");
+            }
+            Console.WriteLine("[link] stremio:// links now open with " + exe);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("[link] WARN: " + ex.Message);
+        }
+    }
+
+    /// <summary>The program a shell\open\command value runs.</summary>
+    static string CommandExe(string command)
+    {
+        if (string.IsNullOrWhiteSpace(command)) return null;
+        command = command.Trim();
+        if (command.StartsWith("\""))
+        {
+            int end = command.IndexOf('"', 1);
+            return end > 1 ? command.Substring(1, end - 1) : null;
+        }
+        int space = command.IndexOf(' ');
+        return space > 0 ? command.Substring(0, space) : command;
     }
 
     static bool SamePath(string a, string b)
