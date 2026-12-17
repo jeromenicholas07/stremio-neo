@@ -49,7 +49,7 @@ class StremioLauncherFULL
     // with the freshly-downloaded exe and relaunches. Bump this whenever you
     // ship a new StremioLauncherFULL.exe — and update the same value in the
     // version file deployed to gh-pages (the deploy script handles this).
-    const string LAUNCHER_VERSION = "2026-12-17-standalone";
+    const string LAUNCHER_VERSION = "2026-12-17-shortcut-retry";
 
     // Bump BASE_LAUNCHER_VERSION whenever StremioLauncher.exe changes. We
     // write this string into <rootDir>\StremioLauncher.version on a fresh
@@ -411,6 +411,30 @@ class StremioLauncherFULL
             Shutdown();
             return ExitWithPause(1);
         }
+
+        // Second pass over the shortcuts once Stremio is up: at start-up the
+        // Start menu may still hold the shortcut it was launched from (see
+        // WriteShortcut), and a launcher moving out of Stremio's folder must
+        // not leave them pointing at a file a Stremio uninstall deletes.
+        string ownExe = null;
+        try { ownExe = Process.GetCurrentProcess().MainModule.FileName; } catch { }
+        var shortcutPass = new Thread(() =>
+        {
+            // Never let this throw: an unhandled exception on a thread ends the
+            // launcher, and Stremio (in its job object) with it.
+            try
+            {
+                Thread.Sleep(30000);
+                if (home != null && ownExe != null && !SamePath(ownExe, home)) RepointShortcuts(ownExe, home);
+                EnsureShortcuts(home);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[shortcut] WARN: second pass — " + ex.Message);
+            }
+        });
+        shortcutPass.IsBackground = true;
+        shortcutPass.Start();
 
         _baseProc.WaitForExit();
         Console.WriteLine("Base launcher exited with code " + _baseProc.ExitCode);
@@ -1528,16 +1552,35 @@ class StremioLauncherFULL
     /// <param name="repairOnly">Leave the shortcut alone if it doesn't exist.</param>
     static void WriteShortcut(string lnkPath, string targetExe, bool repairOnly)
     {
+        // Right after a start from the Start menu, Explorer can hold the
+        // shortcut open without write sharing, and Save fails. Give it a few
+        // seconds before giving up (the next pass or start tries again).
+        for (int attempt = 1; ; attempt++)
+        {
+            Exception error = TryWriteShortcut(lnkPath, targetExe, repairOnly);
+            if (error == null) return;
+            if (attempt >= 6)
+            {
+                Console.WriteLine("[shortcut] WARN: " + Path.GetFileName(lnkPath) + " — " + error.Message);
+                return;
+            }
+            Thread.Sleep(500);
+        }
+    }
+
+    /// <returns>null when done (or nothing to do), else what went wrong.</returns>
+    static Exception TryWriteShortcut(string lnkPath, string targetExe, bool repairOnly)
+    {
         try
         {
             bool exists = File.Exists(lnkPath);
-            if (repairOnly && !exists) return;
+            if (repairOnly && !exists) return null;
 
             Type shellType = Type.GetTypeFromProgID("WScript.Shell");
             if (shellType == null)
             {
                 Console.WriteLine("[shortcut] skipped — WScript.Shell unavailable");
-                return;
+                return null;
             }
             object shell = Activator.CreateInstance(shellType);
             object lnk = shellType.InvokeMember("CreateShortcut",
@@ -1550,7 +1593,7 @@ class StremioLauncherFULL
             {
                 var current = lnkType.InvokeMember("TargetPath",
                     BindingFlags.GetProperty, null, lnk, null) as string;
-                if (string.Equals(current, targetExe, StringComparison.OrdinalIgnoreCase)) return;
+                if (string.Equals(current, targetExe, StringComparison.OrdinalIgnoreCase)) return null;
             }
 
             lnkType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, lnk,
@@ -1565,10 +1608,15 @@ class StremioLauncherFULL
 
             Console.WriteLine("[shortcut] " + (exists ? "repaired " : "created ")
                 + Path.GetFileName(lnkPath) + " -> " + Path.GetFileName(targetExe));
+            return null;
+        }
+        catch (TargetInvocationException ex)
+        {
+            return ex.InnerException ?? ex;
         }
         catch (Exception ex)
         {
-            Console.WriteLine("[shortcut] WARN: " + Path.GetFileName(lnkPath) + " — " + ex.Message);
+            return ex;
         }
     }
 
