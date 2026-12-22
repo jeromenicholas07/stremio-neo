@@ -2194,6 +2194,21 @@ class StremioLauncher
             "StremioLauncherFULL", "shared", "downloads");
     }
 
+    // The Videos folder, unless OneDrive has taken it over: it would upload
+    // every download, and can leave a file "online-only", so gone on a flight.
+    static string DefaultDownloadsDir()
+    {
+        string videos = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+        foreach (string name in new[] { "OneDrive", "OneDriveConsumer", "OneDriveCommercial" })
+        {
+            string root = Environment.GetEnvironmentVariable(name);
+            if (!string.IsNullOrEmpty(root)
+                && (videos + "\\").StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) videos = "";
+        }
+        if (videos == "") videos = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Videos");
+        return Path.Combine(videos, "Stremio Neo");
+    }
+
     static void StartDownloadEngine(string stremioDir)
     {
         string runtime = Path.Combine(stremioDir, "stremio-runtime.exe");
@@ -2254,8 +2269,7 @@ class StremioLauncher
                 };
                 psi.EnvironmentVariables["NEO_SECRET"] = _engineSecret;
                 psi.EnvironmentVariables["NEO_DATA_DIR"] = DownloadsDataDir();
-                psi.EnvironmentVariables["NEO_DOWNLOADS_DIR"] = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Stremio Neo");
+                psi.EnvironmentVariables["NEO_DOWNLOADS_DIR"] = DefaultDownloadsDir();
                 var proc = Process.Start(psi);
                 _engineProc = proc;
                 new Thread(() =>
