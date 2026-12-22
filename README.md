@@ -15,6 +15,7 @@ Stremio Neo is a free, unofficial upgrade for the Stremio app: a new look, trail
 | ✨ **A new look** | A redesigned home with a big featured banner, scrolling rows, and a My List page for everything you're watching or saving. |
 | 🎞️ **Trailers everywhere** | Trailers play in the banner, and hovering any poster previews its trailer. Mark watched, rate or add to your watchlist right from the card. |
 | ▶️ **Auto-Pick** | Press play and the best stream starts. You set the source and quality order; dead or blocked streams are skipped, and the next episode plays by itself. |
+| ⬇️ **Downloads** | Save a film, an episode or a whole season and watch it with no internet, on a flight for example. Neo can also fetch your next episodes by itself, within a disk limit you set. Windows only. |
 | 📋 **Trakt built in** | Watchlist, ratings and history sync, plus recommended and curated rows. |
 | 💬 **Self-syncing subtitles** | Subtitles are lined up to the audio automatically, on your own device. |
 | 🔊 **Fewer interruptions** | Audio returns after a Bluetooth reconnect. The home screen opens instantly. Updates itself. |

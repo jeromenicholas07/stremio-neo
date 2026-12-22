@@ -1,8 +1,8 @@
 # Downloads and auto-download: plan
 
-Status (2026-12-22): phases 1 to 5 are built on `claude/neo-downloads`, not
-published. Tested with a made-up add-on and video, a separate copy of the
-launcher and a windowless Edge. Still to do in the real app, before phase 6:
+Status (2026-12-22): phases 1 to 5 are built and deployed. Tested before that
+with a made-up add-on and video, a separate copy of the launcher and a
+windowless Edge; the rest is tested in the live app:
 - opening Neo with no internet inside Stremio's own window
 - a real torrent and a real Real-Debrid link
 - offline progress reaching the Stremio account

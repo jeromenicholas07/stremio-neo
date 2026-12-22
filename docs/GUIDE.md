@@ -74,6 +74,19 @@ Nothing to install from the App Store. First do [Setup](#setup) on a computer, s
 
 Peer-to-peer streams don't work on iPhone; you need an add-on backed by a service such as Real-Debrid. More detail in [IOS.md](IOS.md).
 
+## Downloads
+
+Windows only. Save things to watch later without internet:
+
+- **A film or episode:** press the download button next to it, or next to any stream in the list to choose that exact one.
+- **A whole season:** open the show and press **Download season**. It shows the total size and whether it fits first.
+- **Watch and manage:** open **Downloads** at the top. Pause, delete, or change the folder and how much space downloads may use.
+- **No internet?** Open Neo as usual. It goes to your downloads, and they play with their subtitles.
+
+Before a flight, let the downloads finish, then open Neo once with Wi-Fi off to check.
+
+Under **Settings → Modern UI → Downloads** you can also let downloads finish after Neo is closed, and switch on **automatic downloads**, which fetch the next episodes of shows you're watching. They are off by default. Without a service like Real-Debrid, downloads are peer-to-peer, so others sharing the same file can see your IP address.
+
 ## Optional extras
 
 Off by default, under **Settings → Modern UI**: torrent search results in Search, and a PIN-locked private section. Windows only; they download extra components when switched on.

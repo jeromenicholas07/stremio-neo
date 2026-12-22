@@ -245,7 +245,7 @@ if git diff --cached --name-only | grep -qE '(^|/)(node_modules|src|tests)/|^str
 fi
 git commit -m "$MSG
 
-Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>"
+Co-Authored-By: Claude Code <noreply@anthropic.com>"
 git push "$REMOTE" gh-pages
 
 cd - > /dev/null
