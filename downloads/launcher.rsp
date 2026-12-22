@@ -1,0 +1,8 @@
+# The download engine, embedded in StremioLauncher.exe. Used by every build of
+# it (build-launchers.ps1, deploy.sh, release.yml); run csc from the repo root.
+# The same list is EngineFiles in StremioLauncher.cs.
+/resource:downloads/server.js,downloads.server.js
+/resource:downloads/engine.js,downloads.engine.js
+/resource:downloads/net.js,downloads.net.js
+/resource:downloads/policy.js,downloads.policy.js
+/resource:downloads/streamKey.js,downloads.streamKey.js

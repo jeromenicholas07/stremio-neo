@@ -826,9 +826,18 @@ class StremioLauncherFULL
                 try { File.Delete(tempExe); } catch { }
                 return;
             }
-            // Replace the exe. KillByPort already freed any audio/CORS
-            // listeners, so the previous base launcher (if still running
-            // for some reason) shouldn't have a lock.
+            // A base launcher still finishing downloads by the clock has its
+            // own exe locked. It is about to be replaced anyway (KillExisting).
+            foreach (var old in Process.GetProcessesByName("StremioLauncher"))
+            {
+                try
+                {
+                    if (!SamePath(old.MainModule.FileName, baseExe)) continue;
+                    old.Kill();
+                    old.WaitForExit(5000);
+                }
+                catch { }
+            }
             File.Copy(tempExe, baseExe, true);
             try { File.Delete(tempExe); } catch { }
             File.WriteAllText(versionFile, BASE_LAUNCHER_VERSION);

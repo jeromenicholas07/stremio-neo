@@ -138,6 +138,9 @@ class StremioLauncher
         // Its HTTPS endpoint on 12470 will fail (our CORS proxy is there) — that's fine.
         StartStreamingServer(stremioDir);
 
+        // Downloads (port 12472), which copies torrents from that server.
+        StartDownloadEngine(stremioDir);
+
         // Start audio extraction server (port 12471)
         if (_ffmpeg != null)
         {
@@ -221,6 +224,8 @@ class StremioLauncher
         proc.WaitForExit();
         Console.WriteLine("[INFO] Stremio exited with code " + proc.ExitCode);
 
+        FinishDownloadsInTray();
+
         Shutdown();
         return 0;
     }
@@ -285,6 +290,7 @@ class StremioLauncher
         Console.WriteLine("Shutting down...");
         try { if (_audioTcp != null) _audioTcp.Stop(); } catch { }
         try { if (_corsTcp != null) _corsTcp.Stop(); } catch { }
+        StopDownloadEngine();
         try { if (_serverProc != null && !_serverProc.HasExited) _serverProc.Kill(); } catch { }
     }
 
@@ -565,6 +571,7 @@ class StremioLauncher
         // Kill any process holding our ports
         KillByPort(12471);
         KillByPort(12470);
+        KillByPort(ENGINE_PORT);
 
         // If HTTP.sys (PID 4) is still squatting on our ports, restart the HTTP service to release them
         // This requires admin privileges
@@ -1336,6 +1343,11 @@ class StremioLauncher
         if (path == "/_launcher/claude-taste")
         {
             HandleClaudeTaste(stream, method, reqHeaders, origin);
+            return;
+        }
+        if (path.StartsWith("/_launcher/downloads/", StringComparison.Ordinal))
+        {
+            HandleDownloads(stream, method, path, reqHeaders, origin);
             return;
         }
         WriteResponse(stream, 404, "text/plain", Encoding.UTF8.GetBytes("Not Found"), origin);
@@ -2155,6 +2167,333 @@ class StremioLauncher
         ConsoleColor prev = Console.ForegroundColor;
         try { Console.ForegroundColor = ConsoleColor.Red; Console.WriteLine(line); }
         finally { Console.ForegroundColor = prev; }
+    }
+
+    // ── Downloads ────────────────────────────────────────────
+    //
+    // The engine (downloads/*.js, embedded in this exe) runs under Stremio's
+    // own runtime on :12472 and does the copying. Neo's page reaches it only
+    // through /_launcher/downloads/*, where HandleCorsRequest has already
+    // checked who is asking; the secret, new at every start, keeps everyone
+    // else out of the engine's controls. It ends when its standard input
+    // closes, so it can't outlive this process however that ends.
+
+    const int ENGINE_PORT = 12472;
+    static readonly string[] EngineFiles = { "server.js", "engine.js", "net.js", "policy.js", "streamKey.js" };
+    static Process _engineProc;
+    static string _engineSecret;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool GetDiskFreeSpaceEx(string directory, out ulong freeForUser, out ulong total, out ulong free);
+
+    static string DownloadsDataDir()
+    {
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "StremioLauncherFULL", "shared", "downloads");
+    }
+
+    static void StartDownloadEngine(string stremioDir)
+    {
+        string runtime = Path.Combine(stremioDir, "stremio-runtime.exe");
+        if (!File.Exists(runtime))
+        {
+            Console.WriteLine("[WARN] Downloads are off: no stremio-runtime.exe in " + stremioDir);
+            return;
+        }
+        string script;
+        try { script = ExtractEngine(); }
+        catch (Exception ex)
+        {
+            Console.WriteLine("[WARN] Downloads are off: " + ex.Message);
+            return;
+        }
+        byte[] random = new byte[32];
+        using (var rng = new RNGCryptoServiceProvider()) rng.GetBytes(random);
+        _engineSecret = BitConverter.ToString(random).Replace("-", "").ToLowerInvariant();
+        new Thread(() => RunDownloadEngine(runtime, script)) { IsBackground = true }.Start();
+    }
+
+    // Written out at every start, so an updated launcher brings its own engine.
+    static string ExtractEngine()
+    {
+        string dir = Path.Combine(DownloadsDataDir(), "engine");
+        Directory.CreateDirectory(dir);
+        var assembly = System.Reflection.Assembly.GetExecutingAssembly();
+        foreach (string name in EngineFiles)
+        {
+            using (var resource = assembly.GetManifestResourceStream("downloads." + name))
+            {
+                if (resource == null) throw new InvalidOperationException("this build has no download engine (" + name + ")");
+                using (var file = File.Create(Path.Combine(dir, name))) resource.CopyTo(file);
+            }
+        }
+        return Path.Combine(dir, "server.js");
+    }
+
+    // Keeps the engine running: KillStremioShell can take it down with the
+    // rest of Stremio's processes, and a crash should only cost a few seconds.
+    static void RunDownloadEngine(string runtime, string script)
+    {
+        int quickExits = 0;
+        while (_shutdown == 0 && quickExits < 6)
+        {
+            var ran = Stopwatch.StartNew();
+            try
+            {
+                var psi = new ProcessStartInfo(runtime, "\"" + script + "\"")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    StandardOutputEncoding = new UTF8Encoding(false),
+                    StandardErrorEncoding = new UTF8Encoding(false)
+                };
+                psi.EnvironmentVariables["NEO_SECRET"] = _engineSecret;
+                psi.EnvironmentVariables["NEO_DATA_DIR"] = DownloadsDataDir();
+                psi.EnvironmentVariables["NEO_DOWNLOADS_DIR"] = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Stremio Neo");
+                var proc = Process.Start(psi);
+                _engineProc = proc;
+                new Thread(() =>
+                {
+                    try
+                    {
+                        string error;
+                        while ((error = proc.StandardError.ReadLine()) != null) Console.WriteLine("[downloads] " + error);
+                    }
+                    catch { }
+                }) { IsBackground = true }.Start();
+                string line;
+                while ((line = proc.StandardOutput.ReadLine()) != null)
+                {
+                    if (line.StartsWith("@free ", StringComparison.Ordinal)) AnswerFreeSpace(proc, line);
+                    else Console.WriteLine("[downloads] " + line);
+                }
+                proc.WaitForExit();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[WARN] Download engine: " + ex.Message);
+            }
+            if (_shutdown != 0) return;
+            quickExits = ran.ElapsedMilliseconds > 60000 ? 1 : quickExits + 1;
+            Thread.Sleep(1500 * quickExits);
+        }
+        if (_shutdown == 0) Console.WriteLine("[WARN] Downloads are off: the engine keeps stopping");
+    }
+
+    // "@free <number> <folder>" -> "<number> <bytes, or -1>". The runtime
+    // Stremio ships can't look this up itself.
+    static void AnswerFreeSpace(Process proc, string line)
+    {
+        string[] parts = line.Split(new[] { ' ' }, 3);
+        if (parts.Length < 3) return;
+        long bytes = -1;
+        try
+        {
+            string dir = parts[2];
+            while (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) dir = Path.GetDirectoryName(dir);
+            ulong freeForUser, total, free;
+            if (!string.IsNullOrEmpty(dir) && GetDiskFreeSpaceEx(dir, out freeForUser, out total, out free))
+                bytes = (long)Math.Min(freeForUser, (ulong)long.MaxValue);
+        }
+        catch { }
+        proc.StandardInput.WriteLine(parts[1] + " " + bytes);
+        proc.StandardInput.Flush();
+    }
+
+    static void StopDownloadEngine()
+    {
+        var proc = _engineProc;
+        if (proc == null) return;
+        try
+        {
+            if (proc.HasExited) return;
+            // Lets it save where it got to.
+            proc.StandardInput.Close();
+            if (!proc.WaitForExit(4000)) proc.Kill();
+        }
+        catch { }
+    }
+
+    // Asks the engine. Returns its status, or 503 when it isn't up.
+    static int CallEngine(string method, string pathAndQuery, string body, out string json)
+    {
+        json = "{\"error\":\"starting\"}";
+        if (_engineSecret == null) { json = "{\"error\":\"unavailable\"}"; return 503; }
+        try
+        {
+            var wr = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + ENGINE_PORT + "/api/" + pathAndQuery);
+            wr.Method = method;
+            wr.Proxy = null;
+            wr.Timeout = 240000;
+            wr.ServicePoint.Expect100Continue = false;
+            wr.ServicePoint.ConnectionLimit = 20;
+            wr.Headers["X-Neo-Secret"] = _engineSecret;
+            if (method == "POST")
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes(body ?? "");
+                wr.ContentType = "application/json";
+                wr.ContentLength = bytes.Length;
+                using (var rs = wr.GetRequestStream()) rs.Write(bytes, 0, bytes.Length);
+            }
+            HttpWebResponse resp;
+            try { resp = (HttpWebResponse)wr.GetResponse(); }
+            catch (WebException wex)
+            {
+                resp = wex.Response as HttpWebResponse;
+                if (resp == null) return 503;
+            }
+            using (resp)
+            using (var reader = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+            {
+                json = reader.ReadToEnd();
+                return (int)resp.StatusCode;
+            }
+        }
+        catch { return 503; }
+    }
+
+    // /_launcher/downloads/<rest> -> the engine's /api/<rest>.
+    static void HandleDownloads(Stream stream, string method, string path, Dictionary<string, string> reqHeaders, string origin)
+    {
+        const int maxBody = 8 * 1024 * 1024;
+        string rest = path.Substring("/_launcher/downloads/".Length);
+        string json;
+        int status;
+        string length;
+        int bodyLength;
+        if (method != "GET" && method != "POST" && method != "DELETE") { status = 405; json = "{\"error\":\"bad-request\"}"; }
+        else if (reqHeaders.TryGetValue("Content-Length", out length) && (!int.TryParse(length, out bodyLength) || bodyLength > maxBody)) { status = 400; json = "{\"error\":\"too-big\"}"; }
+        else
+        {
+            string body = method == "POST" ? ReadRequestBody(stream, reqHeaders) : null;
+            if (rest == "choose-folder" && method == "POST")
+            {
+                string folder = ChooseFolder();
+                if (folder == null) { status = 200; json = "{\"cancelled\":true}"; }
+                else status = CallEngine("POST", "settings", "{\"folder\":\"" + JsonEscape(folder) + "\"}", out json);
+            }
+            else status = CallEngine(method, rest, body, out json);
+        }
+        WriteResponse(stream, status, "application/json", Encoding.UTF8.GetBytes(json), origin);
+    }
+
+    class WindowHandle : System.Windows.Forms.IWin32Window
+    {
+        readonly IntPtr _handle;
+        public WindowHandle(IntPtr handle) { _handle = handle; }
+        public IntPtr Handle { get { return _handle; } }
+    }
+
+    [DllImport("user32.dll")]
+    static extern IntPtr GetForegroundWindow();
+    static int _choosing = 0;
+
+    // Windows' own folder picker, over the Stremio window. null when cancelled
+    // or already open.
+    static string ChooseFolder()
+    {
+        if (Interlocked.Exchange(ref _choosing, 1) == 1) return null;
+        string chosen = null;
+        try
+        {
+            IntPtr owner = GetForegroundWindow();
+            var thread = new Thread(() =>
+            {
+                using (var dialog = new System.Windows.Forms.FolderBrowserDialog())
+                {
+                    dialog.Description = "Where should Stremio Neo save downloads?";
+                    dialog.ShowNewFolderButton = true;
+                    if (dialog.ShowDialog(new WindowHandle(owner)) == System.Windows.Forms.DialogResult.OK) chosen = dialog.SelectedPath;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+        }
+        catch (Exception ex) { Console.WriteLine("[WARN] Folder picker: " + ex.Message); }
+        finally { Interlocked.Exchange(ref _choosing, 0); }
+        return string.IsNullOrEmpty(chosen) ? null : chosen;
+    }
+
+    // ── Carrying on after the window closes ──────────────────
+
+    // What the engine can still finish without the page. false when there is
+    // nothing, or the person hasn't asked for it to carry on.
+    static bool DownloadsLeft(out int active, out int percent)
+    {
+        active = 0;
+        percent = 0;
+        string json;
+        if (CallEngine("GET", "summary", null, out json) != 200) return false;
+        Match count = Regex.Match(json, "\"active\":(\\d+)");
+        Match done = Regex.Match(json, "\"percent\":(\\d+)");
+        if (!count.Success || !Regex.IsMatch(json, "\"keepRunning\":true")) return false;
+        active = int.Parse(count.Groups[1].Value);
+        if (done.Success) percent = int.Parse(done.Groups[1].Value);
+        return active > 0;
+    }
+
+    static string TrayText(int active, int percent)
+    {
+        return "Stremio Neo: " + active + (active == 1 ? " download" : " downloads") + " left, " + percent + "%";
+    }
+
+    // An icon by the clock until the queue is empty or the person quits.
+    // Opening Neo again ends this process (KillExisting) and takes over.
+    static void FinishDownloadsInTray()
+    {
+        int active, percent;
+        if (!DownloadsLeft(out active, out percent)) return;
+        var thread = new Thread(() =>
+        {
+            using (var icon = new System.Windows.Forms.NotifyIcon())
+            using (var menu = new System.Windows.Forms.ContextMenuStrip())
+            using (var timer = new System.Windows.Forms.Timer())
+            {
+                string neo = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "StremioLauncherFULL", "StremioNeo.exe");
+                Action openNeo = () =>
+                {
+                    try { if (File.Exists(neo)) Process.Start(neo); }
+                    catch (Exception ex) { Console.WriteLine("[WARN] Could not open Neo: " + ex.Message); }
+                };
+                menu.Items.Add("Open Stremio Neo", null, delegate { openNeo(); });
+                menu.Items.Add("Stop downloading and quit", null, delegate { System.Windows.Forms.Application.ExitThread(); });
+                try { icon.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Process.GetCurrentProcess().MainModule.FileName); }
+                catch { icon.Icon = System.Drawing.SystemIcons.Application; }
+                icon.ContextMenuStrip = menu;
+                icon.Text = TrayText(active, percent);
+                icon.DoubleClick += delegate { openNeo(); };
+                icon.Visible = true;
+                icon.ShowBalloonTip(5000, "Still downloading", TrayText(active, percent), System.Windows.Forms.ToolTipIcon.None);
+                int misses = 0;
+                timer.Interval = 5000;
+                timer.Tick += delegate
+                {
+                    int left, done;
+                    if (DownloadsLeft(out left, out done))
+                    {
+                        misses = 0;
+                        icon.Text = TrayText(left, done);
+                    }
+                    // Twice, in case the engine was only just restarting.
+                    else if (++misses >= 2) System.Windows.Forms.Application.ExitThread();
+                };
+                timer.Start();
+                System.Windows.Forms.Application.Run();
+                icon.Visible = false;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
     }
 
     // ── CORS Proxy ───────────────────────────────────────────

@@ -70,7 +70,8 @@ if (Test-Path "StremioLauncher.ico") {
 
 # 1. Compile StremioLauncher.exe (base)
 Write-Host "`n[1/4] Compiling StremioLauncher.exe..." -ForegroundColor Yellow
-& $csc.FullName /target:winexe @iconArgs /out:build\StremioLauncher.exe StremioLauncher.cs
+# downloads\launcher.rsp embeds the download engine.
+& $csc.FullName /target:winexe @iconArgs '@downloads\launcher.rsp' /out:build\StremioLauncher.exe StremioLauncher.cs
 if ($LASTEXITCODE -ne 0) { throw "StremioLauncher.exe compilation failed" }
 Write-Host "  OK: build\StremioLauncher.exe"
 

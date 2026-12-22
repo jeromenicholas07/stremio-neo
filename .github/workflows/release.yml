@@ -57,7 +57,7 @@ jobs:
           $csc = Get-ChildItem -Path "C:\Windows\Microsoft.NET\Framework64" -Filter "csc.exe" -Recurse |
                  Sort-Object FullName -Descending | Select-Object -First 1
           if (-not $csc) { throw "csc.exe not found" }
-          & $csc.FullName /target:exe /out:StremioLauncher.exe StremioLauncher.cs
+          & $csc.FullName /target:exe '@downloads/launcher.rsp' /out:StremioLauncher.exe StremioLauncher.cs
           if ($LASTEXITCODE -ne 0) { throw "StremioLauncher.exe compilation failed" }
 
       - name: Install addon dependencies (production only)

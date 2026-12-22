@@ -106,7 +106,7 @@ if [ -x "$CSC" ]; then
         ICON_FLAG="/win32icon:StremioLauncher.ico"
     fi
     MSYS_NO_PATHCONV=1 "$CSC" /target:winexe /optimize /nologo $ICON_FLAG \
-        /out:build/StremioLauncher.exe StremioLauncher.cs \
+        @downloads/launcher.rsp /out:build/StremioLauncher.exe StremioLauncher.cs \
         || { echo "ERROR: StremioLauncher.cs failed to compile"; exit 1; }
     MSYS_NO_PATHCONV=1 "$CSC" /target:winexe /optimize /nologo $ICON_FLAG \
         "/r:$DLL_DIR\\System.IO.Compression.dll" \
