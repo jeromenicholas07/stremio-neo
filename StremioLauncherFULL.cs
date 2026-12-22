@@ -671,7 +671,13 @@ class StremioLauncherFULL
                 return false;
             }
 
-            string remote = HttpGetText(LAUNCHER_VERSION_URL, 5000);
+            // The request's own limit leaves out the name lookup, which can take
+            // 15 seconds on Wi-Fi that is connected to nothing, as on a plane.
+            string remote = null;
+            var asking = new Thread(() => { remote = HttpGetText(LAUNCHER_VERSION_URL, 5000); });
+            asking.IsBackground = true;
+            asking.Start();
+            if (!asking.Join(6000)) return false;
             if (string.IsNullOrWhiteSpace(remote)) return false;
             remote = remote.Trim();
             if (remote == LAUNCHER_VERSION)
