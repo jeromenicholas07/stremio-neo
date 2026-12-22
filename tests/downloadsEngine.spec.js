@@ -574,6 +574,21 @@ describe('the index', () => {
         expect(engine.items.map((item) => item.id)).toEqual([id]);
     });
 
+    test('a new default folder is used after a restart, and old downloads stay', async () => {
+        const { id, file } = await withOne();
+        const engine = await makeEngine({ defaultFolder: path.join(dir, 'elsewhere') });
+        expect(engine.folder).toBe(path.join(dir, 'elsewhere'));
+        expect(engine.find(id).status).toBe('done');
+        expect(engine.filePath(engine.find(id))).toBe(file);
+    });
+
+    test('a folder the person picked is kept, whatever the default', async () => {
+        const engine = await makeEngine();
+        await engine.setSettings({ folder: path.join(dir, 'mine') });
+        await engine.stop();
+        expect((await makeEngine({ defaultFolder: path.join(dir, 'elsewhere') })).folder).toBe(path.join(dir, 'mine'));
+    });
+
     test('the default limit is set once and kept', async () => {
         free = 100 * GB;
         const engine = await makeEngine();

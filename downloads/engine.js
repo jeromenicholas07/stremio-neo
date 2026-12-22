@@ -172,6 +172,7 @@ class Engine {
         this.items = [];
         this.settings = { ...policy.DEFAULT_SETTINGS };
         this.folder = options.defaultFolder;
+        this.chosenFolder = null;
         this.roots = [];
         this.libraryToken = randomToken(24);
         this.nextOrder = 1;
@@ -257,7 +258,8 @@ class Engine {
             return;
         }
         this.settings = policy.mergeSettings(null, data.settings);
-        if (typeof data.folder === 'string' && path.isAbsolute(data.folder)) this.folder = data.folder;
+        // Only a folder the person picked: the default is the launcher's to say.
+        if (typeof data.chosenFolder === 'string' && path.isAbsolute(data.chosenFolder)) this.folder = this.chosenFolder = data.chosenFolder;
         this.roots = Array.from(new Set((Array.isArray(data.roots) ? data.roots : [])
             .filter((root) => typeof root === 'string' && path.isAbsolute(root)).concat(this.folder)));
         if (/^[a-f0-9]{48}$/.test(data.libraryToken)) this.libraryToken = data.libraryToken;
@@ -358,7 +360,7 @@ class Engine {
             const data = JSON.stringify({
                 version: INDEX_VERSION,
                 settings: this.settings,
-                folder: this.folder,
+                chosenFolder: this.chosenFolder,
                 roots: this.roots,
                 libraryToken: this.libraryToken,
                 nextOrder: this.nextOrder,
@@ -685,7 +687,7 @@ class Engine {
         } catch {
             throw new DownloadsError('bad-folder');
         }
-        this.folder = next;
+        this.folder = this.chosenFolder = next;
         this.roots = Array.from(new Set(this.roots.concat(next)));
         this.free = null;
     }
