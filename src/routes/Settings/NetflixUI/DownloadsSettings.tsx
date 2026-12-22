@@ -124,7 +124,7 @@ const DownloadsSettings = () => {
                         label={'Largest episode'}
                         value={settings.autoMaxEpisodeBytes}
                         disabled={!auto}
-                        options={sizes(EPISODE_SIZES, settings.autoMaxEpisodeBytes).map(({ value, label }) => ({ value, label: `Up to ${label} each` }))}
+                        options={sizes(EPISODE_SIZES, settings.autoMaxEpisodeBytes).map(({ value, label }) => ({ value, label: `Max ${label}` }))}
                         onChange={(value) => set({ autoMaxEpisodeBytes: Number(value) })}
                     />
                 </div>
