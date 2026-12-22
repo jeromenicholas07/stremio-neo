@@ -932,12 +932,15 @@ class Engine {
 
     async prepareTorrent(item, signal) {
         const live = this.links.get(item.id);
-        const sources = Array.from(new Set([`dht:${item.stream.infoHash}`, ...((live && live.sources) || []), ...item.stream.sources]));
+        // Most add-ons name no trackers. The server then has a list of its own,
+        // but only when it isn't sent one.
+        const named = Array.from(new Set([...((live && live.sources) || []), ...item.stream.sources]));
+        const trackers = named.some((source) => source.startsWith('tracker:'));
         const answer = await this.net.readLocalJson(`${this.options.serverUrl}/${item.stream.infoHash}/create`, {
             method: 'POST',
             json: {
                 torrent: { infoHash: item.stream.infoHash },
-                peerSearch: { sources, min: 40, max: 200 },
+                ...(trackers ? { peerSearch: { sources: Array.from(new Set([`dht:${item.stream.infoHash}`, ...named])), min: 40, max: 200 } } : {}),
                 guessFileIdx: item.stream.fileIdx === null ?
                     (item.season !== null && item.episode !== null ? { season: item.season, episode: item.episode } : {})
                     : false,
@@ -1130,17 +1133,19 @@ class Engine {
         }
     }
 
-    /** Fetch subtitles and save them beside the video. */
+    /**
+     * Fetch subtitles and save them beside the video, for each language the
+     * first that works of `url` and then `others`.
+     */
     async saveSubtitles(id, list) {
         const item = this.find(id);
         const base = item.file.replace(/\.[^.]+$/, '');
         let failed = 0;
-        for (const { lang, url } of (Array.isArray(list) ? list : []).slice(0, 10)) {
+        for (const { lang, url, others } of (Array.isArray(list) ? list : []).slice(0, 10)) {
             if (typeof url !== 'string' || !/^[a-z]{2,3}$/i.test(lang)) continue;
             try {
-                const { body } = await this.net.readPublic(url, { maxBytes: MAX_SUBTITLE_BYTES });
+                const body = await this.readSubtitles([url].concat(Array.isArray(others) ? others.slice(0, 5) : []));
                 const content = body.toString('latin1');
-                if (!content.includes('-->')) throw new NetError('not-subtitles');
                 const same = item.subtitles.filter((entry) => entry.lang === lang.toLowerCase()).length;
                 const file = `${base}.${lang.toLowerCase()}${same > 0 ? `.${same + 1}` : ''}.${/^\W{0,3}WEBVTT/.test(content) ? 'vtt' : 'srt'}`;
                 const full = path.join(item.root, file);
@@ -1160,6 +1165,20 @@ class Engine {
         // Left unchecked when a fetch failed, so it is tried again later.
         item.subtitlesChecked = failed === 0;
         await this.save();
+    }
+
+    async readSubtitles(urls) {
+        let problem;
+        for (const url of urls) {
+            try {
+                const { body } = await this.net.readPublic(url, { maxBytes: MAX_SUBTITLE_BYTES });
+                if (body.toString('latin1').includes('-->')) return body;
+                problem = new NetError('not-subtitles');
+            } catch (error) {
+                problem = error;
+            }
+        }
+        throw problem;
     }
 
     async moveSubtitles(item, file) {

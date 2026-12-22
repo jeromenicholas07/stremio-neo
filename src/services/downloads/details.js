@@ -25,14 +25,20 @@ async function fetchMeta(addons, type, id) {
     return null;
 }
 
+// Tried in turn for one language: a link may be dead, or not lead to subtitles.
+const MAX_PER_LANGUAGE = 5;
+
 // Some add-ons route subtitles through Stremio's own server on this PC; the
-// engine fetches the file itself, so it needs the address inside.
+// engine fetches the file itself, so it needs the address inside. It can't
+// open the archives that server can.
 function directUrl(url) {
     try {
         const parsed = new URL(url);
         const from = /^(?:127\.0\.0\.1|localhost)$/.test(parsed.hostname) ? parsed.searchParams.get('from') : null;
         const direct = from || url;
-        return /^https?:\/\//i.test(direct) && !/^https?:\/\/(?:127\.|localhost)/i.test(direct) ? direct : null;
+        const usable = /^https?:\/\//i.test(direct) && !/^https?:\/\/(?:127\.|localhost)/i.test(direct)
+            && !/\.(?:zip|rar|7z|gz)$/i.test(new URL(direct).pathname);
+        return usable ? direct : null;
     } catch {
         return null;
     }
@@ -40,7 +46,8 @@ function directUrl(url) {
 
 /**
  * The best subtitles for a finished download in each wanted language.
- * @returns {Promise<Array<{ lang: string, url: string }> | null>} null when no add-on answered
+ * @returns {Promise<Array<{ lang: string, url: string, others: string[] }> | null>} null when
+ *   no add-on answered
  */
 async function fetchSubtitles(addons, item, languages) {
     const wanted = Array.from(new Set((languages || []).map(languageCode).filter(Boolean)));
@@ -58,7 +65,10 @@ async function fetchSubtitles(addons, item, languages) {
         .map((subtitles) => ({ lang: languageCode(subtitles.lang), url: directUrl(subtitles.url) }))
         .filter(({ lang, url }) => lang && url);
     // Add-ons list the best match first.
-    return wanted.map((lang) => offered.find((entry) => entry.lang === lang)).filter(Boolean);
+    return wanted.map((lang) => {
+        const [url, ...others] = Array.from(new Set(offered.filter((entry) => entry.lang === lang).map((entry) => entry.url))).slice(0, MAX_PER_LANGUAGE);
+        return url ? { lang, url, others } : null;
+    }).filter(Boolean);
 }
 
 module.exports = { languageCode, fetchMeta, fetchSubtitles, directUrl };

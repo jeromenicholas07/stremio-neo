@@ -31,7 +31,9 @@ function fakeServer() {
         state.requests.push({ url, range: request.headers.range || null, headers: request.headers, method: request.method });
         const create = /^\/([a-f0-9]{40})\/create$/.exec(url);
         if (create) {
-            request.resume();
+            const asked = state.requests[state.requests.length - 1];
+            asked.body = '';
+            request.on('data', (chunk) => { asked.body += chunk; });
             response.setHeader('content-type', 'application/json');
             return response.end(JSON.stringify(state.create ? state.create(create[1]) : { infoHash: create[1], files: state.infoHash[create[1]] || [], guessedFileIdx: 0 }));
         }
@@ -144,6 +146,19 @@ afterEach(async () => {
 });
 
 describe('copying', () => {
+    test('trackers are passed on, and left to Stremio when the add-on names none', async () => {
+        web.state.infoHash[HASH] = [{ name: 'x.mkv', length: 10 }];
+        web.state.files[`/${HASH}/0`] = { body: bytes(10) };
+        const engine = await makeEngine();
+        const asked = () => web.state.requests.filter(({ url }) => url.endsWith('/create')).map(({ body }) => JSON.parse(body));
+        const first = await engine.add(episode(1, { stream: torrent }));
+        await until(() => engine.find(first.id).status === 'done');
+        expect(asked()[0].peerSearch.sources).toEqual([`dht:${HASH}`, ...torrent.sources]);
+        const second = await engine.add(episode(2, { stream: { ...torrent, sources: undefined } }));
+        await until(() => engine.find(second.id).status === 'done');
+        expect(asked()[1]).toEqual({ torrent: { infoHash: HASH }, guessFileIdx: false });
+    });
+
     test('a torrent, under a readable name, with the bytes intact', async () => {
         const body = bytes(3 * MB);
         web.state.infoHash[HASH] = [{ name: 'show.s01e01.mp4', length: body.length }];
@@ -477,6 +492,16 @@ describe('removing', () => {
         await engine.remove(id);
         expect(fs.readdirSync(folder)).toEqual(['my notes.txt']);
         expect(engine.items).toHaveLength(0);
+    });
+
+    test('subtitles that can\'t be used are passed over for the next', async () => {
+        const { engine, id, item } = await finished();
+        web.state.files['/archive'] = { body: Buffer.from('PK\u0003\u0004') };
+        await engine.saveSubtitles(id, [{ lang: 'fra', url: url('gone'), others: [url('archive'), url('s')] }]);
+        expect(item.subtitles.map(({ lang }) => lang)).toEqual(['eng', 'fra']);
+        expect(item.subtitlesChecked).toBe(true);
+        await engine.saveSubtitles(id, [{ lang: 'deu', url: url('gone'), others: [url('archive')] }]);
+        expect(item.subtitlesChecked).toBe(false);
     });
 
     test('an empty folder goes too, the downloads folder stays', async () => {

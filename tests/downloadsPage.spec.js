@@ -132,15 +132,16 @@ describe('a whole season', () => {
 describe('subtitles', () => {
     const item = { type: 'series', videoId: 'tt1:1:1', size: 5 * GB, videoHash: 'ab'.repeat(8), stream: { filename: 'Show S01 E01.mkv' } };
 
-    test('first match in each wanted language, from the address itself', async () => {
+    test('matches in each wanted language, best first, from the address itself', async () => {
         answers.subtitles = { subtitles: [
+            { lang: 'eng', url: `http://127.0.0.1:11470/subtitles.vtt?from=${encodeURIComponent('https://s.example/en0.zip')}` },
             { lang: 'fre', url: 'https://s.example/fr' },
             { lang: 'en', url: `http://127.0.0.1:11470/subtitles.vtt?from=${encodeURIComponent('https://s.example/en1')}` },
             { lang: 'eng', url: 'https://s.example/en2' },
             { lang: 'eng', url: 'http://127.0.0.1:9999/secret' },
         ] };
         expect(await fetchSubtitles([subs, torrentio], item, ['eng', 'fra', 'deu'])).toEqual([
-            { lang: 'eng', url: 'https://s.example/en1' }, { lang: 'fra', url: 'https://s.example/fr' },
+            { lang: 'eng', url: 'https://s.example/en1', others: ['https://s.example/en2'] }, { lang: 'fra', url: 'https://s.example/fr', others: [] },
         ]);
         expect(asked[0]).toContain('videoHash=abababababababab&videoSize=5368709120&filename=Show%20S01%20E01.mkv.json');
     });
@@ -261,7 +262,7 @@ describe('the keeper', () => {
         const { calls, keeper } = setup({ status: 'done', reason: null, hasDetails: false, subtitlesChecked: false });
         await keeper.run();
         await keeper.run();
-        expect(calls).toEqual([['meta', 'Show'], ['subtitles', { subtitles: [{ lang: 'eng', url: 'https://s.example/en' }] }]]);
+        expect(calls).toEqual([['meta', 'Show'], ['subtitles', { subtitles: [{ lang: 'eng', url: 'https://s.example/en', others: [] }] }]]);
     });
 
     test('looks for automatic downloads only when the switch is on, and once per list', async () => {
