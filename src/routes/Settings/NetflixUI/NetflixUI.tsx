@@ -2,6 +2,7 @@ import React, { forwardRef, useState, useCallback, useEffect, useRef } from 'rea
 import { AutoPickEditor } from 'stremio/components';
 import { Section, Option } from '../components';
 import { getSkipSettings, setSkipSettings } from 'stremio/services/skipSegments/settings';
+import DownloadsSettings from './DownloadsSettings';
 import styles from './NetflixUI.less';
 
 const { useToast } = require('stremio/common');
@@ -732,6 +733,8 @@ const ModernUI = forwardRef<HTMLDivElement>((_, ref) => {
                     </div>
                 </Option>
             ))}
+
+            <DownloadsSettings />
 
             {/* ─── Incognito ─── */}
             <div className={styles['section-divider']}>Incognito</div>

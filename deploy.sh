@@ -82,6 +82,9 @@ if ! grep -q "$PUBLIC_PATH$HASH" build/index.html; then
 fi
 echo "publicPath verified OK"
 
+# Every file the offline copy needs must be in the build
+node scripts/check-offline-copy.js build
+
 echo "=== Step 5: Save build to /tmp (git checkout wipes build/) ==="
 rm -rf /tmp/stremio-deploy
 cp -r build /tmp/stremio-deploy
@@ -222,6 +225,10 @@ cp -r /tmp/stremio-deploy/* .
 
 # Ensure .nojekyll exists
 touch .nojekyll
+
+# ... and in what gets published: one missing file and Neo has no offline copy
+node "$OLDPWD/scripts/check-offline-copy.js" /tmp/stremio-deploy . \
+    || { echo "ERROR: not publishing"; exit 1; }
 
 echo "=== Step 7: Commit and push gh-pages ==="
 # Add only the files we actually want on gh-pages: build artifacts, launcher

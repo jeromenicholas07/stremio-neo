@@ -26,7 +26,7 @@ const SETTLE_AFTER_STALL_SECONDS = 15;
  * Times in and out are in milliseconds, like the rest of the player; the
  * analyzer works in seconds.
  */
-const useSkipSegments = ({ player, stream, time, duration, buffering, paused, playbackSpeed, streamingServerUrl, onSeek, onSpeed }) => {
+const useSkipSegments = ({ player, neighboursUrl, stream, time, duration, buffering, paused, playbackSpeed, streamingServerUrl, onSeek, onSpeed }) => {
     const metaItem = player.metaItem !== null && player.metaItem.type === 'Ready' ? player.metaItem.content : null;
     const request = player.selected !== null ? player.selected.streamRequest : null;
     const path = request !== null && request !== undefined && request.path ? request.path : null;
@@ -47,7 +47,7 @@ const useSkipSegments = ({ player, stream, time, duration, buffering, paused, pl
     const mode = override || globalMode;
 
     const jobRef = React.useRef(null);
-    jobRef.current = { metaItem, request, stream, streamingServerUrl };
+    jobRef.current = { metaItem, request, neighboursUrl, stream, streamingServerUrl };
     const streamId = stream ? (stream.url || `${stream.infoHash}:${stream.fileIdx}`) : null;
     // Never for the Incognito section: no analysis, no database lookups, nothing
     // kept. Its plays carry no show or episode anyway; its streams are marked by
@@ -75,7 +75,7 @@ const useSkipSegments = ({ player, stream, time, duration, buffering, paused, pl
             season: video && typeof video.season === 'number' ? video.season : null,
             videos: job.metaItem.videos,
             stream: job.stream,
-            transportUrl: job.request.base,
+            transportUrl: job.neighboursUrl || job.request.base,
             streamingServerUrl: job.streamingServerUrl,
             duration: durationSeconds,
         });

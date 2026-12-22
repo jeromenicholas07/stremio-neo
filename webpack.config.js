@@ -276,6 +276,18 @@ module.exports = (env, argv) => ({
                 swSrc: './src/service-worker.js',
                 swDest: 'service-worker.js',
                 maximumFileSizeToCacheInBytes: 20000000,
+                // Everything listed must download or nothing is kept, so only
+                // what Neo needs to open and play offline. .well-known isn't
+                // even published (deploy.sh skips dotfiles); the text and
+                // speech models need a 20 MB engine that is over the limit.
+                // scripts/check-offline-copy.js checks the result.
+                exclude: [
+                    /\.map$/,
+                    /^\.well-known\//,
+                    /^screenshots\//,
+                    /\/scripts\/(?:whisperWorker|creditTextWorker)\.js$/,
+                    /\.mjs$/,
+                ],
             }),
         new CopyWebpackPlugin({
             patterns: [
@@ -296,6 +308,8 @@ module.exports = (env, argv) => ({
         }),
         new HtmlWebPackPlugin({
             template: './src/index.html',
+            // The workers are started by the code that needs them, not by the page.
+            chunks: ['main'],
             inject: false,
             scriptLoading: 'blocking',
             faviconsPath: 'favicons',

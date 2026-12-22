@@ -56,6 +56,36 @@
         margin: 0.5rem 1rem 1rem 1rem;
     }
 
+    .download-season {
+        flex: none;
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: center;
+        gap: 0.75rem;
+        height: 3rem;
+        margin: 0 1.5rem 1rem;
+        border-radius: 3rem;
+        color: var(--primary-foreground-color);
+        background-color: var(--overlay-color);
+
+        &:hover,
+        &:focus {
+            background-color: rgba(255, 255, 255, 0.15);
+        }
+
+        .icon {
+            flex: none;
+            width: 1.2rem;
+            height: 1.2rem;
+        }
+
+        .download-season-label {
+            font-size: 1rem;
+            font-weight: 500;
+        }
+    }
+
     .search-bar {
         flex: none;
         align-self: stretch;

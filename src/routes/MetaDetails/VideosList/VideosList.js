@@ -6,7 +6,12 @@ const classnames = require('classnames');
 const { t } = require('i18next');
 const { useServices } = require('stremio/services');
 const { useProfile } = require('stremio/common');
-const { Image, SearchBar, Toggle, Video } = require('stremio/components');
+const { Button, Image, SearchBar, Toggle, Video } = require('stremio/components');
+const { default: Icon } = require('@stremio/stremio-icons/react');
+const { useDownloadsReady } = require('stremio/services/downloads');
+const useStartDownload = require('../useStartDownload');
+const EpisodeDownload = require('./EpisodeDownload');
+const SeasonDownload = require('./SeasonDownload');
 const SeasonsBar = require('./SeasonsBar');
 const { default: EpisodePicker } = require('../EpisodePicker');
 const styles = require('./styles');
@@ -66,6 +71,17 @@ const VideosList = ({ className, metaItem, libraryItem, season, seasonOnSelect, 
                 return a.episode - b.episode;
             });
     }, [videos, selectedSeason]);
+
+    const canDownload = useDownloadsReady();
+    const title = React.useMemo(() => {
+        const meta = metaItem && metaItem.content.type === 'Ready' ? metaItem.content.content : null;
+        return { type: meta?.type, metaId: meta?.id, name: meta?.name, releaseInfo: meta?.releaseInfo };
+    }, [metaItem]);
+    const { startBest } = useStartDownload(title);
+    const [seasonDownloadOpen, setSeasonDownloadOpen] = React.useState(false);
+    const openSeasonDownload = React.useCallback(() => setSeasonDownloadOpen(true), []);
+    const closeSeasonDownload = React.useCallback(() => setSeasonDownloadOpen(false), []);
+    const seasonDownloadLabel = selectedSeason > 0 ? `Download season ${selectedSeason}` : 'Download specials';
 
     const seasonWatched = React.useMemo(() => {
         return videosForSeason.every((video) => video.watched);
@@ -148,6 +164,21 @@ const VideosList = ({ className, metaItem, libraryItem, season, seasonOnSelect, 
                                     :
                                     null
                             }
+                            {
+                                canDownload && selectedSeason !== null && videosForSeason.some((video) => !video.upcoming) ?
+                                    <Button className={styles['download-season']} title={seasonDownloadLabel} onClick={openSeasonDownload}>
+                                        <Icon className={styles['icon']} name={'download'} />
+                                        <div className={styles['download-season-label']}>{seasonDownloadLabel}</div>
+                                    </Button>
+                                    :
+                                    null
+                            }
+                            {
+                                seasonDownloadOpen ?
+                                    <SeasonDownload {...title} season={selectedSeason} videos={videosForSeason} onClose={closeSeasonDownload} />
+                                    :
+                                    null
+                            }
                             <SearchBar
                                 className={styles['search-bar']}
                                 title={t('SEARCH_VIDEOS')}
@@ -180,6 +211,7 @@ const VideosList = ({ className, metaItem, libraryItem, season, seasonOnSelect, 
                                                 scheduled={video.scheduled}
                                                 seasonWatched={seasonWatched}
                                                 selected={video.id === selectedVideoId}
+                                                action={canDownload && !video.upcoming ? <EpisodeDownload type={title.type} video={video} onDownload={startBest} /> : null}
                                                 onMarkVideoAsWatched={onMarkVideoAsWatched}
                                                 onMarkSeasonAsWatched={onMarkSeasonAsWatched}
                                             />

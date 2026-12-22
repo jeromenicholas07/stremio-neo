@@ -1,0 +1,80 @@
+.download-button {
+    position: relative;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 50%;
+    color: var(--primary-foreground-color);
+    opacity: 0.6;
+
+    &:hover,
+    &:focus {
+        background-color: var(--overlay-color);
+        opacity: 1;
+    }
+
+    .icon {
+        flex: none;
+        width: 1.2rem;
+        height: 1.2rem;
+        color: inherit;
+        background-color: transparent;
+    }
+
+    .mark {
+        font-size: 1.2rem;
+        font-weight: 700;
+    }
+
+    .ring {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        transform: rotate(-90deg);
+
+        &.turning {
+            animation: turn 1.2s linear infinite;
+        }
+
+        .track,
+        .bar {
+            fill: none;
+            stroke-width: 2.5;
+        }
+
+        .track {
+            stroke: var(--primary-foreground-color);
+            opacity: 0.2;
+        }
+
+        .bar {
+            stroke: var(--primary-foreground-color);
+            stroke-linecap: round;
+            transition: stroke-dashoffset 0.4s linear;
+        }
+    }
+
+    &.done {
+        color: #46d369;
+        opacity: 1;
+    }
+
+    &.failed {
+        color: #f5a623;
+        opacity: 1;
+    }
+}
+
+@keyframes turn {
+    to { transform: rotate(270deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .download-button .ring.turning {
+        animation-duration: 4s;
+    }
+}

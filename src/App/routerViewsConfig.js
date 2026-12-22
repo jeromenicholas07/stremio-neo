@@ -32,6 +32,10 @@ const routerViewsConfig = [
             component: routes.MyList
         },
         {
+            ...routesRegexp.downloads,
+            component: routes.Downloads
+        },
+        {
             ...routesRegexp.continuewatching,
             component: routes.Library
         },

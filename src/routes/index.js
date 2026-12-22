@@ -3,6 +3,7 @@
 const Addons = require('./Addons');
 const Board = require('./Board');
 const Discover = require('./Discover');
+const Downloads = require('./Downloads');
 const Library = require('./Library');
 const Calendar = require('./Calendar').default;
 const MyList = require('./MyList');
@@ -19,6 +20,7 @@ module.exports = {
     Addons,
     Board,
     Discover,
+    Downloads,
     Library,
     Calendar,
     MyList,

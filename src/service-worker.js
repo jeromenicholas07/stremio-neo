@@ -3,7 +3,8 @@
 // Custom service worker — bundled by Workbox InjectManifest.
 //
 // Two jobs:
-//   1. Precache the build artifacts (the manifest is injected at build time).
+//   1. Precache the build artifacts (the manifest is injected at build time),
+//      so Neo opens without internet.
 //   2. Runtime-cache poster / logo / thumbnail images so they load instantly
 //      on repeat visits and survive page reloads.
 //
@@ -18,9 +19,9 @@
 // `Date` header (which is unreadable on opaque responses).
 
 import { clientsClaim } from 'workbox-core';
-import { precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching';
+import { precacheAndRoute, cleanupOutdatedCaches, matchPrecache } from 'workbox-precaching';
 import { registerRoute, NavigationRoute } from 'workbox-routing';
-import { CacheFirst, NetworkFirst } from 'workbox-strategies';
+import { CacheFirst } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
 import { CacheableResponsePlugin } from 'workbox-cacheable-response';
 
@@ -29,9 +30,6 @@ self.skipWaiting();
 clientsClaim();
 cleanupOutdatedCaches();
 
-// ─── Precache (injected by Workbox at build time) ────────────────────────
-precacheAndRoute(self.__WB_MANIFEST || []);
-
 // ─── HTML navigation: always network-first ───────────────────────────────
 // The HTML document references the hashed bundle (scripts/main.<hash>.js).
 // GitHub Pages serves index.html with `Cache-Control: max-age=600`, so the
@@ -39,16 +37,37 @@ precacheAndRoute(self.__WB_MANIFEST || []);
 // stale bundle — for up to 10 minutes after every deploy. That is the root
 // cause of "I deployed a UI fix but the exe still shows the old behaviour".
 //
-// Serving navigations network-first (bypassing the HTTP cache with
-// cache:'reload') means a fresh deploy is picked up on the very next launch.
-// Falls back to the last cached copy when offline so the app still opens.
-const navigationHandler = new NetworkFirst({
-    cacheName: 'html-navigations-v1',
-    networkTimeoutSeconds: 8,
-    fetchOptions: { cache: 'reload' },
-    plugins: [new CacheableResponsePlugin({ statuses: [0, 200] })],
+// Asking the network past the HTTP cache (cache: 'reload') means a fresh
+// deploy is picked up on the very next launch.
+//
+// With no internet it is the precached index.html, never a copy kept from an
+// earlier visit: only that one is sure to match the bundle precached with it.
+// This route comes before the precache's own, which would answer with the
+// precached page even when there is a newer one.
+const NAVIGATION_TIMEOUT_MS = 6000;
+
+async function openPage({ request }) {
+    // A navigation request can't be sent again with other options, so this
+    // asks for its address. Following a redirect here isn't allowed either;
+    // the original request handles that.
+    const network = fetch(request.url, { cache: 'reload', credentials: 'same-origin' })
+        .then((response) => (response.redirected ? fetch(request) : response));
+    const saved = await matchPrecache('index.html');
+    if (!saved) return network;
+    const timeout = new Promise((resolve) => setTimeout(resolve, NAVIGATION_TIMEOUT_MS, null));
+    const response = await Promise.race([network, timeout]).catch(() => null);
+    // Hotel and in-flight Wi-Fi often answers with an error page of its own.
+    return response !== null && response.status < 500 ? response : saved;
+}
+registerRoute(new NavigationRoute(openPage));
+
+// Where earlier versions kept it.
+self.addEventListener('activate', (event) => {
+    event.waitUntil(caches.delete('html-navigations-v1'));
 });
-registerRoute(new NavigationRoute(navigationHandler));
+
+// ─── Precache (injected by Workbox at build time) ────────────────────────
+precacheAndRoute(self.__WB_MANIFEST || []);
 
 // ─── IndexedDB-backed expiry store ───────────────────────────────────────
 // Workbox's ExpirationPlugin uses a single global maxAge; we want a random

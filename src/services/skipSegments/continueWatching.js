@@ -10,15 +10,13 @@ const { getSkipSettings } = require('./settings');
 const { fetchChapters } = require('./chapters');
 const { fetchEpisodeStreams, fileKeyOf, isReadable } = require('./neighbours');
 const { getPlayableAutoPickSettings, getDefaultAutoPickSettings, pickBestStream } = require('../../common/autoPick');
+const { videoIdOf, sortEpisodes, upNext } = require('../../common/nextEpisodes');
 
 const MAX_SHOWS = 8;
 // Let the app and the Board settle before reading anything.
 const START_DELAY_MS = 60 * 1000;
 const CINEMETA = 'https://v3-cinemeta.strem.io/meta/series/';
 const FETCH_TIMEOUT_MS = 15000;
-// Watched this far (core gives progress in percent), the show is up to the
-// next episode.
-const WATCHED_PERCENT = 90;
 
 let pending = null;
 let timer = null;
@@ -35,14 +33,6 @@ async function fetchJson(url) {
     } finally {
         clearTimeout(timeout);
     }
-}
-
-// The episode a Continue Watching item opens: its streams deep link ends in it.
-function videoIdOf(item) {
-    const link = item && item.deepLinks && (item.deepLinks.metaDetailsStreams || item.deepLinks.player);
-    if (typeof link !== 'string') return null;
-    const match = link.match(/#\/detail\/series\/[^/]+\/([^/?]+)/);
-    return match ? decodeURIComponent(match[1]) : null;
 }
 
 function servesSeriesStreams(addon) {
@@ -62,20 +52,12 @@ function servesSeriesStreams(addon) {
  */
 async function jobFor(item, addons, streamingServerUrl) {
     const metaId = item._id;
-    let videoId = videoIdOf(item);
-    if (!metaId || !videoId) return null;
+    if (!metaId || !videoIdOf(item)) return null;
     const meta = await fetchJson(`${CINEMETA}${encodeURIComponent(metaId)}.json`);
-    const videos = ((meta && meta.meta && meta.meta.videos) || [])
-        .map((video) => ({ id: video.id, season: video.season, episode: video.episode !== undefined ? video.episode : video.number }))
-        .filter((video) => typeof video.season === 'number' && typeof video.episode === 'number')
-        .sort((a, b) => a.season - b.season || a.episode - b.episode);
-    if (typeof item.progress === 'number' && item.progress >= WATCHED_PERCENT) {
-        const index = videos.findIndex((video) => video.id === videoId);
-        if (index < 0 || index + 1 >= videos.length) return null;
-        videoId = videos[index + 1].id;
-    }
-    const video = videos.find((candidate) => candidate.id === videoId);
+    const videos = sortEpisodes(meta && meta.meta && meta.meta.videos);
+    const [video] = upNext(item, videos, 1);
     if (!video) return null;
+    const videoId = video.id;
     const streams = [];
     for (const addon of addons.filter(servesSeriesStreams)) {
         (await fetchEpisodeStreams(addon.transportUrl, 'series', videoId))

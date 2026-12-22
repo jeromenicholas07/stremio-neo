@@ -10,6 +10,7 @@ const { default: useFullscreen } = require('stremio/common/useFullscreen');
 // in eagerly via the components barrel, so the barrel can be mid-init here.
 const { usePlatform } = require('stremio/common/Platform');
 const { isIncognitoEnabled } = require('stremio/common/incognitoEnabled');
+const { useDownloadsReady } = require('stremio/services/downloads/useDownloads');
 const SearchBar = require('./SearchBar');
 const NavMenu = require('./NavMenu');
 const styles = require('./styles');
@@ -17,6 +18,7 @@ const styles = require('./styles');
 const NAV_LINKS = [
     { id: 'board', label: 'Home', href: '#/' },
     { id: 'mylist', label: 'My List', href: '#/mylist' },
+    { id: 'downloads', label: 'Downloads', href: '#/downloads' },
     { id: 'incognito', label: 'Incognito', href: '#/incognito', icon: 'eye-off-outline' },
 ];
 
@@ -24,13 +26,16 @@ const HorizontalNavBar = React.memo(({ className, route, query, title, backButto
     const platform = usePlatform();
     // Incognito is opt-in and unavailable on iOS (it needs the launcher's
     // local services, which iOS can't run). Either way the tab is absent
-    // rather than present-but-broken.
-    const navLinks = React.useMemo(() => (
-        platform.name === 'ios' || !isIncognitoEnabled() ?
-            NAV_LINKS.filter((link) => link.id !== 'incognito')
-            :
-            NAV_LINKS
-    ), [platform.name]);
+    // rather than present-but-broken. Downloads likewise: only where the
+    // launcher can do it.
+    const canDownload = useDownloadsReady();
+    const navLinks = React.useMemo(() => {
+        const absent = [
+            ...(platform.name === 'ios' || !isIncognitoEnabled() ? ['incognito'] : []),
+            ...(canDownload ? [] : ['downloads']),
+        ];
+        return NAV_LINKS.filter((link) => !absent.includes(link.id));
+    }, [platform.name, canDownload]);
     const [scrolled, setScrolled] = React.useState(false);
     const backButtonOnClick = React.useCallback(() => {
         // When a fixed target is given (e.g. detail pages on mobile go straight

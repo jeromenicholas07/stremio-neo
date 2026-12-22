@@ -12,7 +12,7 @@ const useProfile = require('stremio/common/useProfile');
 const VideoPlaceholder = require('./VideoPlaceholder');
 const styles = require('./styles');
 
-const Video = ({ className, id, title, thumbnail, season, episode, released, upcoming, watched, progress, scheduled, seasonWatched, selected, deepLinks, onMarkVideoAsWatched, onMarkSeasonAsWatched, ...props }) => {
+const Video = ({ className, id, title, thumbnail, season, episode, released, upcoming, watched, progress, scheduled, seasonWatched, selected, deepLinks, action, onMarkVideoAsWatched, onMarkSeasonAsWatched, ...props }) => {
     const routeFocused = useRouteFocused();
     const profile = useProfile();
     const { t } = useTranslation();
@@ -69,7 +69,7 @@ const Video = ({ className, id, title, thumbnail, season, episode, released, upc
             }
         }
     }, [deepLinks]);
-    const renderLabel = React.useMemo(() => function renderLabel({ className, id, title, thumbnail, episode, released, upcoming, watched, progress, scheduled, children, ref, ...props }) {
+    const renderLabel = React.useMemo(() => function renderLabel({ className, id, title, thumbnail, episode, released, upcoming, watched, progress, scheduled, action, children, ref, ...props }) {
         const blurThumbnail = profile.settings.hideSpoilers && season && episode && !watched;
 
         React.useEffect(() => {
@@ -153,6 +153,7 @@ const Video = ({ className, id, title, thumbnail, season, episode, released, upc
                         </div>
                     </div>
                 </div>
+                {action}
                 {children}
             </Button>
         );
@@ -189,6 +190,7 @@ const Video = ({ className, id, title, thumbnail, season, episode, released, upc
             watched={watched}
             progress={progress}
             scheduled={scheduled}
+            action={action}
             onClick={videoButtonOnClick}
             {...props}
             onMouseUp={popupLabelOnMouseUp}
@@ -222,6 +224,7 @@ Video.propTypes = {
         metaDetailsStreams: PropTypes.string,
         player: PropTypes.string
     }),
+    action: PropTypes.node,
     onMarkVideoAsWatched: PropTypes.func,
     onMarkSeasonAsWatched: PropTypes.func,
 };

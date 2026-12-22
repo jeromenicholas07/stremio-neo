@@ -32,6 +32,18 @@ describe('routesRegexp', () => {
         });
     });
 
+    describe('downloads route regexp', () => {
+        it('match /downloads', async () => {
+            expect(Array.from('/downloads'.match(routesRegexp.downloads.regexp)))
+                .toEqual(['/downloads']);
+        });
+
+        it('not match /downloads/', async () => {
+            expect('/downloads/'.match(routesRegexp.downloads.regexp))
+                .toBe(null);
+        });
+    });
+
     describe('discover route regexp', () => {
         it('match /discover', async () => {
             expect(Array.from('/discover'.match(routesRegexp.discover.regexp)))

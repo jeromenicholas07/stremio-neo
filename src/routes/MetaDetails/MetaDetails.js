@@ -190,6 +190,9 @@ const MetaDetails = ({ urlParams, queryParams }) => {
                             video={video}
                             type={streamPath.type}
                             metaId={metaDetails.metaItem?.content?.content?.id || urlParams.id}
+                            videoId={streamPath.id}
+                            metaName={metaDetails.metaItem?.content?.content?.name}
+                            releaseInfo={metaDetails.metaItem?.content?.content?.releaseInfo}
                             metaLoading={metaDetails.metaItem !== null && metaDetails.metaItem.content.type === 'Loading'}
                             isResumeVideo={typeof streamPath.id === 'string' && streamPath.id === metaDetails.libraryItem?.state?.video_id}
                             onEpisodeSearch={handleEpisodeSearch}

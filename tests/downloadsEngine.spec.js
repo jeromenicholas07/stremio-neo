@@ -680,7 +680,11 @@ describe('the local server', () => {
         const saved = (await call(`${base}/meta/series/tt1.json`)).json.meta;
         expect(saved.videos.map((video) => video.id)).toEqual(['tt1:1:1', 'tt1:1:2']);
         expect(JSON.stringify(saved)).not.toContain(KEY);
-        expect((await call(local(saved.poster))).buffer.toString()).toBe('picture');
+        // Stremio copies the poster into the synced library: never a local one.
+        expect(saved.poster).toBe(url('p.jpg'));
+        expect((await call(local(saved.videos[0].thumbnail))).buffer.toString()).toBe('picture');
+        expect((await call(local(state.items[0].poster))).buffer.toString()).toBe('picture');
+        expect(state.items[0].videoHash).toMatch(/^[a-f0-9]{16}$/);
         // Not a picture, so it was not saved.
         expect(saved.background).toBe(url('evil'));
         expect((await call(`${base}/stream/series/${encodeURIComponent('tt1:1:1')}.json`)).json.streams).toHaveLength(1);

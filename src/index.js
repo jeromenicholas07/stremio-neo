@@ -90,13 +90,27 @@ if (process.env.NODE_ENV === 'production' && process.env.SERVICE_WORKER_DISABLED
     // instead of leaving the user on stale code until they restart twice.
     //
     // Guarded against reload loops, and skipped on the very first install
-    // (no prior controller) where there is no stale page to replace.
+    // (no prior controller) where there is no stale page to replace. Usually
+    // the page is current already, since the worker asks the network for it
+    // first; then there is nothing to do. And never in the middle of a video:
+    // the new files can take a minute to arrive.
     let reloadingForSwUpdate = false;
     const hadController = !!navigator.serviceWorker.controller;
+    const inPlayer = () => /^#\/player\//.test(window.location.hash);
+    const reloadWhenIdle = () => {
+        if (inPlayer()) {
+            window.addEventListener('hashchange', reloadWhenIdle, { once: true });
+            return;
+        }
+        window.location.reload();
+    };
     navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (reloadingForSwUpdate || !hadController) return;
         reloadingForSwUpdate = true;
-        window.location.reload();
+        fetch('index.html', { cache: 'no-store' })
+            .then((response) => response.text())
+            .then((html) => { if (!html.includes(process.env.COMMIT_HASH)) reloadWhenIdle(); })
+            .catch(() => { /* offline: what is open works */ });
     });
 
     window.addEventListener('load', () => {

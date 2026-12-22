@@ -22,6 +22,7 @@ const React = require('react');
 const classnames = require('classnames');
 const { useServices } = require('stremio/services');
 const { MainNavBars } = require('stremio/components');
+const encodeStreamForCore = require('stremio/common/encodeStreamForCore');
 const styles = require('./styles.less');
 
 // Auto-RD probe budget. RD-cached torrents resolve in 1-3s; anything past
@@ -42,18 +43,6 @@ function base64UrlDecode(s) {
     } catch {
         return null;
     }
-}
-
-// stremio-core's Stream::encode: serde_json → deflate → standard base64.
-async function encodeStreamForCore(streamObj) {
-    const json = JSON.stringify(streamObj);
-    const compressed = await new Response(
-        new Blob([json]).stream().pipeThrough(new CompressionStream('deflate'))
-    ).arrayBuffer();
-    const bytes = new Uint8Array(compressed);
-    let binary = '';
-    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-    return btoa(binary);
 }
 
 const ADDON_URL = 'http://127.0.0.1:7000';

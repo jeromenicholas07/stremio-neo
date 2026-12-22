@@ -74,7 +74,9 @@ function isReadable(stream) {
     if (!stream || typeof stream.url !== 'string' || !/^https?:/i.test(stream.url)) return false;
     const hints = stream.behaviorHints || {};
     if (hints.proxyHeaders && (hints.proxyHeaders.request || hints.proxyHeaders.response)) return false;
-    if (/download/i.test(stream.name || '')) return false;
+    // "Download" in a name is a debrid entry that isn't cached; Neo's own
+    // downloaded copies are on the disk.
+    if (hints.bingeGroup !== 'neo-downloads' && /download/i.test(stream.name || '')) return false;
     const size = sizeOf(stream);
     return size === null || size >= MIN_BYTES;
 }

@@ -63,6 +63,7 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
 
     const fileUrl = (item) => `${base()}/file/${item.token}/${encodeURIComponent(path.basename(item.file))}`;
     const offlineUrl = () => `${base()}/offline/${engine.libraryToken}`;
+    const localImage = (url, images) => (typeof url === 'string' && Object.prototype.hasOwnProperty.call(images, url) ? `${offlineUrl()}/image/${images[url]}` : url);
 
     function streamOf(item) {
         return {
@@ -164,12 +165,13 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
         if (resource === 'meta') {
             const saved = await engine.readMeta(type, id);
             if (!saved) return sendJson(request, response, 404, { error: 'not-found' });
-            const local = (url) => (typeof url === 'string' && saved.images[url] ? `${offlineUrl()}/image/${saved.images[url]}` : url);
+            const local = (url) => localImage(url, saved.images);
             const { meta } = saved;
             return sendJson(request, response, 200, {
                 meta: {
                     ...meta,
-                    poster: local(meta.poster),
+                    // The poster keeps its own address: Stremio copies it into
+                    // the library, which syncs to the person's other devices.
                     background: local(meta.background),
                     logo: local(meta.logo),
                     videos: meta.videos.map((video) => ({ ...video, thumbnail: local(video.thumbnail) })),
@@ -219,7 +221,13 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
             offlineUrl: `${offlineUrl()}/manifest.json`,
             items: current.items.map(({ token, ...item }) => { // eslint-disable-line no-unused-vars
                 const own = engine.items.find((candidate) => candidate.id === item.id);
-                return { ...item, play: item.status === 'done' && !item.missing ? streamOf(own) : null };
+                const { poster, thumbnail, images } = engine.picturesOf(own);
+                return {
+                    ...item,
+                    poster: localImage(poster, images),
+                    thumbnail: localImage(thumbnail, images),
+                    play: item.status === 'done' && !item.missing ? streamOf(own) : null,
+                };
             }),
         };
     }

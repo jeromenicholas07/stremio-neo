@@ -28,6 +28,7 @@ const useVideo = require('./useVideo');
 const useAudioTrackRecovery = require('./useAudioTrackRecovery');
 const useWhisperSync = require('./useWhisperSync');
 const useSkipSegments = require('./useSkipSegments');
+const useDownloadsReport = require('./useDownloadsReport');
 const createPlayerShellTransport = require('stremio/services/Shell/playerShellTransport');
 const SkipButton = require('./SkipButton');
 
@@ -45,6 +46,7 @@ const {
 } = require('stremio/common/autoPick');
 const { recordCopyrightBlockObserved } = require('stremio/common/copyrightCheckHistory');
 const { postJson: postIncognito } = require('stremio/routes/Incognito/inc/incApi');
+const { downloads, isDownloadedCopy, failureKey, neighboursUrl } = require('stremio/services/downloads');
 
 const findTrackByLang = (tracks, lang) => tracks.find((track) => track.lang === lang || langs.where('1', track.lang)?.[2] === lang);
 const findTrackById = (tracks, id) => tracks.find((track) => track.id === id);
@@ -193,7 +195,7 @@ const Player = ({ urlParams, queryParams }) => {
         video.setSubtitlesOutlineColor(settings.subtitlesOutlineColor);
     }, [settings]);
 
-    const handleNextVideoNavigation = React.useCallback((deepLinks, bingeWatching, ended) => {
+    const handleNextVideoNavigation = React.useCallback(({ id, deepLinks }, bingeWatching, ended) => {
         // The next episode always goes through its streams page, where
         // auto-pick (when on) picks a fresh stream for it. Core's `player`
         // deeplink reuses the previous episode's recorded stream, the wrong
@@ -208,8 +210,12 @@ const Player = ({ urlParams, queryParams }) => {
         }
         const target = deepLinks.metaDetailsStreams || deepLinks.player;
         if (target) {
+            // The same page plays a downloaded episode at once, whether
+            // auto-pick is on or not: with no internet there is nothing else.
+            const download = downloads.find(urlParams.type, id);
+            const play = download !== null && download.play !== null && target === deepLinks.metaDetailsStreams;
             isNavigating.current = true;
-            window.location.replace(target);
+            window.location.replace(play ? `${target}${target.includes('?') ? '&' : '?'}playDownload=1` : target);
         }
     }, [urlParams.type, urlParams.id]);
 
@@ -224,8 +230,7 @@ const Player = ({ urlParams, queryParams }) => {
         if (window.playerNextVideo !== null) {
             nextVideo();
 
-            const deepLinks = window.playerNextVideo.deepLinks;
-            handleNextVideoNavigation(deepLinks, profile.settings.bingeWatching, true);
+            handleNextVideoNavigation(window.playerNextVideo, profile.settings.bingeWatching, true);
 
         } else {
             window.history.back();
@@ -237,6 +242,18 @@ const Player = ({ urlParams, queryParams }) => {
         // An Incognito auto-pick: any fatal error sends it back to try the next
         // stream (P2P swarms fail in more ways than the patterns below cover).
         if (error.critical && retryIncognitoAutoPick('unavailable')) return;
+        // A downloaded copy that doesn't play: the streams page skips it and
+        // the normal list takes over.
+        if (error.critical && isDownloadedCopy(urlParams)) {
+            if (isNavigating.current) return;
+            const { type, id: metaId, videoId } = urlParams;
+            const download = downloads.find(type, videoId);
+            if (download !== null) recordAutoPickFailure({ type, metaId, videoId, streamKey: failureKey(download) }, 'unavailable');
+            toast.show({ type: 'error', title: 'The downloaded copy didn’t play', message: 'Looking for a stream instead.', timeout: 5000 });
+            isNavigating.current = true;
+            window.location.replace(buildMetaDetailsStreamsHash(type, metaId, videoId, { autopickRetry: String(Date.now()), autopickReason: 'unavailable' }));
+            return;
+        }
         const isCopyrightError = error.critical && /copyright/i.test(error.message || '');
         if (isCopyrightError) {
             // The copyright probe is off by default, so this failure IS the
@@ -390,8 +407,17 @@ const Player = ({ urlParams, queryParams }) => {
         video.state.duration,
     );
 
+    useDownloadsReport({ urlParams, time: video.state.time, duration: video.state.duration, paused: video.state.paused });
+
+    // Skip Intro compares an episode with its neighbours; for a downloaded one
+    // they are either on this PC too or at the add-on it came from.
+    const skipNeighboursUrl = React.useMemo(() => {
+        const download = isDownloadedCopy(urlParams) ? downloads.find(urlParams.type, urlParams.videoId) : null;
+        return download !== null ? neighboursUrl(download, downloads.get().state, profile.addons) : null;
+    }, [urlParams, player.stream]);
     const skipSegments = useSkipSegments({
         player,
+        neighboursUrl: skipNeighboursUrl,
         stream: player.stream?.type === 'Ready' ? player.stream.content : null,
         time: video.state.time,
         duration: video.state.duration,
@@ -428,8 +454,7 @@ const Player = ({ urlParams, queryParams }) => {
         if (player.nextVideo !== null) {
             nextVideo();
 
-            const deepLinks = player.nextVideo.deepLinks;
-            handleNextVideoNavigation(deepLinks, profile.settings.bingeWatching, false);
+            handleNextVideoNavigation(player.nextVideo, profile.settings.bingeWatching, false);
         }
     }, [player.nextVideo, handleNextVideoNavigation, profile.settings]);
 
@@ -537,10 +562,14 @@ const Player = ({ urlParams, queryParams }) => {
     }, [streamingServer.baseUrl, player.selected, player.stream, forceTranscoding, casting]);
     React.useEffect(() => {
         if (video.state.stream !== null) {
-            const tracks = player.subtitles.map((subtitles) => ({
-                ...subtitles,
-                label: subtitles.url
-            }));
+            // The stream's own come first. The video library loses them when the
+            // file plays without conversion, as a downloaded copy does, and with
+            // no internet there are no others.
+            const own = player.selected && Array.isArray(player.selected.stream.subtitles) ? player.selected.stream.subtitles : [];
+            const source = isDownloadedCopy(urlParams) ? { origin: 'Downloads', embedded: false } : { origin: 'EXCLUSIVE', exclusive: true, embedded: false };
+            const tracks = own.map((subtitles) => ({ ...subtitles, ...source }))
+                .concat(player.subtitles)
+                .map((subtitles) => ({ ...subtitles, label: subtitles.url }));
             video.addExtraSubtitlesTracks(tracks);
         }
     }, [player.subtitles, video.state.stream]);
@@ -885,8 +914,7 @@ const Player = ({ urlParams, queryParams }) => {
         closeMenus();
         if (window.playerNextVideo !== null) {
             nextVideo();
-            const deepLinks = window.playerNextVideo.deepLinks;
-            handleNextVideoNavigation(deepLinks, false, false);
+            handleNextVideoNavigation(window.playerNextVideo, false, false);
         }
     }, []);
 

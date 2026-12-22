@@ -125,6 +125,24 @@ async function exists(file) {
     try { return (await fsp.stat(file)).isFile(); } catch { return false; }
 }
 
+// The hash subtitle add-ons match a release by (OpenSubtitles'): the size plus
+// the first and last 64 KB, added up as 64-bit numbers.
+async function subtitlesHash(file, size) {
+    const span = 64 * 1024;
+    if (size < span * 2) return null;
+    const handle = await fsp.open(file, 'r');
+    try {
+        const buffer = Buffer.alloc(span * 2);
+        await handle.read(buffer, 0, span, 0);
+        await handle.read(buffer, span, span, size - span);
+        let sum = BigInt(size);
+        for (let offset = 0; offset < buffer.length; offset += 8) sum += buffer.readBigUInt64LE(offset);
+        return BigInt.asUintN(64, sum).toString(16).padStart(16, '0');
+    } finally {
+        await handle.close();
+    }
+}
+
 // Antivirus and indexing can hold a new file for a moment.
 async function retryBusy(action) {
     for (let attempt = 0; ; attempt++) {
@@ -290,6 +308,7 @@ class Engine {
             root: raw.root,
             file: raw.file,
             sourceName: text(raw.sourceName, 300),
+            videoHash: /^[a-f0-9]{16}$/.test(raw.videoHash) ? raw.videoHash : null,
             addon: { id: text(raw.addon && raw.addon.id, 200), name: text(raw.addon && raw.addon.name, 200) },
             stream: {
                 name: text(stream.name, 200),
@@ -480,6 +499,7 @@ class Engine {
             file: null,
             // The file's name where it came from, when the add-on didn't say.
             sourceName: null,
+            videoHash: null,
             addon: { id: text(input.addon && input.addon.id, 200), name: text(input.addon && input.addon.name, 200) },
             stream: saved,
             tried: [],
@@ -852,6 +872,7 @@ class Engine {
             item.file = file;
         }
         await retryBusy(() => fsp.rename(part, this.filePath(item)));
+        item.videoHash = await subtitlesHash(this.filePath(item), item.size).catch(() => null);
     }
 
     async requireDrive(item) {
@@ -1015,8 +1036,26 @@ class Engine {
         const wanted = new Set(this.items.map((item) => `${item.type}:${item.metaId}`));
         for (const key of wanted) {
             const saved = await fsp.readFile(this.metaFile(key), 'utf8').then(JSON.parse).catch(() => null);
-            if (saved && saved.meta && typeof saved.meta === 'object') this.metaIndex.set(key, { images: saved.images || {} });
+            if (saved && saved.meta && typeof saved.meta === 'object') this.indexMeta(key, saved.meta, saved.images || {});
         }
+    }
+
+    // What the list of downloads needs from the details, without reading them
+    // from the disk each time.
+    indexMeta(key, meta, images) {
+        this.metaIndex.set(key, {
+            images,
+            poster: meta.poster || null,
+            thumbnails: new Map((meta.videos || []).filter((video) => video && video.thumbnail).map((video) => [video.id, video.thumbnail])),
+        });
+    }
+
+    // The addresses of an item's pictures where they came from; `images` in
+    // the index maps those to files here.
+    picturesOf(item) {
+        const entry = this.metaIndex.get(`${item.type}:${item.metaId}`);
+        if (!entry) return { poster: null, thumbnail: null, images: {} };
+        return { poster: entry.poster, thumbnail: entry.thumbnails.get(item.videoId) || null, images: entry.images };
     }
 
     /** Save a show or film's details, in the form an add-on returns them. */
@@ -1035,7 +1074,7 @@ class Engine {
         const json = JSON.stringify({ meta: kept, images });
         if (json.length > MAX_META_BYTES) throw new DownloadsError('too-big');
         await fsp.writeFile(this.metaFile(key), json);
-        this.metaIndex.set(key, { images });
+        this.indexMeta(key, kept, images);
         this.fetchImages(key);
     }
 
@@ -1183,6 +1222,7 @@ class Engine {
                 watchedAt: item.watchedAt,
                 fileName: path.basename(item.file),
                 sourceName: item.sourceName,
+                videoHash: item.videoHash,
                 addon: item.addon,
                 stream: item.stream,
                 tried: item.tried,

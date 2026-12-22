@@ -25,7 +25,7 @@ jobs:
       - name: Build
         env:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
-        run: pnpm build
+        run: pnpm build && node scripts/check-offline-copy.js build
       - name: Zip build artifact
         run: zip -r stremio-web.zip ./build
       - name: Upload build artifact to GitHub release assets

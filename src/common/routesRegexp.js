@@ -25,6 +25,10 @@ const routesRegexp = {
         regexp: /^\/mylist$/,
         urlParamsNames: []
     },
+    downloads: {
+        regexp: /^\/downloads$/,
+        urlParamsNames: []
+    },
     continuewatching: {
         regexp: /^\/continuewatching(?:\/([^/]*))?$/,
         urlParamsNames: ['type']

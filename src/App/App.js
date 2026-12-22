@@ -10,6 +10,7 @@ const { FileDropProvider, PlatformProvider, ToastProvider, TooltipProvider, Shor
 const ServicesToaster = require('./ServicesToaster');
 const DeepLinkHandler = require('./DeepLinkHandler');
 const SkipPrep = require('./SkipPrep');
+const DownloadsKeeper = require('./DownloadsKeeper');
 const SearchParamsHandler = require('./SearchParamsHandler');
 const { default: UpdaterBanner } = require('./UpdaterBanner');
 const { default: ShortcutsModal } = require('./ShortcutsModal');
@@ -222,6 +223,7 @@ const App = () => {
                                                 <DeepLinkHandler />
                                                 <SearchParamsHandler />
                                                 <SkipPrep />
+                                                <DownloadsKeeper />
                                                 <UpdaterBanner className={styles['updater-banner-container']} />
                                                 <RouterWithProtectedRoutes
                                                     className={styles['router']}

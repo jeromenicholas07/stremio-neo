@@ -10,9 +10,10 @@ const { Button, Image, Popup } = require('stremio/components');
 const { useServices } = require('stremio/services');
 const { useRouteFocused } = require('stremio-router');
 const StreamPlaceholder = require('./StreamPlaceholder');
+const StreamDownload = require('./StreamDownload');
 const styles = require('./styles');
 
-const Stream = ({ className, videoId, videoReleased, addonName, name, description, thumbnail, progress, deepLinks, ...props }) => {
+const Stream = ({ className, videoId, videoReleased, addonName, name, description, thumbnail, progress, deepLinks, type, stream, onDownload, ...props }) => {
     const profile = useProfile();
     const toast = useToast();
     const platform = usePlatform();
@@ -106,7 +107,8 @@ const Stream = ({ className, videoId, videoReleased, addonName, name, descriptio
     }, [videoId, videoReleased]);
 
     const onClick = React.useCallback((event) => {
-        if (profile.settings.playerType !== null) {
+        // A downloaded copy has no link for another player and opens here.
+        if (profile.settings.playerType !== null && deepLinks?.externalPlayer) {
             markVideoAsWatched();
             toast.show({
                 type: 'success',
@@ -118,7 +120,7 @@ const Stream = ({ className, videoId, videoReleased, addonName, name, descriptio
         if (typeof props.onClick === 'function') {
             props.onClick(event);
         }
-    }, [props.onClick, profile.settings, markVideoAsWatched]);
+    }, [props.onClick, profile.settings, markVideoAsWatched, deepLinks]);
 
     const copyDownloadLink = React.useCallback((event) => {
         event.preventDefault();
@@ -164,6 +166,14 @@ const Stream = ({ className, videoId, videoReleased, addonName, name, descriptio
         }
     }, [streamLink]);
 
+    const saveToPC = React.useCallback((event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        closeMenu();
+        onDownload(stream);
+    }, [stream, onDownload]);
+    const downloadStream = React.useCallback(() => onDownload(stream), [stream, onDownload]);
+
     const renderThumbnailFallback = React.useCallback(() => (
         <Icon className={styles['placeholder-icon']} name={'ic_broken_link'} />
     ), []);
@@ -198,11 +208,12 @@ const Stream = ({ className, videoId, videoReleased, addonName, name, descriptio
                     }
                 </div>
                 <div className={styles['description-container']} title={description}>{description}</div>
+                {onDownload ? <StreamDownload type={type} videoId={videoId} stream={stream} onDownload={downloadStream} /> : null}
                 <Icon className={styles['icon']} name={'play'} />
                 {children}
             </Button>
         );
-    }, [thumbnail, progress, addonName, name, description, href, target, download, onClick]);
+    }, [thumbnail, progress, addonName, name, description, href, target, download, onClick, type, videoId, stream, onDownload]);
 
     const renderMenu = React.useMemo(() => function renderMenu() {
         return (
@@ -214,6 +225,13 @@ const Stream = ({ className, videoId, videoReleased, addonName, name, descriptio
                     <Icon className={styles['menu-icon']} name={'play'} />
                     <div className={styles['context-menu-option-label']}>{t('CTX_PLAY')}</div>
                 </Button>
+                {
+                    onDownload &&
+                        <Button className={styles['context-menu-option-container']} title={'Download to this PC'} onClick={saveToPC}>
+                            <Icon className={styles['menu-icon']} name={'download'} />
+                            <div className={styles['context-menu-option-label']}>Download to this PC</div>
+                        </Button>
+                }
                 {
                     streamLink &&
                         <Button className={styles['context-menu-option-container']} title={t('CTX_COPY_STREAM_LINK')} onClick={copyStreamLink}>
@@ -230,7 +248,7 @@ const Stream = ({ className, videoId, videoReleased, addonName, name, descriptio
                 }
             </div>
         );
-    }, [copyStreamLink, onClick]);
+    }, [copyStreamLink, onClick, saveToPC]);
 
     React.useEffect(() => {
         if (!routeFocused) {
@@ -280,6 +298,9 @@ Stream.propTypes = {
             })
         })
     }),
+    type: PropTypes.string,
+    stream: PropTypes.object,
+    onDownload: PropTypes.func,
     onClick: PropTypes.func
 };
 

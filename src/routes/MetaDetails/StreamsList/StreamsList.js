@@ -41,7 +41,9 @@ const {
     recordCopyrightCheckRun,
     setCopyrightCheckManual,
 } = require('stremio/common/copyrightCheckHistory');
+const { useDownload, useDownloadsReady, downloads, playerLink, failureKey, isDownloadable, formatBytes } = require('stremio/services/downloads');
 const { default: SeasonEpisodePicker } = require('../EpisodePicker');
+const useStartDownload = require('../useStartDownload');
 
 const ALL_ADDONS_KEY = 'ALL';
 
@@ -51,6 +53,8 @@ const AUTOPICK_SETTLE_MS = 500;
 // Hard cap on how long auto-pick waits for addons. If one addon hangs in a
 // Loading state, proceed with whatever has loaded rather than waiting forever.
 const AUTOPICK_MAX_WAIT_MS = 12000;
+// Long enough to see what is about to play.
+const AUTOPICK_COMMIT_MS = 800;
 
 function isPlaybackOrStreamsHash(hash) {
     const path = (hash || '').slice(1).split('?')[0];
@@ -82,8 +86,8 @@ function markAutoPickPlayedFromHistoryEntry() {
 
 // `privateMode` (the Incognito tab): streams don't come from stremio-core, so
 // nothing about them is reported to core — no StreamClicked analytics and no
-// MarkVideoAsWatched.
-const StreamsList = ({ className, video, type, metaId, metaLoading, isResumeVideo, onEpisodeSearch, queryParams, privateMode, ...props }) => {
+// MarkVideoAsWatched. Nothing is offered for download there either.
+const StreamsList = ({ className, video, type, metaId, videoId, metaName, releaseInfo, metaLoading, isResumeVideo, onEpisodeSearch, queryParams, privateMode, ...props }) => {
     const { t } = useTranslation();
     const { core } = useServices();
     const platform = usePlatform();
@@ -224,7 +228,8 @@ const StreamsList = ({ className, video, type, metaId, metaLoading, isResumeVide
                                 }
                             });
                         },
-                        addonName: streams.addon.manifest.name
+                        addonName: streams.addon.manifest.name,
+                        addonId: streams.addon.manifest.id
                     }))
                 };
 
@@ -301,6 +306,32 @@ const StreamsList = ({ className, video, type, metaId, metaLoading, isResumeVide
             stream.onClick();
         }
     }, [type, metaId, video?.id]);
+
+    // ─── Downloads ───
+    const downloadsReady = useDownloadsReady();
+    const { start: startDownload } = useStartDownload({ type, metaId, name: metaName, releaseInfo });
+    // The details name the file and the folder, so not before they are here.
+    const canDownload = downloadsReady && !privateMode && typeof videoId === 'string' && typeof metaName === 'string';
+    const onDownload = React.useCallback((stream) => {
+        startDownload(
+            { id: videoId, season: video?.season, episode: video?.episode, title: typeof video?.season === 'number' ? video.title : null },
+            { ...stream, addon: { id: stream.addonId, name: stream.addonName } }
+        );
+    }, [startDownload, videoId, video]);
+    // A finished copy on this PC, with its player link.
+    const download = useDownload(type, privateMode ? null : videoId);
+    const [downloadedCopy, setDownloadedCopy] = React.useState(null);
+    React.useEffect(() => {
+        if (download === null || download.play === null) {
+            setDownloadedCopy(null);
+            return undefined;
+        }
+        let cancelled = false;
+        playerLink(download, downloads.get().state.offlineUrl).then((player) => {
+            if (!cancelled) setDownloadedCopy({ key: failureKey(download), size: download.size, deepLinks: { player } });
+        }, () => { /* the list below still works */ });
+        return () => { cancelled = true; };
+    }, [download]);
 
     // ─── Available options detected from the actually-loaded streams ───
     const allReadyStreams = React.useMemo(() => {
@@ -388,6 +419,33 @@ const StreamsList = ({ className, video, type, metaId, metaLoading, isResumeVide
         if (queryParams && queryParams.has('autopickPaused')) return;
 
         const settings = effectiveAutoPickSettings.enabled ? effectiveAutoPickSettings : null;
+
+        // A copy on this PC goes before any stream and waits for no add-on,
+        // unless it was just tried and failed. `playDownload`: the previous
+        // episode ended and this one is downloaded.
+        if (downloadedCopy !== null && (settings || queryParams?.has('playDownload'))) {
+            const failed = Boolean(retryToken) && getAutoPickFailures(type, metaId, videoId).some(({ streamKey }) => streamKey === downloadedCopy.key);
+            if (!failed) {
+                autoPickTriggered.current = true;
+                clearAutoPickSelection(type, metaId, videoId);
+                setAutoPickInfo({ downloaded: true });
+                let timer = setTimeout(() => {
+                    timer = null;
+                    markAutoPickPlayedFromHistoryEntry();
+                    skipBackGuardRef.current = true;
+                    setTimeout(() => {
+                        skipBackGuardRef.current = false;
+                    }, 1000);
+                    window.location = downloadedCopy.deepLinks.player;
+                }, AUTOPICK_COMMIT_MS / 2);
+                return () => {
+                    if (timer === null) return;
+                    clearTimeout(timer);
+                    autoPickTriggered.current = false;
+                };
+            }
+        }
+
         if (!settings) return;
 
         const topSourceKey = getTopEnabledSourceKey(settings);
@@ -453,7 +511,7 @@ const StreamsList = ({ className, video, type, metaId, metaLoading, isResumeVide
                     skipBackGuardRef.current = false;
                 }, 1000);
                 window.location = best.deepLinks.player;
-            }, 800);
+            }, AUTOPICK_COMMIT_MS);
         };
 
         const run = async () => {
@@ -571,7 +629,7 @@ const StreamsList = ({ className, video, type, metaId, metaLoading, isResumeVide
                 autoPickTriggered.current = false;
             }
         };
-    }, [autoPickSignature, autoPickReady, countLoadingAddons, autoPickStateKey]);
+    }, [autoPickSignature, autoPickReady, countLoadingAddons, autoPickStateKey, downloadedCopy]);
 
     const handleEpisodePicker = React.useCallback((season, episode) => {
         onEpisodeSearch(season, episode);
@@ -776,7 +834,12 @@ const StreamsList = ({ className, video, type, metaId, metaLoading, isResumeVide
                                 <span className={styles['autopick-check']}>{'\u2713'}</span>
                                 <span className={styles['autopick-text']}>
                                     <span className={styles['autopick-title']}>
-                                        {autoPickInfo.resumed ? 'Resuming last played' : `Playing #${autoPickInfo.attempt}`}{' \u00b7 '}{autoPickInfo.qualityLabel}{' \u00b7 '}{autoPickInfo.sourceLabel}
+                                        {
+                                            autoPickInfo.downloaded ?
+                                                'Playing the downloaded copy'
+                                                :
+                                                [autoPickInfo.resumed ? 'Resuming last played' : `Playing #${autoPickInfo.attempt}`, autoPickInfo.qualityLabel, autoPickInfo.sourceLabel].join(' \u00b7 ')
+                                        }
                                     </span>
                                     {
                                         autoPickSkipSummary ?
@@ -833,6 +896,22 @@ const StreamsList = ({ className, video, type, metaId, metaLoading, isResumeVide
                                         </div>
                                         :
                                         null
+            }
+            {
+                downloadedCopy !== null ?
+                    <div className={styles['downloaded-copy']}>
+                        <Stream
+                            videoId={videoId}
+                            videoReleased={video?.released}
+                            addonName={'Downloaded'}
+                            name={'Downloaded'}
+                            description={`On this PC \u00b7 ${formatBytes(downloadedCopy.size)}\nPlays without internet`}
+                            deepLinks={downloadedCopy.deepLinks}
+                            onClick={() => onManualStreamClick(downloadedCopy)}
+                        />
+                    </div>
+                    :
+                    null
             }
             {
                 props.streams.length === 0 ?
@@ -901,6 +980,9 @@ const StreamsList = ({ className, video, type, metaId, metaLoading, isResumeVide
                                             thumbnail={stream.thumbnail}
                                             progress={stream.progress}
                                             deepLinks={stream.deepLinks}
+                                            type={type}
+                                            stream={stream}
+                                            onDownload={canDownload && isDownloadable(stream) ? onDownload : undefined}
                                             onClick={() => onManualStreamClick(stream)}
                                         />
                                     ))}
@@ -926,6 +1008,9 @@ StreamsList.propTypes = {
     video: PropTypes.object,
     type: PropTypes.string,
     metaId: PropTypes.string,
+    videoId: PropTypes.string,
+    metaName: PropTypes.string,
+    releaseInfo: PropTypes.string,
     metaLoading: PropTypes.bool,
     isResumeVideo: PropTypes.bool,
     onEpisodeSearch: PropTypes.func,
