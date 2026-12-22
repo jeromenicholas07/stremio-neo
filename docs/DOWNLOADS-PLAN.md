@@ -1,12 +1,21 @@
 # Downloads and auto-download: plan
 
-Status (2026-12-22): phases 1 to 5 are built and deployed. Tested before that
-with a made-up add-on and video, a separate copy of the launcher and a
-windowless Edge; the rest is tested in the live app:
-- opening Neo with no internet inside Stremio's own window
-- a real torrent and a real Real-Debrid link
+Status (2026-12-22): built, deployed and released as v2.3.0. Tested in the live,
+signed-in app:
+- a Real-Debrid film (17 GB) and a torrent (143 MB in 51 s), both with subtitles
+- opening Neo and playing a download with no internet in Stremio's own window
 - offline progress reaching the Stremio account
-- the folder picker and the icon by the clock, by eye
+- finishing after Neo is closed, "Show in folder" and the folder picker
+- the season window's sizes and limit check (cancelled, no season downloaded)
+- what automatic downloads would pick without a debrid service (not downloaded)
+
+Not tried for real: a whole season from start to finish, automatic downloads
+left running for days, and a PC with its network switched off (the test blocked
+the internet for Neo's window only).
+
+Found by the live tests and fixed: torrents whose add-on names no trackers never
+started, the first subtitles offered could be an archive that can't be used, and
+the default folder could land inside OneDrive.
 
 **Goal**
 - Download any film, episode or whole season and watch it with no internet,
@@ -212,7 +221,7 @@ Downloads stay on the computer that made them.
   saved copy of the page. Prove that first, before building the rest of
   phase 3. If it fails, the video files still play in VLC.
 - **Offline progress** should sync later, because Stremio's core keeps the
-  library on the device. Not tested yet.
+  library on the device. Tested live, 2026-12-22.
 - **Speed:** Stremio's torrent speed profile also limits P2P downloads. On its
   lower profiles a 2 GB episode takes about 20 minutes at best.
 - **Deleting the wrong file** is the worst possible bug, so the rules are pure
