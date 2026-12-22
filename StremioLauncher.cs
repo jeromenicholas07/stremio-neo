@@ -980,6 +980,112 @@ class StremioLauncher
     }
 
     // ── Internal launcher control endpoints ──────────────────
+    // The listener only binds to 127.0.0.1, but any website open in any
+    // browser on this machine can send requests there, and these endpoints
+    // hand out the Trakt session. So only Neo's own pages get an answer.
+    static readonly string[] LauncherOrigins =
+    {
+        "https://jeromenicholas07.github.io",
+        // The dev server (webpack.config.js, devServer).
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
+    };
+
+    // A page that points its own domain at 127.0.0.1 (DNS rebinding) is
+    // same-origin with this server, but still sends its own name as the Host.
+    static readonly string[] LauncherHosts = { "127.0.0.1:12470", "localhost:12470" };
+
+    // The origin to answer, or null to refuse the request.
+    // No Origin header is refused too: Neo's calls are all cross-origin
+    // fetch(), which always sends one, while an <img> or a link on any page
+    // sends a GET without it.
+    static string AllowedLauncherOrigin(Dictionary<string, string> reqHeaders)
+    {
+        string host, origin;
+        if (!reqHeaders.TryGetValue("Host", out host)
+            || Array.IndexOf(LauncherHosts, host.ToLowerInvariant()) < 0) return null;
+        if (!reqHeaders.TryGetValue("Origin", out origin)
+            || Array.IndexOf(LauncherOrigins, origin) < 0) return null;
+        return origin;
+    }
+
+    // Programs that fetch a URL for whoever asks, with whatever headers they
+    // ask for. The streaming server's /proxy/ is open to every website, so a
+    // page could have it call us with Neo's Origin and pass the answer back;
+    // ffmpeg takes headers the same way. No header can tell those requests
+    // apart, only the process at the other end of the connection.
+    static readonly string[] RelayProcesses = { "stremio-runtime", "node", "ffmpeg", "ffprobe" };
+
+    [DllImport("iphlpapi.dll")]
+    static extern uint GetExtendedTcpTable(IntPtr table, ref int size, bool sort, int family, int tableClass, uint reserved);
+
+    // True when the request came through one of RelayProcesses, and also when
+    // the process can't be found: better a refused toggle than a leaked login.
+    static bool IsRelayed(TcpClient client)
+    {
+        try
+        {
+            int pid = PeerProcessId((IPEndPoint)client.Client.RemoteEndPoint, (IPEndPoint)client.Client.LocalEndPoint);
+            if (pid <= 0) return true;
+            using (var peer = Process.GetProcessById(pid))
+                return Array.IndexOf(RelayProcesses, peer.ProcessName.ToLowerInvariant()) >= 0;
+        }
+        catch { return true; }
+    }
+
+    // 403 with no CORS headers. Closing while a request body is still unread
+    // resets the connection and can lose the reply, so read the body off first
+    // (a bounded amount: nothing here needs more than a taste snapshot).
+    static void RefuseRequest(TcpClient client, Stream stream)
+    {
+        WriteResponse(stream, 403, "text/plain", Encoding.UTF8.GetBytes("Forbidden"), false);
+        client.Client.Shutdown(SocketShutdown.Send);
+        stream.ReadTimeout = 2000;
+        byte[] buf = new byte[65536];
+        int n, left = 2 * ClaudeTasteMaxBytes;
+        while (left > 0 && (n = stream.Read(buf, 0, buf.Length)) > 0) left -= n;
+    }
+
+    // The process holding the other end of a loopback connection, or -1.
+    static int PeerProcessId(IPEndPoint peer, IPEndPoint own)
+    {
+        const int AF_INET = 2, TCP_TABLE_OWNER_PID_ALL = 5, ROW_BYTES = 24;
+        const uint ERROR_INSUFFICIENT_BUFFER = 122;
+        int size = 0;
+        uint result = GetExtendedTcpTable(IntPtr.Zero, ref size, false, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0);
+        // The table can grow between the call that sizes it and the one that
+        // fills it.
+        for (int attempt = 0; attempt < 5 && result == ERROR_INSUFFICIENT_BUFFER; attempt++)
+        {
+            size += 16 * ROW_BYTES;
+            IntPtr table = Marshal.AllocHGlobal(size);
+            try
+            {
+                result = GetExtendedTcpTable(table, ref size, false, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0);
+                if (result != 0) continue;
+                // A row count, then rows of: state, local address, local port,
+                // remote address, remote port, process id.
+                int count = Marshal.ReadInt32(table);
+                for (int i = 0; i < count; i++)
+                {
+                    int row = 4 + i * ROW_BYTES;
+                    if (IsEndPoint(table, row + 4, peer) && IsEndPoint(table, row + 12, own))
+                        return Marshal.ReadInt32(table, row + 20);
+                }
+            }
+            finally { Marshal.FreeHGlobal(table); }
+        }
+        return -1;
+    }
+
+    // An address and a port as the table stores them, both in network order.
+    static bool IsEndPoint(IntPtr table, int offset, IPEndPoint endPoint)
+    {
+        int port = (Marshal.ReadByte(table, offset + 4) << 8) | Marshal.ReadByte(table, offset + 5);
+        return port == endPoint.Port
+            && Marshal.ReadInt32(table, offset) == BitConverter.ToInt32(endPoint.Address.GetAddressBytes(), 0);
+    }
+
     // GET  /_launcher/debug      → {"enabled": <bool>}
     // POST /_launcher/debug      body: {"enabled": <bool>}
     //   ↳ debug.flag — whether the launchers attach a console window
@@ -993,13 +1099,13 @@ class StremioLauncher
     // GET reports whether a flag file exists; POST creates or deletes it.
     // Both toggles are the same three lines of state, so they share one
     // handler and differ only in which path they point at.
-    static void HandleFlagEndpoint(Stream stream, string method, Dictionary<string, string> reqHeaders, string flagPath)
+    static void HandleFlagEndpoint(Stream stream, string method, Dictionary<string, string> reqHeaders, string origin, string flagPath)
     {
         if (method == "GET")
         {
             bool current = File.Exists(flagPath);
             WriteResponse(stream, 200, "application/json",
-                Encoding.UTF8.GetBytes("{\"enabled\":" + (current ? "true" : "false") + "}"), true);
+                Encoding.UTF8.GetBytes("{\"enabled\":" + (current ? "true" : "false") + "}"), origin);
             return;
         }
         if (method == "POST")
@@ -1013,22 +1119,21 @@ class StremioLauncher
                 if (enabled) File.WriteAllText(flagPath, "1");
                 else if (File.Exists(flagPath)) File.Delete(flagPath);
                 WriteResponse(stream, 200, "application/json",
-                    Encoding.UTF8.GetBytes("{\"ok\":true,\"enabled\":" + (enabled ? "true" : "false") + "}"), true);
+                    Encoding.UTF8.GetBytes("{\"ok\":true,\"enabled\":" + (enabled ? "true" : "false") + "}"), origin);
             }
             catch (Exception ex)
             {
                 WriteResponse(stream, 500, "application/json",
-                    Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"" + ex.Message.Replace("\"", "\\\"") + "\"}"), true);
+                    Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"" + ex.Message.Replace("\"", "\\\"") + "\"}"), origin);
             }
             return;
         }
-        WriteResponse(stream, 405, "text/plain", Encoding.UTF8.GetBytes("Method Not Allowed"), true);
+        WriteResponse(stream, 405, "text/plain", Encoding.UTF8.GetBytes("Method Not Allowed"), origin);
     }
 
     // GET    -> the stored session JSON, or {} when there is nothing saved.
     // POST    -> encrypt and store the body verbatim (the UI decides its shape).
     // DELETE  -> forget it, on an explicit disconnect.
-    // Only ever reachable from 127.0.0.1; the listener does not bind publicly.
     // "Claude recommended" row. Two plain-JSON files in the shared dir, the
     // hand-off between the web UI and a weekly Claude run on this machine:
     //   claude-recommended.json  written by Claude, served to the UI (GET)
@@ -1053,11 +1158,11 @@ class StremioLauncher
 
     const int ClaudeTasteMaxBytes = 2 * 1024 * 1024;
 
-    static void HandleClaudeRecs(Stream stream, string method)
+    static void HandleClaudeRecs(Stream stream, string method, string origin)
     {
         if (method != "GET")
         {
-            WriteResponse(stream, 405, "text/plain", Encoding.UTF8.GetBytes("Method Not Allowed"), true);
+            WriteResponse(stream, 405, "text/plain", Encoding.UTF8.GetBytes("Method Not Allowed"), origin);
             return;
         }
         string json = "{}";
@@ -1071,14 +1176,14 @@ class StremioLauncher
             }
         }
         catch { json = "{}"; }
-        WriteResponse(stream, 200, "application/json", Encoding.UTF8.GetBytes(json), true);
+        WriteResponse(stream, 200, "application/json", Encoding.UTF8.GetBytes(json), origin);
     }
 
-    static void HandleClaudeTaste(Stream stream, string method, Dictionary<string, string> reqHeaders)
+    static void HandleClaudeTaste(Stream stream, string method, Dictionary<string, string> reqHeaders, string origin)
     {
         if (method != "POST")
         {
-            WriteResponse(stream, 405, "text/plain", Encoding.UTF8.GetBytes("Method Not Allowed"), true);
+            WriteResponse(stream, 405, "text/plain", Encoding.UTF8.GetBytes("Method Not Allowed"), origin);
             return;
         }
         string clStr;
@@ -1088,7 +1193,7 @@ class StremioLauncher
         {
             // Not opted in (or nothing usable sent): accept and discard.
             WriteResponse(stream, 200, "application/json",
-                Encoding.UTF8.GetBytes("{\"ok\":false}"), true);
+                Encoding.UTF8.GetBytes("{\"ok\":false}"), origin);
             return;
         }
         string body = ReadRequestBody(stream, reqHeaders);
@@ -1100,16 +1205,16 @@ class StremioLauncher
             if (File.Exists(tastePath)) File.Delete(tastePath);
             File.Move(tmp, tastePath);
             WriteResponse(stream, 200, "application/json",
-                Encoding.UTF8.GetBytes("{\"ok\":true}"), true);
+                Encoding.UTF8.GetBytes("{\"ok\":true}"), origin);
         }
         catch
         {
             WriteResponse(stream, 500, "application/json",
-                Encoding.UTF8.GetBytes("{\"ok\":false}"), true);
+                Encoding.UTF8.GetBytes("{\"ok\":false}"), origin);
         }
     }
 
-    static void HandleTraktSession(Stream stream, string method, Dictionary<string, string> reqHeaders)
+    static void HandleTraktSession(Stream stream, string method, Dictionary<string, string> reqHeaders, string origin)
     {
         string sessionPath = TraktSessionPath();
 
@@ -1131,7 +1236,7 @@ class StremioLauncher
                 // rather than failing -- the UI just falls back to localStorage.
                 json = "{}";
             }
-            WriteResponse(stream, 200, "application/json", Encoding.UTF8.GetBytes(json), true);
+            WriteResponse(stream, 200, "application/json", Encoding.UTF8.GetBytes(json), origin);
             return;
         }
 
@@ -1141,7 +1246,7 @@ class StremioLauncher
             if (string.IsNullOrEmpty(body))
             {
                 WriteResponse(stream, 400, "application/json",
-                    Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"empty body\"}"), true);
+                    Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"empty body\"}"), origin);
                 return;
             }
             try
@@ -1151,12 +1256,12 @@ class StremioLauncher
                     Encoding.UTF8.GetBytes(body), null, DataProtectionScope.CurrentUser);
                 File.WriteAllBytes(sessionPath, cipher);
                 WriteResponse(stream, 200, "application/json",
-                    Encoding.UTF8.GetBytes("{\"ok\":true}"), true);
+                    Encoding.UTF8.GetBytes("{\"ok\":true}"), origin);
             }
             catch (Exception ex)
             {
                 WriteResponse(stream, 500, "application/json",
-                    Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"" + ex.Message.Replace("\"", "\\\"") + "\"}"), true);
+                    Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"" + ex.Message.Replace("\"", "\\\"") + "\"}"), origin);
             }
             return;
         }
@@ -1166,14 +1271,14 @@ class StremioLauncher
             try { if (File.Exists(sessionPath)) File.Delete(sessionPath); }
             catch { /* best effort */ }
             WriteResponse(stream, 200, "application/json",
-                Encoding.UTF8.GetBytes("{\"ok\":true}"), true);
+                Encoding.UTF8.GetBytes("{\"ok\":true}"), origin);
             return;
         }
 
-        WriteResponse(stream, 405, "text/plain", Encoding.UTF8.GetBytes("Method Not Allowed"), true);
+        WriteResponse(stream, 405, "text/plain", Encoding.UTF8.GetBytes("Method Not Allowed"), origin);
     }
 
-    static void HandleLauncherControl(Stream stream, string method, string path, string qs, Dictionary<string, string> reqHeaders)
+    static void HandleLauncherControl(Stream stream, string method, string path, string qs, Dictionary<string, string> reqHeaders, string origin)
     {
         // GET /_launcher/probe-size?u=<url>&h=<key:val>&h=...
         //   → {"size": <bytes or -1>, "contentType": "<ct>", "fileName": "<name>"}
@@ -1189,13 +1294,13 @@ class StremioLauncher
         {
             if (method != "GET")
             {
-                WriteResponse(stream, 405, "text/plain", Encoding.UTF8.GetBytes("Method Not Allowed"), true);
+                WriteResponse(stream, 405, "text/plain", Encoding.UTF8.GetBytes("Method Not Allowed"), origin);
                 return;
             }
             string target = GetQueryParam(qs, "u");
             if (string.IsNullOrEmpty(target))
             {
-                WriteResponse(stream, 400, "application/json", Encoding.UTF8.GetBytes("{\"size\":-1}"), true);
+                WriteResponse(stream, 400, "application/json", Encoding.UTF8.GetBytes("{\"size\":-1}"), origin);
                 return;
             }
             long size = -1;
@@ -1205,35 +1310,35 @@ class StremioLauncher
             catch { size = -1; ctype = ""; fileName = ""; }
             WriteResponse(stream, 200, "application/json",
                 Encoding.UTF8.GetBytes("{\"size\":" + size + ",\"contentType\":\"" + JsonEscape(ctype) +
-                    "\",\"fileName\":\"" + JsonEscape(fileName) + "\"}"), true);
+                    "\",\"fileName\":\"" + JsonEscape(fileName) + "\"}"), origin);
             return;
         }
         if (path == "/_launcher/debug")
         {
-            HandleFlagEndpoint(stream, method, reqHeaders, DebugFlagPath());
+            HandleFlagEndpoint(stream, method, reqHeaders, origin, DebugFlagPath());
             return;
         }
         if (path == "/_launcher/incognito")
         {
-            HandleFlagEndpoint(stream, method, reqHeaders, IncognitoFlagPath());
+            HandleFlagEndpoint(stream, method, reqHeaders, origin, IncognitoFlagPath());
             return;
         }
         if (path == "/_launcher/trakt-session")
         {
-            HandleTraktSession(stream, method, reqHeaders);
+            HandleTraktSession(stream, method, reqHeaders, origin);
             return;
         }
         if (path == "/_launcher/claude-recs")
         {
-            HandleClaudeRecs(stream, method);
+            HandleClaudeRecs(stream, method, origin);
             return;
         }
         if (path == "/_launcher/claude-taste")
         {
-            HandleClaudeTaste(stream, method, reqHeaders);
+            HandleClaudeTaste(stream, method, reqHeaders, origin);
             return;
         }
-        WriteResponse(stream, 404, "text/plain", Encoding.UTF8.GetBytes("Not Found"), true);
+        WriteResponse(stream, 404, "text/plain", Encoding.UTF8.GetBytes("Not Found"), origin);
     }
 
     // All values for a repeated query param (e.g. h=a:1&h=b:2 → ["a:1","b:2"]).
@@ -1476,15 +1581,22 @@ class StremioLauncher
 
     static void WriteResponse(Stream s, int statusCode, string contentType, byte[] body, bool cors)
     {
+        WriteResponse(s, statusCode, contentType, body, cors ? "*" : null);
+    }
+
+    // corsOrigin: the one origin allowed to read this, "*" for any, null for none.
+    static void WriteResponse(Stream s, int statusCode, string contentType, byte[] body, string corsOrigin)
+    {
         string statusText = statusCode == 200 ? "OK" : statusCode == 204 ? "No Content" :
-            statusCode == 400 ? "Bad Request" : statusCode == 404 ? "Not Found" :
+            statusCode == 400 ? "Bad Request" : statusCode == 403 ? "Forbidden" : statusCode == 404 ? "Not Found" :
             statusCode == 500 ? "Internal Server Error" : statusCode == 504 ? "Gateway Timeout" : "Error";
 
         var sb = new StringBuilder();
         sb.AppendFormat("HTTP/1.1 {0} {1}\r\n", statusCode, statusText);
-        if (cors)
+        if (corsOrigin != null)
         {
-            sb.Append("Access-Control-Allow-Origin: *\r\n");
+            sb.AppendFormat("Access-Control-Allow-Origin: {0}\r\n", corsOrigin);
+            if (corsOrigin != "*") sb.Append("Vary: Origin\r\n");
             sb.Append("Access-Control-Allow-Methods: GET, HEAD, POST, DELETE, OPTIONS\r\n");
             sb.Append("Access-Control-Allow-Headers: *\r\n");
             // Required when the web UI (GitHub Pages, a public origin) fetches
@@ -2075,17 +2187,24 @@ class StremioLauncher
                 Dictionary<string, string> reqHeaders;
                 ReadHttpRequest(stream, out method, out path, out qs, out reqHeaders);
 
-                if (method == "OPTIONS")
+                // Internal launcher control endpoints — handled here instead
+                // of being proxied to the streaming server, and only for
+                // Neo's own pages, preflights included.
+                if (path.StartsWith("/_launcher/", StringComparison.Ordinal))
                 {
-                    WriteResponse(stream, 204, null, null, true);
+                    string origin = AllowedLauncherOrigin(reqHeaders);
+                    if (origin == null || IsRelayed(client))
+                        RefuseRequest(client, stream);
+                    else if (method == "OPTIONS")
+                        WriteResponse(stream, 204, null, null, origin);
+                    else
+                        HandleLauncherControl(stream, method, path, qs, reqHeaders, origin);
                     return;
                 }
 
-                // Internal launcher control endpoints — handled here instead
-                // of being proxied to the streaming server.
-                if (path.StartsWith("/_launcher/"))
+                if (method == "OPTIONS")
                 {
-                    HandleLauncherControl(stream, method, path, qs, reqHeaders);
+                    WriteResponse(stream, 204, null, null, true);
                     return;
                 }
 
