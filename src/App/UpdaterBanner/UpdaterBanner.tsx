@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import Icon from '@stremio/stremio-icons/react';
 import { useTranslation } from 'react-i18next';
 import { useServices } from 'stremio/services';
-import { useBinaryState, useShell } from 'stremio/common';
+import { useBinaryState, usePlatform, useShell } from 'stremio/common';
 import { Button, Transition } from 'stremio/components';
 import styles from './UpdaterBanner.less';
 
@@ -14,6 +14,7 @@ const UpdaterBanner = ({ className }: Props) => {
     const { t } = useTranslation();
     const { shell } = useServices();
     const shellTransport = useShell();
+    const platform = usePlatform();
     const [visible, show, hide] = useBinaryState(false);
 
     const onInstallClick = () => {
@@ -21,6 +22,9 @@ const UpdaterBanner = ({ className }: Props) => {
     };
 
     useEffect(() => {
+        // On Windows, Neo's launcher installs the Stremio versions tried with Neo.
+        // This button would install any other.
+        if (platform.name === 'windows') return;
         shell.transport && shell.transport.on('autoupdater-show-notif', show);
 
         return () => {

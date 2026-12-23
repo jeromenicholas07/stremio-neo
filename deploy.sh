@@ -61,6 +61,11 @@ echo "gh-pages worktree: $PAGES_DIR"
 echo "=== Step 2: Install dependencies ==="
 pnpm install
 
+echo "=== Step 2b: Run the tests ==="
+# Every install updates itself from what this script publishes. i18nScan is
+# left out: it reports untranslated text all over Neo and never passes.
+pnpm exec jest --testPathIgnorePatterns i18nScan node_modules || { echo "ERROR: tests failed, not publishing"; exit 1; }
+
 echo "=== Step 3: Build with correct PUBLIC_PATH ==="
 # MSYS_NO_PATHCONV prevents Git Bash from mangling the path
 MSYS_NO_PATHCONV=1 PUBLIC_PATH="$PUBLIC_PATH" CORS_PROXY_URL="$CORS_PROXY_URL" pnpm build

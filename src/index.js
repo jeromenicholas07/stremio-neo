@@ -80,7 +80,9 @@ const restoreTraktSession = () => {
     }
 };
 
-restoreTraktSession().then(() => root.render(<App />));
+// Both have to be done before the engine starts, which App does.
+Promise.all([restoreTraktSession(), require('stremio/common/engineBackup').prepareEngine().catch(() => undefined)])
+    .then(() => root.render(<App />));
 
 if (process.env.NODE_ENV === 'production' && process.env.SERVICE_WORKER_DISABLED !== 'true' && process.env.SERVICE_WORKER_DISABLED !== true && 'serviceWorker' in navigator) {
     // When a freshly-deployed service worker activates and takes control

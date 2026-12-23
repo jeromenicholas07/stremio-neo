@@ -6,7 +6,7 @@ const PropTypes = require('prop-types');
 const classnames = require('classnames');
 const { useServices } = require('stremio/services');
 const { withCoreSuspender } = require('stremio/common');
-const { VerticalNavBar, HorizontalNavBar, DelayedRenderer, Image, MetaPreview, ModalDialog } = require('stremio/components');
+const { HorizontalNavBar, DelayedRenderer, Image, MetaPreview } = require('stremio/components');
 // Mobile: the back button on the details page goes straight Home instead of
 // history.back(), which is unreliable here (auto-pick redirects via replace()).
 const { isMobile } = require('stremio/common/Platform/device');
@@ -14,7 +14,6 @@ const StreamsList = require('./StreamsList');
 const VideosList = require('./VideosList');
 const useMetaDetails = require('./useMetaDetails');
 const useSeason = require('./useSeason');
-const useMetaExtensionTabs = require('./useMetaExtensionTabs');
 const styles = require('./styles');
 
 const MetaDetails = ({ urlParams, queryParams }) => {
@@ -22,7 +21,6 @@ const MetaDetails = ({ urlParams, queryParams }) => {
     const { core } = useServices();
     const metaDetails = useMetaDetails(urlParams);
     const [season, setSeason] = useSeason(urlParams, queryParams);
-    const [tabs, metaExtension, clearMetaExtension] = useMetaExtensionTabs(metaDetails.metaExtensions);
     const [metaPath, streamPath] = React.useMemo(() => {
         return metaDetails.selected !== null ?
             [metaDetails.selected.metaPath, metaDetails.selected.streamPath]
@@ -125,16 +123,6 @@ const MetaDetails = ({ urlParams, queryParams }) => {
             />
             <div className={styles['metadetails-content']}>
                 {
-                    tabs.length > 0 ?
-                        <VerticalNavBar
-                            className={styles['vertical-nav-bar']}
-                            tabs={tabs}
-                            selected={metaExtension !== null ? metaExtension.url : null}
-                        />
-                        :
-                        null
-                }
-                {
                     metaPath === null ?
                         <DelayedRenderer delay={500}>
                             <div className={styles['meta-message-container']}>
@@ -213,21 +201,6 @@ const MetaDetails = ({ urlParams, queryParams }) => {
                             null
                 }
             </div>
-            {
-                metaExtension !== null ?
-                    <ModalDialog
-                        className={styles['meta-extension-modal-container']}
-                        title={metaExtension.name}
-                        onCloseRequest={clearMetaExtension}>
-                        <iframe
-                            className={styles['meta-extension-modal-iframe']}
-                            sandbox={'allow-forms allow-scripts allow-same-origin'}
-                            src={metaExtension.url}
-                        />
-                    </ModalDialog>
-                    :
-                    null
-            }
         </div>
     );
 };
