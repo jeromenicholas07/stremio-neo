@@ -142,7 +142,7 @@ describe('what may be removed', () => {
 });
 
 describe('queue', () => {
-    const next = (items, options) => nextToStart(items, { now: 1000, holdAuto: false, ...options });
+    const next = (items, options) => nextToStart(items, { now: 1000, hold: false, ...options });
 
     test('one torrent at a time', () => {
         const [a, b] = [make(), make()];
@@ -165,10 +165,8 @@ describe('queue', () => {
         expect(next([auto, manual])).toEqual([manual.id]);
     });
 
-    test('automatic downloads wait while something is streaming', () => {
-        const auto = make({ auto: true });
-        expect(next([auto], { holdAuto: true })).toEqual([]);
-        expect(next([auto, make({ id: 'mine' })], { holdAuto: true })).toEqual(['mine']);
+    test('nothing starts while something is streaming', () => {
+        expect(next([make({ auto: true }), make()], { hold: true })).toEqual([]);
     });
 
     test('a retry waits for its time; paused and failed ones are left alone', () => {

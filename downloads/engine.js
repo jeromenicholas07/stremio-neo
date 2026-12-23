@@ -30,6 +30,9 @@ const ROOM_RETRY_MS = 60 * 1000;
 const PREPARING_RETRY_MS = 60 * 1000;
 // The player says what it is playing every 30 s; it is gone after this.
 const PLAYING_MS = 90 * 1000;
+// After streaming: the next episode, or another stream for this one, may be
+// about to start.
+const AFTER_STREAMING_MS = 10 * 1000;
 // Re-copied after a restart, in case the last writes never reached the disk.
 const REWIND_BYTES = 4 * MB;
 // Debrid services answer with a short clip in place of a file they removed or
@@ -180,6 +183,10 @@ class Engine {
         this.jobs = new Map();
         this.idleSince = new Map();
         this.playing = null;
+        this.quietUntil = 0;
+        // Torrents nothing here reads any more, and the ones being dropped.
+        this.unused = new Set();
+        this.dropping = new Map();
         this.torrentsWork = true;
         this.free = null;
         this.started = false;
@@ -408,9 +415,14 @@ class Engine {
         return this.playing && this.now() - this.playing.at < PLAYING_MS ? this.playing : null;
     }
 
-    setPlaying({ id, streaming }) {
+    // `infoHash` is the torrent being watched, null when it isn't one, and
+    // missing while the player doesn't know yet.
+    setPlaying({ id, streaming, infoHash }) {
         const item = typeof id === 'string' ? this.items.find((candidate) => candidate.id === id) : null;
-        this.playing = item || streaming === true ? { id: item ? item.id : null, streaming: streaming === true, at: this.now() } : null;
+        const torrent = typeof infoHash === 'string' ? infoHash.toLowerCase() : infoHash;
+        const before = this.playingNow();
+        if (before && before.streaming && streaming !== true) this.quietUntil = this.now() + AFTER_STREAMING_MS;
+        this.playing = item || torrent || streaming === true ? { id: item ? item.id : null, streaming: streaming === true, torrent, at: this.now() } : null;
         this.tick();
     }
 
@@ -578,6 +590,7 @@ class Engine {
         this.idleSince.delete(id);
         this.setStatus(item, 'paused', null);
         await this.save();
+        this.tick();
     }
 
     async resume(id) {
@@ -620,6 +633,7 @@ class Engine {
         await this.requireDrive(item);
         await this.stopJob(id, 'remove');
         await this.deleteItem(item);
+        this.tick();
     }
 
     async deleteItem(item) {
@@ -702,12 +716,19 @@ class Engine {
         if (this.stopped) return;
         const now = this.now();
         const playing = this.playingNow();
-        const holdAuto = Boolean(playing && playing.streaming);
-        if (holdAuto) {
+        // What is being watched gets the whole connection.
+        const hold = Boolean(playing && playing.streaming) || now < this.quietUntil;
+        if (hold) {
             for (const [id, job] of this.jobs) {
-                if (job.item.auto && !job.stopping) {
-                    this.stopJob(id, 'hold').then(() => { if (job.item.status === 'downloading') this.setStatus(job.item, 'queued', null); });
-                }
+                if (job.stopping) continue;
+                this.stopJob(id, 'hold').then(() => {
+                    if (job.item.status === 'downloading') {
+                        // The wait doesn't count as a source that gives nothing.
+                        this.idleSince.delete(id);
+                        this.setStatus(job.item, 'queued', 'streaming');
+                    }
+                    this.tick();
+                });
             }
         }
         if (this.settings.removeAfterWatching) {
@@ -718,9 +739,10 @@ class Engine {
                     .then(() => { this.cleaning = null; });
             }
         }
-        policy.nextToStart(this.items, { now, holdAuto })
+        policy.nextToStart(this.items, { now, hold })
             .filter((id) => !this.jobs.has(id))
             .forEach((id) => this.startJob(this.find(id)));
+        this.dropTorrents();
         if (this.jobs.size > 0 && now - this.lastSave > SAVE_PROGRESS_MS) this.save();
         if (now - this.lastCheck > CHECK_FILES_MS) this.checkFiles();
     }
@@ -746,9 +768,33 @@ class Engine {
     async stopJob(id, why) {
         const job = this.jobs.get(id);
         if (!job) return;
+        const { infoHash } = job.item.stream;
         job.stopping = why;
         job.controller.abort();
         await job.promise;
+        // Dropped by the next tick, unless that starts another part of it.
+        if (infoHash) this.unused.add(infoHash);
+    }
+
+    // Stremio's server fetches the whole file once it has been opened, and goes
+    // on at full speed after nobody reads it. Dropping a torrent ends everything
+    // that reads from it, so never the one being watched: a season is often a
+    // single torrent.
+    dropTorrents() {
+        if (this.stopped || this.unused.size === 0) return;
+        const playing = this.playingNow();
+        // The next episode may be in the same torrent.
+        if (!playing && this.now() < this.quietUntil) return;
+        const reading = new Set(Array.from(this.jobs.values(), ({ item }) => item.stream.infoHash));
+        for (const infoHash of this.unused) {
+            if (!reading.has(infoHash)) {
+                if (playing && (playing.torrent === undefined || playing.torrent === infoHash)) continue;
+                this.dropping.set(infoHash, this.net.readLocalJson(`${this.options.serverUrl}/${infoHash}/remove`, { timeoutMs: 5000 })
+                    .catch(() => { /* the server ends it by itself after a minute */ })
+                    .then(() => { this.dropping.delete(infoHash); }));
+            }
+            this.unused.delete(infoHash);
+        }
     }
 
     finishItem(item) {
@@ -931,6 +977,7 @@ class Engine {
     }
 
     async prepareTorrent(item, signal) {
+        await this.dropping.get(item.stream.infoHash);
         const live = this.links.get(item.id);
         // Most add-ons name no trackers. The server then has a list of its own,
         // but only when it isn't sent one.

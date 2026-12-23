@@ -46,6 +46,15 @@ async function askAddon(addon, path) {
     }
 }
 
+// The torrent a stream plays from, null when it isn't one, and undefined when
+// there is no stream to tell by.
+function torrentOf(stream) {
+    if (!stream) return undefined;
+    if (typeof stream.infoHash === 'string') return stream.infoHash;
+    const magnet = /^magnet:.*btih:([a-f0-9]{40})/i.exec(stream.url || '');
+    return magnet ? magnet[1] : null;
+}
+
 function isDownloadable(stream) {
     if (!stream) return false;
     if (typeof stream.infoHash === 'string') return /^[a-f0-9]{40}$/i.test(stream.infoHash);
@@ -138,4 +147,4 @@ function rankStreams(streams, settings, options = {}) {
     return getAutoPickCandidates(usable, { ...wanted, sources: normalizeSettings(settings).sources.map((source) => ({ ...source, enabled: true })) });
 }
 
-module.exports = { serves, askAddon, isDownloadable, isTorrent, seedersOf, forEngine, fetchStreams, rankStreams, streamKey, sizeOf };
+module.exports = { serves, askAddon, isDownloadable, torrentOf, isTorrent, seedersOf, forEngine, fetchStreams, rankStreams, streamKey, sizeOf };

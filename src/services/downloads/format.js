@@ -80,6 +80,7 @@ function statusText(item) {
             return 'Waiting';
         case 'queued':
             if (item.reason === 'offline') return 'Waiting for the internet';
+            if (item.reason === 'streaming') return 'Waiting while you stream';
             if (item.reason === 'drive-missing' || item.reason === 'disk' || item.reason === 'server-changed') return `${reasonText(item.reason)}, trying again`;
             return item.reason ? 'Connection lost, trying again' : 'In the queue';
         case 'needs-stream': return item.reason === 'expired' ? 'Getting a fresh link' : 'Looking for another stream';

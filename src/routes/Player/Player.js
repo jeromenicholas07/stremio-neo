@@ -407,7 +407,7 @@ const Player = ({ urlParams, queryParams }) => {
         video.state.duration,
     );
 
-    useDownloadsReport({ urlParams, time: video.state.time, duration: video.state.duration, paused: video.state.paused });
+    useDownloadsReport({ urlParams, stream: player.selected?.stream, time: video.state.time, duration: video.state.duration, paused: video.state.paused });
 
     // Skip Intro compares an episode with its neighbours; for a downloaded one
     // they are either on this PC too or at the add-on it came from.

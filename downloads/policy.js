@@ -170,14 +170,14 @@ const MAX_DIRECT = 2;
 /**
  * Which queued downloads to start now: one torrent, or two direct links, at a
  * time. Ones the person asked for go before automatic ones; within each group
- * the order they were added in.
+ * the order they were added in. None while `hold`.
  */
-function nextToStart(items, { now, holdAuto }) {
+function nextToStart(items, { now, hold }) {
+    if (hold) return [];
     const running = items.filter((item) => item.status === 'downloading');
     const ready = items
         .filter((item) => (item.status === 'queued' || item.status === 'waiting')
-            && !(item.retryAt > now)
-            && !(item.auto && holdAuto))
+            && !(item.retryAt > now))
         .sort((a, b) => Number(a.auto) - Number(b.auto) || a.order - b.order);
     const started = [];
     const active = () => running.concat(started);

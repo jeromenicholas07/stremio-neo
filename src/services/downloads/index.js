@@ -2,7 +2,7 @@ const { client } = require('./client');
 const hooks = require('./useDownloads');
 const { playerLink, isDownloadedCopy, failureKey, neighboursUrl } = require('./play');
 const { dismiss } = require('./auto');
-const { isDownloadable, forEngine, sizeOf, fetchStreams, rankStreams, streamKey } = require('./streams');
+const { isDownloadable, torrentOf, forEngine, sizeOf, fetchStreams, rankStreams, streamKey } = require('./streams');
 const { findSeason, planSeason } = require('./season');
 const format = require('./format');
 
@@ -15,6 +15,7 @@ module.exports = {
     failureKey,
     neighboursUrl,
     isDownloadable,
+    torrentOf,
     forEngine,
     sizeOf,
     fetchStreams,

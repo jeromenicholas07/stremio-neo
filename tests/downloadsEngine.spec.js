@@ -455,21 +455,114 @@ describe('space', () => {
         expect(engine.find(id).reason).toBe('too-big');
     });
 
-    test('automatic ones stop while something streams, and carry on after', async () => {
+});
+
+describe('while something streams', () => {
+    const removed = () => web.state.requests.filter(({ url }) => url.endsWith('/remove')).map(({ url }) => url.split('/')[1]);
+    const held = (engine) => until(() => engine.jobs.size === 0 && engine.items.every(({ status }) => status === 'queued'), 'held');
+
+    // A torrent download that is under way, and won't finish by itself.
+    async function torrentRunning(count = 1) {
+        const length = 6 * MB;
+        const body = bytes(length);
+        web.state.infoHash[HASH] = [0, 1].map((index) => ({ name: `show.e${index}.mp4`, length }));
+        [0, 1].forEach((index) => { web.state.files[`/${HASH}/${index}`] = { body, holdAt: 5 * MB }; });
+        const engine = await makeEngine();
+        for (let index = 0; index < count; index++) await engine.add(episode(index + 1, { stream: { ...torrent, fileIdx: index } }));
+        await until(() => engine.items[0].received > 0, 'started');
+        return engine;
+    }
+
+    test.each([[true], [false]])('downloads wait, and carry on from there after (automatic: %s)', async (auto) => {
         const body = bytes(6 * MB);
         web.state.files['/v'] = { body, holdAt: 5 * MB };
         const engine = await makeEngine();
-        const { id } = await engine.add(episode(1, { stream: direct('v'), auto: true }));
-        await until(() => engine.find(id).received > 0, 'started');
-        engine.setPlaying({ streaming: true });
-        await until(() => engine.find(id).status === 'queued' && engine.jobs.size === 0, 'held');
+        const { id } = await engine.add(episode(1, { stream: direct('v'), auto }));
+        await engine.add(episode(2, { stream: direct('v'), auto }));
+        await until(() => engine.items.every(({ received }) => received === 5 * MB), 'both under way');
+        engine.setPlaying({ streaming: true, infoHash: null });
+        await held(engine);
+        expect(engine.find(id).reason).toBe('streaming');
         engine.tick();
         expect(engine.jobs.size).toBe(0);
+        // The wait is not the source's fault.
+        skew += 45 * 60 * 1000;
+        engine.setPlaying({ streaming: true, infoHash: null });
+        web.state.files['/v'] = { body, status: 500, ignoreRange: true };
+        engine.setPlaying({ streaming: false });
+        // The next episode may follow at once.
+        engine.tick();
+        expect(engine.jobs.size).toBe(0);
+        skew += 10001;
+        engine.tick();
+        await until(() => engine.find(id).attempt === 1, 'failed once');
+        expect(engine.find(id).status).toBe('queued');
         web.state.files['/v'] = { body };
-        // The player went away without saying so.
+        skew += 10000;
+        engine.tick();
+        await until(() => engine.items.every(({ status }) => status === 'done'), 'done');
+        expect(web.state.requests[web.state.requests.length - 1].range).toBe(`bytes=${5 * MB}-`);
+        expect(fs.readFileSync(engine.filePath(engine.find(id))).equals(body)).toBe(true);
+    });
+
+    test('they carry on when the player goes away without saying so, and beside a downloaded file', async () => {
+        const body = bytes(6 * MB);
+        web.state.files['/v'] = { body, holdAt: 5 * MB };
+        const engine = await makeEngine();
+        const { id } = await engine.add(episode(1, { stream: direct('v') }));
+        await until(() => engine.find(id).received > 0, 'started');
+        engine.setPlaying({ streaming: false, infoHash: null });
+        expect(engine.jobs.size).toBe(1);
+        engine.setPlaying({ streaming: true, infoHash: null });
+        await held(engine);
+        web.state.files['/v'] = { body };
         skew += 91000;
         engine.tick();
         await until(() => engine.find(id).status === 'done', 'done');
+    });
+
+    test('a torrent is dropped, once it is known not to be the one playing', async () => {
+        const engine = await torrentRunning();
+        engine.setPlaying({ streaming: true });
+        await held(engine);
+        await sleep(30);
+        expect(removed()).toEqual([]);
+        engine.setPlaying({ streaming: true, infoHash: 'b'.repeat(40) });
+        await until(() => removed().length > 0, 'dropped');
+        engine.setPlaying({ streaming: true, infoHash: 'b'.repeat(40) });
+        await sleep(30);
+        expect(removed()).toEqual([HASH]);
+    });
+
+    test('the torrent being watched is never dropped', async () => {
+        const engine = await torrentRunning();
+        engine.setPlaying({ streaming: true, infoHash: HASH.toUpperCase() });
+        await held(engine);
+        // Between two episodes, then the next one.
+        engine.setPlaying({ streaming: false });
+        engine.setPlaying({ streaming: true, infoHash: HASH });
+        // Paused for long: downloads go on, and one is then paused by hand.
+        engine.setPlaying({ streaming: false, infoHash: HASH });
+        skew += 10001;
+        engine.tick();
+        await until(() => engine.jobs.size === 1, 'carried on');
+        await engine.pause(engine.items[0].id);
+        await sleep(30);
+        expect(removed()).toEqual([]);
+        // The player is closed.
+        engine.setPlaying({ streaming: false });
+        await until(() => removed().length > 0, 'dropped');
+    });
+
+    test('pausing one drops its torrent, unless another download reads it', async () => {
+        const engine = await torrentRunning(2);
+        await engine.pause(engine.items[0].id);
+        await until(() => engine.items[1].received > 0, 'the next one');
+        await sleep(30);
+        expect(removed()).toEqual([]);
+        await engine.pause(engine.items[1].id);
+        await until(() => removed().length > 0, 'dropped');
+        expect(removed()).toEqual([HASH]);
     });
 });
 

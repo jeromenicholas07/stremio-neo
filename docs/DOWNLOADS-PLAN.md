@@ -145,8 +145,10 @@ the title, episode list and next episode come from disk. An item is marked
   whose streams come from Real-Debrid is skipped without any detection.
 - **Which file:** Auto-Pick's order, limited to 1080p, at least 5 seeders and
   the size limits above.
-- **Bandwidth:** pauses while anything is streaming from the internet, and
-  carries on while a downloaded file is playing.
+- **Bandwidth:** every download, not only automatic ones, pauses while anything
+  is streaming from the internet, and carries on while a downloaded file is
+  playing. Stremio's server goes on fetching a torrent nobody reads, so a held
+  torrent is also dropped there, unless it is the one being watched.
 - **Off by default.** The switch explains that P2P shares pieces with other
   people and shows your IP address to them, as P2P streaming already does.
 

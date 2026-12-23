@@ -1,7 +1,7 @@
 // The page's side of downloads: finding streams, planning seasons, automatic
 // downloads, and keeping the engine supplied.
 const { createClient } = require('../src/services/downloads/client');
-const { fetchStreams, rankStreams, isDownloadable, forEngine, streamKey, serves } = require('../src/services/downloads/streams');
+const { fetchStreams, rankStreams, isDownloadable, torrentOf, forEngine, streamKey, serves } = require('../src/services/downloads/streams');
 const { findSeason, planSeason } = require('../src/services/downloads/season');
 const { fetchSubtitles, languageCode } = require('../src/services/downloads/details');
 const { findAutoDownloads } = require('../src/services/downloads/auto');
@@ -348,5 +348,15 @@ describe('playing', () => {
         expect(statusText({ status: 'waiting', reason: 'limit', missingBytes: 1.25 * GB })).toBe('Waiting for space: 1.3 GB over your limit');
         expect(statusText({ status: 'downloading', speed: 10 * 1024 ** 2, size: GB, received: 0, kind: 'direct' })).toBe('10 MB/s · 2 min left');
         expect(statusText({ status: 'done', offline: true })).toBe('Ready offline');
+        expect(statusText({ status: 'queued', reason: 'streaming' })).toBe('Waiting while you stream');
+    });
+
+    test('knows which torrent a stream is, that it is none, or that it can\'t tell', () => {
+        const hash = 'ab'.repeat(20);
+        expect(torrentOf({ infoHash: hash, fileIdx: 1 })).toBe(hash);
+        expect(torrentOf({ url: `magnet:?xt=urn:btih:${hash}&dn=x` })).toBe(hash);
+        expect(torrentOf({ url: 'https://debrid.example/x' })).toBeNull();
+        expect(torrentOf(null)).toBeUndefined();
+        expect(torrentOf(undefined)).toBeUndefined();
     });
 });

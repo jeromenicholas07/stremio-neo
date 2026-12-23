@@ -81,6 +81,7 @@ Windows only. Save things to watch later without internet:
 - **A film or episode:** press the download button next to it, or next to any stream in the list to choose that exact one.
 - **A whole season:** open the show and press **Download season**. It shows the total size and whether it fits first.
 - **Watch and manage:** open **Downloads** at the top. Pause, delete, or change the folder and how much space downloads may use.
+- **Watching something?** Downloads wait while you stream, so they don't slow it down, and carry on afterwards. They keep going while you watch something you've downloaded.
 - **No internet?** Open Neo as usual. It goes to your downloads, and they play with their subtitles.
 
 Before a flight, let the downloads finish, then open Neo once with Wi-Fi off to check.
