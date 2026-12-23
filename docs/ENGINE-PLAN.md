@@ -1,6 +1,6 @@
 # Updating Stremio's engine, keeping Neo's interface: plan
 
-Status (2026-12-23): phase 1 built.
+Status (2026-12-23): phases 1 and 2 released, live test (phase 3) under way.
 
 **Decision.** Neo keeps its own interface and stops merging Stremio's. Only the
 two engine packages are updated, now and then monthly.
@@ -27,6 +27,25 @@ Stremio release yet.
 | Saved data goes from version 22 to 31, and the old engine refuses anything newer | Needs a backup and a way back (phase 1) |
 | The new video library ignores an end that comes too early (`isKnownEarlyEof`) | Should also fix "a dropped connection counts as finished" |
 | Neo installs every new Stremio app version without trying it | Hold it at a tested version (phase 1) |
+
+## What the comparison showed
+
+`scripts/compare-engines.js` ran both engines through the same steps outside the
+browser (0.54.1 and 0.71.2):
+
+- Of everything Neo's pages get, only `metaExtensions` is gone; no other field
+  disappeared or changed type, no event stopped coming and no new error showed up.
+- Saved data went from version 22 to 31 with settings, add-ons and progress
+  intact. The old engine refused the new data, and started normally after
+  `engineBackup.js` went back.
+- Three values changed. Home rows have 50 titles instead of 10, and links in
+  Continue Watching end in `?position=…`: `src/services/Core/adaptState.js`
+  undoes both. Add-on subtitles have other ids, so a subtitle picked before the
+  update is picked by language the next time.
+
+In the video library: styled (ASS) subtitles now follow the "Style ASS
+subtitles" setting (on by default), which used to do the opposite, and hardware
+decoding no longer copies each frame back to memory.
 
 ## Phase 1: safety release (old engine)
 
@@ -85,8 +104,8 @@ The scheduled task `stremio-neo-engine-update` runs on the 5th at 10:00. It:
 
 - does nothing until the new engine has been released once
 - looks at Stremio's newest finished release that is at least 14 days old
-- updates the two packages on a branch, compares what changed, runs the specs
-  and a full build
+- updates the two packages on a branch, compares what changed
+  (`scripts/compare-engines.js`), runs the specs and a full build
 - says whether a newer Stremio app is available
 - writes a short report and asks before releasing
 
