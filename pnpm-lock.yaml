@@ -21,14 +21,14 @@ importers:
         specifier: 5.2.0
         version: 5.2.0
       '@stremio/stremio-core-web':
-        specifier: 0.54.1
-        version: 0.54.1
+        specifier: 0.71.2
+        version: 0.71.2
       '@stremio/stremio-icons':
         specifier: 5.8.0
         version: 5.8.0
       '@stremio/stremio-video':
-        specifier: 0.0.70
-        version: 0.0.70
+        specifier: 0.4.0
+        version: 0.4.0
       a-color-picker:
         specifier: 1.2.1
         version: 1.2.1
@@ -1351,17 +1351,21 @@ packages:
   '@sinonjs/fake-timers@10.3.0':
     resolution: {integrity: sha512-V4BG07kuYSUkTCSBHG8G8TNhM+F19jXFWnQtzj+we8DrkpSBCee9Z3Ms8yiGer/dlmhe35/Xdgyo3/0rQKg7YA==}
 
+  '@stremio/libass-wasm@https://github.com/Stremio/JavascriptSubtitlesOctopus/releases/download/v4.2.7/stremio-libass-wasm-4.2.7.tgz':
+    resolution: {integrity: sha512-0bL5W1gAbyecplk7tworqkGER2dmE4TJGXZAzxfjTrBNjqjY8mAzvgDZ62lzWd+pTMUdvIO+bI0B7Rq+JOHcXw==, tarball: https://github.com/Stremio/JavascriptSubtitlesOctopus/releases/download/v4.2.7/stremio-libass-wasm-4.2.7.tgz}
+    version: 4.2.7
+
   '@stremio/stremio-colors@5.2.0':
     resolution: {integrity: sha512-dYlPgu9W/H7c9s1zmW5tiDnRenaUa4Hg1QCyOg1lhOcgSfM/bVTi5nnqX+IfvGTTUNA0zgzh8hI3o3miwnZxTg==}
 
-  '@stremio/stremio-core-web@0.54.1':
-    resolution: {integrity: sha512-ztHG/Yz58XdVbd4Gf6gQUtN8pspoj9hXi0lRznXcTkTKRSHArUr1JdVE68CyuIFfUDsHqToEsUArSKsd2cwOwg==}
+  '@stremio/stremio-core-web@0.71.2':
+    resolution: {integrity: sha512-216lnWZmMyiDWNschW4s4qe8wRy/27FS3S0bXgT2oHg4w0gPXeZbcSKf982LXsMm5RG6PEAXtjdUyG5ekdx0TQ==}
 
   '@stremio/stremio-icons@5.8.0':
     resolution: {integrity: sha512-IVUvQbIWfA4YEHCTed7v/sdQJCJ+OOCf84LTWpkE2W6GLQ+15WHcMEJrVkE1X3ekYJnGg3GjT0KLO6tKSU0P4w==}
 
-  '@stremio/stremio-video@0.0.70':
-    resolution: {integrity: sha512-a0flQYAUdrZNMm7mmts2vpZOqN1nus7Hs9Mjl4mrN5rtduD0ojUyhD5J4lPcCpZ7WB0YdEUOGLXR19qHpgoKmg==}
+  '@stremio/stremio-video@0.4.0':
+    resolution: {integrity: sha512-IimVAHXUqFOyO0SNWjPHPenKi5f11zrf5nEOWkbXAx7Nt1lKdaxSJOSd55/sGYNETqQjUFQ6rFKXuNvHBsKKgw==}
 
   '@stylistic/eslint-plugin-jsx@4.4.1':
     resolution: {integrity: sha512-83SInq4u7z71vWwGG+6ViOtlOmZ6tSrDkMPhrvdBBTGMLA0gs22WSdhQ4vZP3oJ5Xg4ythvqeUiFSedvVxzhyA==}
@@ -6397,16 +6401,19 @@ snapshots:
     dependencies:
       '@sinonjs/commons': 3.0.1
 
+  '@stremio/libass-wasm@https://github.com/Stremio/JavascriptSubtitlesOctopus/releases/download/v4.2.7/stremio-libass-wasm-4.2.7.tgz': {}
+
   '@stremio/stremio-colors@5.2.0': {}
 
-  '@stremio/stremio-core-web@0.54.1':
+  '@stremio/stremio-core-web@0.71.2':
     dependencies:
       '@babel/runtime': 7.24.1
 
   '@stremio/stremio-icons@5.8.0': {}
 
-  '@stremio/stremio-video@0.0.70':
+  '@stremio/stremio-video@0.4.0':
     dependencies:
+      '@stremio/libass-wasm': https://github.com/Stremio/JavascriptSubtitlesOctopus/releases/download/v4.2.7/stremio-libass-wasm-4.2.7.tgz
       buffer: 6.0.3
       color: 4.2.3
       deep-freeze: 0.0.1

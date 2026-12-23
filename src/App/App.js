@@ -6,6 +6,7 @@ const { useTranslation } = require('react-i18next');
 const { Router } = require('stremio-router');
 const { Core, Shell, Chromecast, DragAndDrop, KeyboardShortcuts, ServicesProvider } = require('stremio/services');
 const { NotFound } = require('stremio/routes');
+const { name: osName } = require('stremio/common/Platform/device');
 const { FileDropProvider, PlatformProvider, ToastProvider, TooltipProvider, ShortcutsProvider, CONSTANTS, withCoreSuspender, useShell, useBinaryState } = require('stremio/common');
 const ServicesToaster = require('./ServicesToaster');
 const DeepLinkHandler = require('./DeepLinkHandler');
@@ -30,7 +31,9 @@ const App = () => {
     const services = React.useMemo(() => {
         const core = new Core({
             appVersion: process.env.VERSION,
-            shellVersion: null
+            shellVersion: null,
+            platform: window.chrome?.webview || window.qt ? 'desktop' : 'web',
+            os: osName
         });
         return {
             core,

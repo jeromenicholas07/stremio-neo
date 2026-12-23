@@ -38,7 +38,7 @@ module.exports = (env, argv) => ({
     devtool: argv.mode === 'production' ? 'source-map' : 'eval-source-map',
     entry: {
         main: './src/index.js',
-        worker: './node_modules/@stremio/stremio-core-web/worker.js',
+        worker: '@stremio/stremio-core-web/worker',
         whisperWorker: './src/workers/whisperWorker.js',
         skipWorker: './src/workers/skipWorker.js',
         creditTextWorker: './src/workers/creditTextWorker.js'

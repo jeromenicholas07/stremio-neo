@@ -2,6 +2,7 @@
 
 const EventEmitter = require('eventemitter3');
 const Bridge = require('@stremio/stremio-core-web/bridge');
+const adaptState = require('./adaptState');
 
 function CoreTransport(args) {
     const events = new EventEmitter();
@@ -38,7 +39,7 @@ function CoreTransport(args) {
         events.removeAllListeners();
     };
     this.getState = async function(field) {
-        return bridge.call(['getState'], [field]);
+        return adaptState(field, await bridge.call(['getState'], [field]));
     };
     this.getDebugState = async function() {
         return bridge.call(['getDebugState'], []);

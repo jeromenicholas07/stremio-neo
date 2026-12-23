@@ -552,6 +552,8 @@ const Player = ({ urlParams, queryParams }) => {
                 platform: platform.name,
                 streamingServerURL: serverURL,
                 seriesInfo: player.seriesInfo,
+                // What Windows shows for the video, instead of the file name
+                mediaTitle: player.title,
             }, {
                 chromecastTransport: services.chromecast.active ? services.chromecast.transport : null,
                 // Its own wrapper, so the mpv observers and listeners each player

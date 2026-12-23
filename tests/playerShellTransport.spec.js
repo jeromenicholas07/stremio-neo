@@ -67,6 +67,30 @@ describe('player Shell transport', () => {
         expect(next.seen.some((entry) => entry.startsWith('duration'))).toBe(false);
     });
 
+    // After an engine update: a value that is new in this list either outlives a
+    // file (add it to REPLAYED in playerShellTransport.js) or belongs to it (add
+    // it here).
+    it('knows every value the installed video library watches', async () => {
+        const PER_FILE = [
+            'path', 'time-pos', 'duration', 'eof-reached', 'metadata', 'video-params', 'track-list', 'seeking',
+            'paused-for-cache', 'cache-buffering-state', 'demuxer-cache-time', 'aid', 'vid', 'sid',
+        ];
+        const source = require('fs').readFileSync(require.resolve('@stremio/stremio-video/src/ShellVideo/ShellVideo.js'), 'utf8');
+        const watched = Array.from(source.matchAll(/'mpv-observe-prop', '([^']+)'/g), ([, name]) => name);
+        expect(watched.length).toBeGreaterThan(10);
+
+        const shell = fakeShell();
+        const first = createPlayerShellTransport(shell);
+        watched.forEach((name) => first.send('mpv-observe-prop', name));
+        watched.forEach((name) => shell.change(name, 1));
+        const next = createPlayerShellTransport(shell);
+        const given = [];
+        next.on('mpv-prop-change', ({ name }) => given.push(name));
+        watched.forEach((name) => next.send('mpv-observe-prop', name));
+        await tick();
+        expect(watched.filter((name) => !given.includes(name) && !PER_FILE.includes(name))).toEqual([]);
+    });
+
     // React StrictMode renders twice: a wrapper made but never used must not
     // cut off the live player.
     it('leaves the live player alone when a wrapper is made but not used', () => {

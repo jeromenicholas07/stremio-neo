@@ -30,7 +30,7 @@ let current = null;
 // file and mpv reports them anew for each one it loads; the previous file's
 // would mislead the player until then. ShellVideo waits for mpv-version
 // before it loads anything.
-const REPLAYED = new Set(['mpv-version', 'ffmpeg-version', 'volume', 'mute', 'pause', 'speed', 'sub-scale', 'sub-pos', 'sub-delay']);
+const REPLAYED = new Set(['mpv-version', 'ffmpeg-version', 'volume', 'mute', 'pause', 'speed', 'sub-scale', 'sub-pos', 'sub-delay', 'sub-bold', 'audio-delay']);
 
 const same = (a, b) => a === b || (typeof a === 'object' && a !== null && JSON.stringify(a) === JSON.stringify(b));
 

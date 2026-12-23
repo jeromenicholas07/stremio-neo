@@ -23,6 +23,7 @@ const idb = require('./idbKeyval');
 // tests/engineBackup.spec.js fails if the installed release is missing here.
 const SCHEMA_BY_ENGINE = {
     '0.54.1': 22,
+    '0.71.2': 31,
 };
 const ENGINE_VERSION = require('@stremio/stremio-core-web/package.json').version;
 const ENGINE_SCHEMA = SCHEMA_BY_ENGINE[ENGINE_VERSION];
