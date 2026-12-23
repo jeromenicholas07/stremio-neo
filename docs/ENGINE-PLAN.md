@@ -1,6 +1,27 @@
 # Updating Stremio's engine, keeping Neo's interface: plan
 
-Status (2026-12-23): phases 1 and 2 released, live test (phase 3) under way.
+Status (2026-12-23): released and tested in the live, signed-in Neo.
+
+Tested there:
+- signed in, library, Continue Watching and add-ons kept; saved data 22 → 31,
+  with a copy of the old data
+- a direct link, a Real-Debrid stream picked by Auto-Pick, and two torrents
+- pause, seek, resume (also the first play after opening Neo), a second video
+  straight after the first, audio tracks, plain and styled subtitles
+- a cut connection and a file that ends early stay in the player; a real end
+  leaves it
+- opening with no internet; every page opens
+
+On the live site, signed out: the data copy and going back to it.
+
+Not tested: going on to a next episode, Skip Intro and subtitle sync during a
+real episode, playing a finished download, Trakt's own history, the iPhone.
+
+One of five torrent starts went back to Home after half a second. The PC was in
+use at the time and it didn't happen again, so the cause isn't known.
+
+After a cut connection the picture just stops: nothing says why, and nothing
+tries again.
 
 **Decision.** Neo keeps its own interface and stops merging Stremio's. Only the
 two engine packages are updated, now and then monthly.
@@ -108,6 +129,23 @@ The scheduled task `stremio-neo-engine-update` runs on the 5th at 10:00. It:
   (`scripts/compare-engines.js`), runs the specs and a full build
 - says whether a newer Stremio app is available
 - writes a short report and asks before releasing
+
+What an update needs in the code:
+
+1. `package.json` and the lockfile: both versions.
+2. `src/common/engineBackup.js`: the new engine's saved-data version in
+   `SCHEMA_BY_ENGINE`, and any new `*_STORAGE_KEY` in `ENGINE_KEYS`. Keep the
+   older entries.
+3. `node scripts/compare-engines.js <old package folder> <new package folder>`:
+   install the new package in a scratch folder first and compare it with the one
+   in `node_modules`. It takes about 20 seconds. Look at each field it lists.
+   Where Neo should get something else, change `src/services/Core/adaptState.js`,
+   not the pages.
+4. Values can change without a field disappearing: also compare `old.json` and
+   `new.json` in the cache folder it prints.
+5. `useVideo.js`: take over what changed in Stremio's version of the same file.
+6. `playerShellTransport.spec.js` fails if the video library watches a value it
+   doesn't know: see the comment there.
 
 It never publishes by itself: it can't test in the live Neo while nobody is
 there, and upgraded data can only be undone through the backup.
