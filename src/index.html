@@ -46,8 +46,7 @@
         #neo-splash.plain, #neo-splash.plain .mark { overflow: visible; }
         #neo-splash.plain .mark { display: block; position: relative; width: clamp(7rem, 19vmin, 17rem); aspect-ratio: 1; }
         #neo-splash .mark > * { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; will-change: transform, opacity; }
-        #neo-splash .diamond { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 0.5rem rgba(255, 255, 255, 0.75)); }
-        #neo-splash .glow { inset: -110%; width: 320%; height: 320%; background: conic-gradient(from 12deg, rgba(180, 60, 70, 0.6), transparent 14deg 30deg, rgba(255, 255, 255, 0.5) 38deg, transparent 47deg 70deg, rgba(120, 70, 200, 0.7) 84deg, transparent 96deg 128deg, rgba(255, 255, 255, 0.45) 137deg, rgba(120, 70, 200, 0.5) 146deg, transparent 160deg 196deg, rgba(200, 60, 80, 0.65) 212deg, transparent 224deg 250deg, rgba(255, 255, 255, 0.4) 258deg, transparent 268deg 300deg, rgba(130, 70, 190, 0.55) 318deg, transparent 332deg 348deg, rgba(180, 60, 70, 0.6)); -webkit-mask-image: radial-gradient(closest-side, #000 30%, rgba(0, 0, 0, 0.35) 55%, transparent); mask-image: radial-gradient(closest-side, #000 30%, rgba(0, 0, 0, 0.35) 55%, transparent); animation: neo-glow 650ms ease-out 120ms forwards, neo-breathe 1600ms ease-in-out 770ms infinite alternate; }
+        #neo-splash .glow { inset: -110%; width: 320%; height: 320%; filter: blur(0.25rem); background: radial-gradient(closest-side, rgba(255, 240, 248, 0.95) 24%, rgba(255, 240, 248, 0) 54%), linear-gradient(to bottom right, #6612cc 25%, #7a0a5a 50%, #cc0819 75%); -webkit-mask-image: conic-gradient(from 12deg, rgba(0, 0, 0, 0.9), rgba(0, 0, 0, 0.25) 14deg 26deg, #000 38deg, rgba(0, 0, 0, 0.2) 50deg, rgba(0, 0, 0, 0.8) 62deg 70deg, rgba(0, 0, 0, 0.3) 84deg, #000 98deg, rgba(0, 0, 0, 0.35) 112deg, rgba(0, 0, 0, 0.85) 130deg, rgba(0, 0, 0, 0.15) 146deg, #000 166deg, rgba(0, 0, 0, 0.3) 182deg, rgba(0, 0, 0, 0.75) 196deg, rgba(0, 0, 0, 0.2) 214deg, #000 230deg, rgba(0, 0, 0, 0.1) 252deg 262deg, rgba(0, 0, 0, 0.8) 284deg, rgba(0, 0, 0, 0.3) 298deg, #000 318deg, rgba(0, 0, 0, 0.25) 334deg, rgba(0, 0, 0, 0.9)), radial-gradient(closest-side, #000 24%, rgba(0, 0, 0, 0.3) 55%, transparent); -webkit-mask-composite: source-in; mask-composite: intersect; animation: neo-glow 650ms ease-out 120ms forwards, neo-breathe 1600ms ease-in-out 770ms infinite alternate; }
         #neo-splash .diamond { animation: neo-turn 650ms cubic-bezier(0.16, 1, 0.3, 1) forwards; }
         #neo-splash .play { animation: neo-play 480ms cubic-bezier(0.2, 1.25, 0.35, 1) 200ms forwards; }
         #neo-splash.off { pointer-events: none; animation: neo-out 320ms ease-in forwards; }
@@ -55,7 +54,7 @@
         @keyframes neo-turn { from { opacity: 0; transform: rotate(-90deg) scale(0.5); } 40% { opacity: 1; } to { opacity: 1; transform: none; } }
         @keyframes neo-play { from { opacity: 0; transform: translateX(-22%) scale(0.55); } 45% { opacity: 1; } to { opacity: 1; transform: none; } }
         @keyframes neo-glow { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: none; } }
-        @keyframes neo-breathe { from { opacity: 1; } to { opacity: 0.4; } }
+        @keyframes neo-breathe { from { opacity: 1; } to { opacity: 0.7; } }
         @keyframes neo-zoom { to { transform: scale(2.1); } }
         @keyframes neo-out { 30% { opacity: 1; } to { opacity: 0; } }
         @media (prefers-reduced-motion: reduce) {
