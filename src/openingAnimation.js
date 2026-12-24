@@ -74,7 +74,7 @@ const MOTION = `
     const float FAR = 3.0; // how far away from the logo we end up
 
     // How far away we are. It starts with a rush.
-    float away(float t) { return FAR / (1.0 + 3.22 * pow(max(1.0 - t / 1.55, 0.0), 2.2)) - 0.6 * exp(-t / 0.17); }
+    float away(float t) { return FAR / (1.0 + 3.22 * pow(max(1.0 - t / 1.55, 0.0), 2.2)) - 0.4 * exp(-t / 0.17); }
 
     // The ribbon lies flat at first, seen from its edge, and swings up faster and faster.
     // It is twisted along its length, less and less.
@@ -123,7 +123,7 @@ const DOT_VERTEX = `${START}${COLORS}${MOTION}
             float wide = 0.88 * (1.0 - smoothstep(0.2, 1.1, t)) + 0.12 * (1.0 - smoothstep(0.85, 1.45, t));
             p += scatter.xyz * vec3(wide, wide, 1.0 - smoothstep(0.15, 1.0, t));
             // Many start outside the picture, and all go straight for the middle
-            p.xy *= 1.0 + 1.6 * exp(-t / 0.2);
+            p.xy *= 1.0 + 0.8 * exp(-t / 0.2);
         } else if (kind == PLAY) {
             vec2 h = home.xy + loose * (1.0 - smoothstep(${TURN_AT}, ${TURN_AT} + 0.12, t));
             float angle = buttonTurned(t, h.x), y = h.y - BUTTON;
@@ -154,7 +154,7 @@ const DOT_VERTEX = `${START}${COLORS}${MOTION}
 
         // Bigger close to the eye, but only while we rush past it
         radius = home.w * min(mix(near, 1.0, smoothstep(0.2, 0.8, time)), 14.0);
-        if (kind == RIBBON) radius *= mix(0.62, 0.8, smoothstep(0.3, 0.8, time)) + 0.2 * smoothstep(0.9, 1.7, time);
+        if (kind == RIBBON) radius *= mix(0.57, 0.8, smoothstep(0.35, 0.9, time)) + 0.2 * smoothstep(0.9, 1.7, time);
         if (kind == PLAY) radius *= mix(0.5, 0.8, smoothstep(1.2, 1.85, time));
         // And out of focus there
         softness = 1.0 / pixels + radius * 0.5 * smoothstep(1.8, 5.0, near);
@@ -279,10 +279,8 @@ const PICTURE_FRAGMENT = `${START}${SHAPE}${MOTION}
     // Everything fades out before the edges of the screen, into pure black: on an
     // OLED those pixels are off
     float vignette(vec2 p) {
-        // Between an oval and the shape of the screen, so that neither shows
-        float out_ = pow(pow(abs(p.x), 2.6) + pow(abs(p.y), 2.6), 1.0 / 2.6);
-        // It never reaches the logo
-        return 1.0 - smoothstep(mix(0.62, 0.74, smoothstep(0.3, 1.2, time)), 1.0, out_);
+        // The shape of the screen with very round corners. It never reaches the logo.
+        return 1.0 - smoothstep(0.8, 1.0, pow(pow(abs(p.x), 4.0) + pow(abs(p.y), 4.0), 0.25));
     }
     // Reads between the pixels of a small picture without its squares showing
     vec3 softly(sampler2D image, vec2 uv) {
