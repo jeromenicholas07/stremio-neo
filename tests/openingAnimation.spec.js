@@ -88,7 +88,7 @@ describe('opening animation', () => {
         expect(page.sent).toEqual([['app-error']]);
         expect(page.workers[0].got.slice(1)).toEqual([{ width: 1500, height: 900 }, { start: true }]);
         page.window.neoSplash.ready();
-        page.wait(1900);
+        page.wait(2300);
         expect(page.classes).toEqual(['on']);
         page.wait(50);
         expect(page.classes).toEqual(['on', 'off']);
@@ -174,42 +174,37 @@ describe('opening animation', () => {
     describe('the drawing', () => {
         const drawing = fs.readFileSync(path.join(__dirname, '..', 'src', 'openingAnimation.js'), 'utf8');
         const read = () => vm.runInNewContext(`${drawing}
-            ({ moments: { FIRST_AT, LAST_AT, CLOSED_AT, CALM_AT }, turn: TURN, wanted: GRAINS, values: Array.from(scatterGrains()) })`, { self: {} });
-        const { moments, turn, wanted, values } = read();
-        const { FIRST_AT, LAST_AT, CLOSED_AT, CALM_AT } = moments;
-        const grains = Array.from({ length: values.length / 11 }, (_, i) => {
-            const [x, y, , , , , fromX, fromY, , , lands] = values.slice(i * 11, i * 11 + 11);
-            return { x: x * 204, y: y * 204, fromX, fromY, lands };
+            ({ moments: [0, FLAT_AT, TURN_AT, TURN_AT + TURN, CALM_AT], SPACING, DUST, R: HALF_DIAGONAL, values: Array.from(scatterDots()) })`, { self: {} });
+        const { moments, SPACING, DUST, R, values } = read();
+        const dots = Array.from({ length: values.length / 8 }, (_, i) => {
+            const [x, y, kind] = values.slice(i * 8, i * 8 + 3);
+            return { x: x * R, y: y * R, kind };
+        });
+        // The play button without its rounded corners, which is a little less than all of it
+        const within = ({ x, y }) => x > -25 && Math.abs(y - 10) < 60 * (64 - x) / 89;
+
+        it('has the logo open and its play button turned over before it ends', () => {
+            expect(moments.every((moment, i) => !i || moment > moments[i - 1])).toBe(true);
+            expect(Number(script.match(/DRAWN_MS = (\d+)/)[1])).toBe(moments.at(-1) * 1000);
         });
 
-        it('has every piece turned and the logo closed before it ends', () => {
-            expect([0, FIRST_AT, LAST_AT, LAST_AT + turn, CLOSED_AT, CALM_AT].every((moment, i, all) => !i || moment > all[i - 1])).toBe(true);
-            expect(Math.min(...grains.map(({ lands }) => lands))).toBeGreaterThanOrEqual(FIRST_AT);
-            expect(Math.max(...grains.map(({ lands }) => lands))).toBeLessThanOrEqual(LAST_AT);
-            expect(Number(script.match(/DRAWN_MS = (\d+)/)[1])).toBe(CALM_AT * 1000);
+        it('has the dust first, behind everything else', () => {
+            expect(dots.findIndex(({ kind }) => kind !== 2)).toBe(DUST);
+            expect(dots.slice(DUST).filter(({ kind }) => kind === 2)).toEqual([]);
         });
 
         it('fills the whole logo and nothing else', () => {
-            expect(Math.abs(grains.length / wanted - 1)).toBeLessThan(0.02);
-            const outside = ({ x, y }) => Math.abs(x + y) * Math.SQRT1_2 > 159 || Math.abs(y - x) * Math.SQRT1_2 > 159;
-            expect(grains.filter(outside)).toEqual([]);
-        });
-
-        it('lets the grains come from every side and land in no order', () => {
-            for (const side of [({ fromX }) => fromX > 0, ({ fromX }) => fromX < 0, ({ fromY }) => fromY > 0, ({ fromY }) => fromY < 0]) {
-                expect(grains.filter(side).length / grains.length).toBeGreaterThan(0.4);
-            }
-            // Where a piece belongs says next to nothing about when it lands
-            const mean = (list) => list.reduce((sum, value) => sum + value, 0) / list.length;
-            const alike = (one, other) => {
-                const [a, b] = [mean(one), mean(other)];
-                const spread = (list, middle) => Math.sqrt(mean(list.map((value) => (value - middle) ** 2)));
-                return mean(one.map((value, i) => (value - a) * (other[i] - b))) / spread(one, a) / spread(other, b);
-            };
-            const times = grains.map(({ lands }) => lands);
-            for (const place of [({ x }) => x, ({ y }) => y, ({ x, y }) => Math.hypot(x, y)]) {
-                expect(Math.abs(alike(times, grains.map(place)))).toBeLessThan(0.15);
-            }
+            const [ribbon, button] = [0, 1].map((kind) => dots.filter((dot) => dot.kind === kind));
+            // How big both shapes are with a rim around them, or without the outermost part:
+            // the dots stay clear of the edges
+            const diamond = (rim) => 98891 + 1184 * rim + Math.PI * rim ** 2;
+            const play = (rim) => 9401 + 404 * rim + Math.PI * rim ** 2;
+            const size = SPACING * 0.53;
+            expect(ribbon.length * SPACING ** 2 / (diamond(-size) - play(2.2 + size))).toBeCloseTo(1, 1);
+            expect(button.length * SPACING ** 2 / play(-0.7 * size)).toBeCloseTo(1, 1);
+            const outside = ({ x, y }) => Math.max(Math.abs(x + y), Math.abs(y - x)) * Math.SQRT1_2 > 159;
+            expect(dots.slice(DUST).filter(outside)).toEqual([]);
+            expect(ribbon.filter(within)).toEqual([]);
         });
 
         it('is the same every time', () => {
