@@ -10,7 +10,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.html'), 'u
 const script = html.match(/<script>([\s\S]*?neoSplash[\s\S]*?)<\/script>/)[1];
 
 // worker: 'draws', 'silent' (never answers), 'fails', or null (not possible)
-function open({ shell = true, search = '', opened = null, storage = true, worker = 'draws', still = false } = {}) {
+function open({ shell = true, search = '', opened = null, storage = true, worker = 'draws', still = false, app = true } = {}) {
     const timers = [];
     const sent = [];
     const listeners = {};
@@ -58,13 +58,14 @@ function open({ shell = true, search = '', opened = null, storage = true, worker
         URL: { createObjectURL: () => 'blob:x' },
         Blob: class {},
         Worker,
-        requestAnimationFrame: () => {}, // behind the still logo there may be none
         setTimeout: later,
         addEventListener: (name, listener) => { listeners[name] = listener; },
         removeEventListener: (name) => { delete listeners[name]; },
     };
     window.window = window;
     vm.runInNewContext(script, window);
+    // The script tag after the app's own
+    if (app) later(() => window.neoSplash && window.neoSplash.start(), 250);
     const wait = (ms) => {
         const until = now + ms;
         for (;;) {
@@ -87,7 +88,7 @@ describe('opening animation', () => {
         expect(page.sent).toEqual([['app-error']]);
         expect(page.workers[0].got.slice(1)).toEqual([{ width: 1500, height: 900 }, { start: true }]);
         page.window.neoSplash.ready();
-        page.wait(2050);
+        page.wait(1950);
         expect(page.classes).toEqual(['on']);
         page.wait(50);
         expect(page.classes).toEqual(['on', 'off']);
@@ -140,6 +141,16 @@ describe('opening animation', () => {
         page.wait(400);
         expect(page.splash.removed).toBe(true);
         expect(page.workers.every(({ stopped }) => stopped)).toBe(true);
+    });
+
+    it('starts, and goes, even when the app\'s script never comes', () => {
+        const page = open({ app: false });
+        page.wait(2900);
+        expect(page.classes).toEqual([]);
+        page.wait(200);
+        expect(page.classes).toEqual(['on']);
+        page.wait(13000);
+        expect(page.splash.removed).toBe(true);
     });
 
     it.each(['draws', 'silent', 'fails', null])('never stays when Neo doesn\'t start (worker: %s)', (worker) => {
