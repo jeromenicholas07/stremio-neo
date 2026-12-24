@@ -46,15 +46,15 @@
         #neo-splash.plain, #neo-splash.plain .mark { overflow: visible; }
         #neo-splash.plain .mark { display: block; position: relative; width: clamp(7rem, 19vmin, 17rem); aspect-ratio: 1; }
         #neo-splash .mark > * { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; will-change: transform, opacity; }
-        /* Black on black, until the glow comes up behind it */
+        /* Black on black, until the sun comes up behind it */
         #neo-splash .diamond { opacity: 1; }
         #neo-splash .play { animation: neo-play 600ms cubic-bezier(0.2, 0.7, 0.2, 1) forwards; }
-        #neo-splash .glow { inset: -75%; width: 250%; height: 250%; filter: blur(1.4rem); background: radial-gradient(40% 32% at 36% 40%, rgba(104, 38, 196, 0.7), rgba(104, 38, 196, 0.2) 55%, transparent), radial-gradient(38% 30% at 60% 32%, rgba(74, 26, 158, 0.6), rgba(74, 26, 158, 0.2) 55%, transparent), radial-gradient(36% 36% at 65% 57%, rgba(184, 18, 48, 0.6), rgba(184, 18, 48, 0.2) 55%, transparent), radial-gradient(40% 32% at 44% 67%, rgba(158, 16, 60, 0.6), rgba(158, 16, 60, 0.2) 55%, transparent); animation: neo-glow 850ms ease-in-out 250ms forwards, neo-breathe 2400ms ease-in-out 1100ms infinite alternate; }
+        #neo-splash .glow { inset: -75%; width: 250%; height: 250%; filter: blur(0.35rem); background: radial-gradient(circle at 53% 35%, rgba(255, 241, 219, 0.66) 3%, rgba(255, 224, 176, 0.32) 8%, rgba(255, 210, 150, 0.15) 14%, rgba(255, 206, 150, 0.04) 22%, transparent 30%), radial-gradient(closest-side, rgba(255, 209, 164, 0.11) 30%, rgba(255, 209, 164, 0.05) 55%, transparent 85%); animation: neo-glow 850ms ease-in-out 250ms forwards, neo-breathe 2400ms ease-in-out 1100ms infinite alternate; }
         #neo-splash.off { pointer-events: none; animation: neo-out 460ms cubic-bezier(0.4, 0, 0.3, 1) forwards; }
         #neo-splash.off .mark, #neo-splash.off canvas { animation: neo-closer 460ms cubic-bezier(0.4, 0, 0.6, 1) forwards; }
         @keyframes neo-play { from { opacity: 0; transform: scale(0.82); } to { opacity: 1; transform: none; } }
-        @keyframes neo-glow { from { opacity: 0; transform: scale(0.7); } to { opacity: 1; transform: none; } }
-        @keyframes neo-breathe { from { opacity: 1; } to { opacity: 0.75; } }
+        @keyframes neo-glow { from { opacity: 0; transform: translateY(9%); } to { opacity: 1; transform: none; } }
+        @keyframes neo-breathe { from { opacity: 1; } to { opacity: 0.85; } }
         @keyframes neo-closer { to { transform: scale(1.09); } }
         @keyframes neo-out { to { opacity: 0; } }
         @media (prefers-reduced-motion: reduce) {
@@ -72,9 +72,9 @@
     <script type="text/plain" id="neo-splash-worker"><%= htmlWebpackPlugin.options.openingAnimation %></script>
     <script>
         (function () {
-            // Long enough for the logo to form and its glow to come up. A click or a
-            // key ends it sooner.
-            var DRAWN_MS = 2200, PLAIN_MS = 1000;
+            // Long enough for the logo to form and the sun to come up behind it. A click
+            // or a key ends it sooner.
+            var DRAWN_MS = 1900, PLAIN_MS = 1000;
             // No picture from the worker by then: show the plain one.
             var WORKER_MS = 700;
             // The app's script normally starts it. Without one, start anyway.

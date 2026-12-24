@@ -88,7 +88,7 @@ describe('opening animation', () => {
         expect(page.sent).toEqual([['app-error']]);
         expect(page.workers[0].got.slice(1)).toEqual([{ width: 1500, height: 900 }, { start: true }]);
         page.window.neoSplash.ready();
-        page.wait(2200);
+        page.wait(1900);
         expect(page.classes).toEqual(['on']);
         page.wait(50);
         expect(page.classes).toEqual(['on', 'off']);
@@ -171,13 +171,14 @@ describe('opening animation', () => {
         expect(open({ storage: false }).splash.removed).toBe(false);
     });
 
-    it('builds the logo first, then its glow, and is held until that has spread out', () => {
+    it('has every grain in place, turned and closed before it ends', () => {
         const drawing = fs.readFileSync(path.join(__dirname, '..', 'src', 'openingAnimation.js'), 'utf8');
         const { moments, grains, wanted } = vm.runInNewContext(`${drawing}
-            ({ moments: { LAST_AT, GLOW_AT, BLACK_AT, CALM_AT }, grains: Array.from(logoGrains()), wanted: GRAINS })`, { self: {} });
-        expect(moments.GLOW_AT).toBeGreaterThan(moments.LAST_AT);
-        expect(moments.CALM_AT).toBeGreaterThan(moments.BLACK_AT);
-        expect(Number(script.match(/DRAWN_MS = (\d+)/)[1])).toBe(moments.CALM_AT * 1000);
+            ({ moments: { FIRST_AT, SUN_AT, LAST_AT, CLOSED_AT, CALM_AT }, grains: Array.from(logoGrains()), wanted: GRAINS })`, { self: {} });
+        // The light comes up while the pieces turn, and is not there before them
+        const { FIRST_AT, SUN_AT, LAST_AT, CLOSED_AT, CALM_AT } = moments;
+        expect([FIRST_AT, SUN_AT, LAST_AT, CLOSED_AT, CALM_AT].every((moment, i, all) => !i || moment > all[i - 1])).toBe(true);
+        expect(Number(script.match(/DRAWN_MS = (\d+)/)[1])).toBe(CALM_AT * 1000);
 
         // Every grain has its place in the logo: between its edges, as far out as its tips
         const places = grains.filter((_, index) => index % 6 < 2);
