@@ -147,6 +147,11 @@ What an update needs in the code:
 6. `playerShellTransport.spec.js` fails if the video library watches a value it
    doesn't know: see the comment there.
 
+When raising the Stremio app's version: Stremio is adding its Mac app's opening
+animation to the Windows app (Stremio/stremio-shell-ng#135, not released on
+2026-12-24). Neo has its own (`src/index.html`, `src/openingAnimation.js`), so
+check that only one of the two plays.
+
 It never publishes by itself: it can't test in the live Neo while nobody is
 there, and upgraded data can only be undone through the backup.
 
