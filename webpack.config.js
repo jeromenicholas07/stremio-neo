@@ -1,6 +1,7 @@
 // Copyright (C) 2017-2023 Smart code 203358507
 
 const path = require('path');
+const fs = require('fs');
 const os = require('os');
 const { execSync } = require('child_process');
 const webpack = require('webpack');
@@ -314,6 +315,8 @@ module.exports = (env, argv) => ({
             scriptLoading: 'blocking',
             faviconsPath: 'favicons',
             imagesPath: 'images',
+            // Text for index.html to start as a worker, see there
+            openingAnimation: fs.readFileSync(path.join(__dirname, 'src', 'openingAnimation.js'), 'utf8'),
         }),
     ].filter(Boolean)
 });

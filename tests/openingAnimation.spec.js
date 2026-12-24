@@ -9,25 +9,57 @@ const vm = require('vm');
 const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.html'), 'utf8');
 const script = html.match(/<script>([\s\S]*?neoSplash[\s\S]*?)<\/script>/)[1];
 
-function open({ shell = true, search = '', opened = null, storage = true } = {}) {
+// worker: 'draws', 'silent' (never answers), 'fails', or null (not possible)
+function open({ shell = true, search = '', opened = null, storage = true, worker = 'draws', still = false } = {}) {
     const timers = [];
     const sent = [];
     const listeners = {};
     const classes = [];
+    const workers = [];
     let now = 0;
-    const splash = { removed: false, remove() { this.removed = true; }, classList: { add: (name) => classes.push(name) } };
+    const later = (run, ms) => timers.push({ run, at: now + ms });
+    const canvas = { transferControlToOffscreen: () => ({ offscreen: true }) };
+    const splash = {
+        removed: false,
+        remove() { this.removed = true; },
+        classList: { add: (name) => classes.push(name), contains: (name) => classes.includes(name) },
+        querySelector: () => canvas,
+    };
     const session = { neo_opened: opened };
+    class Worker {
+        constructor() {
+            if (worker === null) throw new Error('no workers here');
+            this.got = [];
+            this.stopped = false;
+            workers.push(this);
+        }
+
+        postMessage(message) {
+            this.got.push(message);
+            if (message.canvas && worker === 'fails') later(() => this.onmessage({ data: 'failed' }), 40);
+            if (message.start && worker === 'draws') later(() => this.onmessage({ data: 'drawn' }), 30);
+        }
+
+        terminate() { this.stopped = true; }
+    }
     const window = {
         chrome: shell ? { webview: { postMessage: (message) => sent.push(JSON.parse(message).args) } } : {},
-        document: { getElementById: () => splash },
+        document: { getElementById: (id) => id === 'neo-splash' ? splash : { textContent: 'code', remove() {} } },
         location: { search },
         get sessionStorage() {
             if (!storage) throw new Error('blocked');
             return { getItem: (key) => session[key], setItem: (key, value) => { session[key] = value; } };
         },
         performance: { now: () => now },
+        innerWidth: 1000,
+        innerHeight: 600,
+        devicePixelRatio: 1.5,
+        matchMedia: () => ({ matches: still }),
+        URL: { createObjectURL: () => 'blob:x' },
+        Blob: class {},
+        Worker,
         requestAnimationFrame: () => {}, // behind the still logo there may be none
-        setTimeout: (run, ms) => timers.push({ run, at: now + ms }),
+        setTimeout: later,
         addEventListener: (name, listener) => { listeners[name] = listener; },
         removeEventListener: (name) => { delete listeners[name]; },
     };
@@ -44,7 +76,7 @@ function open({ shell = true, search = '', opened = null, storage = true } = {})
         }
         now = until;
     };
-    return { window, splash, classes, sent, listeners, wait };
+    return { window, splash, classes, sent, listeners, workers, wait };
 }
 
 describe('opening animation', () => {
@@ -53,13 +85,15 @@ describe('opening animation', () => {
         page.wait(250);
         expect(page.classes).toEqual(['on']);
         expect(page.sent).toEqual([['app-error']]);
+        expect(page.workers[0].got.slice(1)).toEqual([{ width: 1500, height: 900 }, { start: true }]);
         page.window.neoSplash.ready();
-        page.wait(700);
+        page.wait(1850);
         expect(page.classes).toEqual(['on']);
-        page.wait(100);
+        page.wait(50);
         expect(page.classes).toEqual(['on', 'off']);
         page.wait(400);
         expect(page.splash.removed).toBe(true);
+        expect(page.workers[0].stopped).toBe(true);
         expect(page.listeners).toEqual({});
     });
 
@@ -80,16 +114,36 @@ describe('opening animation', () => {
         expect(page.classes).toEqual(['on', 'off']);
     });
 
-    it('also ends when Neo was ready before the animation began', () => {
+    it('follows the window\'s size, which is only known once the still logo is gone', () => {
         const page = open();
-        page.window.neoSplash.ready();
-        expect(page.classes).toEqual([]);
-        page.wait(1250);
-        expect(page.classes).toEqual(['on', 'off']);
+        page.wait(300);
+        page.window.innerWidth = 2000;
+        page.listeners.resize();
+        expect(page.workers[0].got.at(-1)).toEqual({ width: 3000, height: 900 });
     });
 
-    it('never stays when Neo doesn\'t start', () => {
-        const page = open();
+    it.each([
+        ['there are no workers', { worker: null }, 1000],
+        ['drawing fails', { worker: 'fails' }, 1000],
+        ['the worker never answers', { worker: 'silent' }, 1700],
+        ['less motion is wanted', { still: true }, 1000],
+        ['asked for', { search: '?splash=plain' }, 1000],
+    ])('shows the plain logo when %s', (_, options, ms) => {
+        const page = open(options);
+        page.window.neoSplash.ready();
+        page.wait(ms - 60);
+        expect(page.classes).toContain('plain');
+        expect(page.classes).not.toContain('off');
+        page.wait(60);
+        expect(page.classes.filter((name) => name === 'plain')).toHaveLength(1);
+        expect(page.classes.at(-1)).toBe('off');
+        page.wait(400);
+        expect(page.splash.removed).toBe(true);
+        expect(page.workers.every(({ stopped }) => stopped)).toBe(true);
+    });
+
+    it.each(['draws', 'silent', 'fails', null])('never stays when Neo doesn\'t start (worker: %s)', (worker) => {
+        const page = open({ worker });
         page.wait(13000);
         expect(page.splash.removed).toBe(true);
     });
@@ -100,6 +154,7 @@ describe('opening animation', () => {
             expect(page.window.neoSplash).toBeUndefined();
             page.wait(13000);
             expect(page.sent).toEqual([]);
+            expect(page.workers).toEqual([]);
         }
         expect(open({ shell: false, search: '?v=1&splash' }).splash.removed).toBe(false);
         expect(open({ storage: false }).splash.removed).toBe(false);
