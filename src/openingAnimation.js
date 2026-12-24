@@ -168,7 +168,7 @@ const PARTICLE_FRAGMENT = `
         // A tile shows its own piece of the logo
         vec2 at = home + vec2(q.x, -q.y) * across;
         float shape = mix(dot, square, tile) * mix(1.0, inside(diamond(at)), min(tile * 3.0, 1.0));
-        vec3 color = mix(glowing, vec3(1.0), inside(play(at)) * tile * tile);
+        vec3 color = mix(glowing, vec3(1.0), inside(play(at)) * min(tile * 1.7, 1.0));
         gl_FragColor = vec4(color, solid) * shape;
     }
 `;
@@ -391,7 +391,7 @@ function createScene(canvas) {
         const surge = Math.exp(-(((time - CLOSED_AT + 0.04) / 0.16) ** 2));
         const calm = step(CLOSED_AT, CLOSED_AT + 0.5, time);
         const breath = 0.09 * calm * Math.sin((time - CLOSED_AT) * 1.9);
-        const strength = step(0.72, CLOSED_AT - 0.1, time) * (0.92 + 0.45 * surge + breath);
+        const strength = step(0.82, CLOSED_AT - 0.12, time) * (0.92 + 0.45 * surge + breath);
         const swing = (time - CLOSED_AT) * 0.55;
         const lamp = [46 * Math.sin(swing + 0.5) - 60 * (1 - step(0.7, CLOSED_AT, time)), 26 * Math.cos(swing * 0.8)];
         const scene = { view, time, lamp, strength };
