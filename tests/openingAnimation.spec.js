@@ -171,21 +171,49 @@ describe('opening animation', () => {
         expect(open({ storage: false }).splash.removed).toBe(false);
     });
 
-    it('has every grain in place, turned and closed before it ends', () => {
+    describe('the drawing', () => {
         const drawing = fs.readFileSync(path.join(__dirname, '..', 'src', 'openingAnimation.js'), 'utf8');
-        const { moments, grains, wanted } = vm.runInNewContext(`${drawing}
-            ({ moments: { FIRST_AT, SUN_AT, LAST_AT, CLOSED_AT, CALM_AT }, grains: Array.from(logoGrains()), wanted: GRAINS })`, { self: {} });
-        // The light comes up while the pieces turn, and is not there before them
-        const { FIRST_AT, SUN_AT, LAST_AT, CLOSED_AT, CALM_AT } = moments;
-        expect([FIRST_AT, SUN_AT, LAST_AT, CLOSED_AT, CALM_AT].every((moment, i, all) => !i || moment > all[i - 1])).toBe(true);
-        expect(Number(script.match(/DRAWN_MS = (\d+)/)[1])).toBe(CALM_AT * 1000);
+        const read = () => vm.runInNewContext(`${drawing}
+            ({ moments: { FIRST_AT, LAST_AT, CLOSED_AT, CALM_AT }, turn: TURN, wanted: GRAINS, values: Array.from(scatterGrains()) })`, { self: {} });
+        const { moments, turn, wanted, values } = read();
+        const { FIRST_AT, LAST_AT, CLOSED_AT, CALM_AT } = moments;
+        const grains = Array.from({ length: values.length / 11 }, (_, i) => {
+            const [x, y, , , , , fromX, fromY, , , lands] = values.slice(i * 11, i * 11 + 11);
+            return { x: x * 204, y: y * 204, fromX, fromY, lands };
+        });
 
-        // Every grain has its place in the logo: between its edges, as far out as its tips
-        const places = grains.filter((_, index) => index % 6 < 2);
-        expect(Math.abs(places.length / 2 / wanted - 1)).toBeLessThan(0.02);
-        for (let i = 0; i < places.length; i += 2) {
-            const [x, y] = [places[i] * 204, places[i + 1] * 204];
-            if (Math.abs(x + y) * Math.SQRT1_2 > 159 || Math.abs(y - x) * Math.SQRT1_2 > 159) throw new Error(`${x}, ${y} is outside`);
-        }
+        it('has every piece turned and the logo closed before it ends', () => {
+            expect([0, FIRST_AT, LAST_AT, LAST_AT + turn, CLOSED_AT, CALM_AT].every((moment, i, all) => !i || moment > all[i - 1])).toBe(true);
+            expect(Math.min(...grains.map(({ lands }) => lands))).toBeGreaterThanOrEqual(FIRST_AT);
+            expect(Math.max(...grains.map(({ lands }) => lands))).toBeLessThanOrEqual(LAST_AT);
+            expect(Number(script.match(/DRAWN_MS = (\d+)/)[1])).toBe(CALM_AT * 1000);
+        });
+
+        it('fills the whole logo and nothing else', () => {
+            expect(Math.abs(grains.length / wanted - 1)).toBeLessThan(0.02);
+            const outside = ({ x, y }) => Math.abs(x + y) * Math.SQRT1_2 > 159 || Math.abs(y - x) * Math.SQRT1_2 > 159;
+            expect(grains.filter(outside)).toEqual([]);
+        });
+
+        it('lets the grains come from every side and land in no order', () => {
+            for (const side of [({ fromX }) => fromX > 0, ({ fromX }) => fromX < 0, ({ fromY }) => fromY > 0, ({ fromY }) => fromY < 0]) {
+                expect(grains.filter(side).length / grains.length).toBeGreaterThan(0.4);
+            }
+            // Where a piece belongs says next to nothing about when it lands
+            const mean = (list) => list.reduce((sum, value) => sum + value, 0) / list.length;
+            const alike = (one, other) => {
+                const [a, b] = [mean(one), mean(other)];
+                const spread = (list, middle) => Math.sqrt(mean(list.map((value) => (value - middle) ** 2)));
+                return mean(one.map((value, i) => (value - a) * (other[i] - b))) / spread(one, a) / spread(other, b);
+            };
+            const times = grains.map(({ lands }) => lands);
+            for (const place of [({ x }) => x, ({ y }) => y, ({ x, y }) => Math.hypot(x, y)]) {
+                expect(Math.abs(alike(times, grains.map(place)))).toBeLessThan(0.15);
+            }
+        });
+
+        it('is the same every time', () => {
+            expect(read().values).toEqual(values);
+        });
     });
 });
