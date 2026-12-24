@@ -8478,10 +8478,8 @@ kbd {
   align-items: center;
   justify-content: center;
 }
-.buffering-loader-container-P7S0m .buffering-loader-fMSpb {
+.buffering-loader-container-P7S0m .spinner-xyM_i {
   flex: none;
-  max-width: 5rem;
-  max-height: 5rem;
   width: 5rem;
   height: 5rem;
   border: 0.3rem solid rgba(255, 255, 255, 0.15);
@@ -8489,9 +8487,56 @@ kbd {
   border-radius: 50%;
   animation: spin-gXVxQ 0.8s linear infinite;
 }
+.buffering-loader-container-P7S0m .mark-b1O0c {
+  position: relative;
+  animation: appear-fRy6c 0.4s ease-out, pulse-hV1jx 2.4s ease-in-out 0.4s infinite;
+}
+.buffering-loader-container-P7S0m .mark-b1O0c .full-xSugQ {
+  position: absolute;
+  inset: 0;
+  transition: clip-path 1s linear;
+}
+.buffering-loader-container-P7S0m .mark-b1O0c .logo-A9qz9 {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: min(24rem, 70vw);
+  max-height: min(11rem, 40vh);
+}
+.buffering-loader-container-P7S0m .mark-b1O0c .logo-A9qz9.neo-K_FC4 {
+  width: 7rem;
+  height: 7rem;
+}
+.buffering-loader-container-P7S0m .mark-b1O0c .name-XP1ce {
+  max-width: min(40rem, 80vw);
+  font-size: 2.6rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  color: var(--primary-foreground-color);
+}
+.buffering-loader-container-P7S0m .mark-b1O0c .empty-hGewl {
+  opacity: 0.25;
+}
+@keyframes appear-fRy6c {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pulse-hV1jx {
+  50% {
+    opacity: 0.55;
+    transform: scale(1.04);
+  }
+}
 @keyframes spin-gXVxQ {
   to {
     transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .buffering-loader-container-P7S0m .mark-b1O0c {
+    animation: none;
   }
 }
 
