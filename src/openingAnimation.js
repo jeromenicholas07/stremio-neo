@@ -1,10 +1,11 @@
 // Copyright (C) 2017-2026 Smart code 203358507
 
-// Draws the opening animation, which moves like the one in Stremio's Mac app, in Neo's
-// colors. We back out of a cloud of thousands of dots, and see that it is a ribbon,
-// twisted once in the middle. It swings up to face us while it untwists, and is the
-// logo: purple at the top, red at the bottom, in a glow of its own. The dots grow
-// together, the play button turns over once, and that stays until Neo is ready.
+// Draws the opening animation, which moves like the one in Stremio's Mac app. We back out
+// of a cloud of thousands of dots, purple and blue, and see that it is a ribbon, twisted
+// once in the middle. It swings up to face us while it untwists, and becomes the logo.
+// Every dot turns black as it comes to its place, until only the glow of the ribbon is
+// left behind a black logo. The play button turns over once, and that stays until Neo is
+// ready.
 //
 // This is version 3. Version 1 was two streams of silk, commit fa57e479f, and version 2
 // a black logo in front of a sun, commits 745622638 and 5d436a230. The Mac's animation is
@@ -18,20 +19,20 @@
 //               { width, height }    the canvas size in pixels
 //               { start: true }      begin
 //               { at: seconds }      hold still at one moment, for looking at it
-// Messages out: 'drawn' at the first picture, 'failed' if it can't be drawn.
+// Messages out: 'drawn' at the first picture, 'calm' when the logo is there to stay,
+//               'failed' if it can't be drawn.
 
-// The moments of the animation, in seconds. index.html waits for CALM_AT.
+// The moments of the animation, in seconds
 const FLAT_AT = 1.8; // the ribbon has opened: it is the logo
-const TURN_AT = 1.91; // the play button starts to turn over
+const TURN_AT = 1.88; // the play button starts to turn over
 const TURN = 0.3; // how long that takes
-const CALM_AT = 2.3; // nothing changes anymore, except that the dust drifts
+const CALM_AT = 2.2; // nothing changes anymore, except that the dust drifts
 
 const HALF_DIAGONAL = 204; // of the logo, in the units of its file
 const LOGO_PART = 0.66; // of the window's height
-const SPACING = 3.2; // of the dots in the logo, in its units
+const SPACING = 4.8; // of the dots in the logo, in its units
 const DUST = 2000; // specks of it
 const SOFT_HEIGHT = 540; // the glow is soft: it needs no more pixels
-const BLACK = false; // whether the logo turns black in the end, in front of its glow
 
 const START = `#version 300 es
     precision highp float;
@@ -64,8 +65,10 @@ const SHAPE = `
 `;
 
 const COLORS = `
-    // From red at the bottom of the logo to purple at the top
-    vec3 tone(float y) { return mix(vec3(0.75, 0.045, 0.15), vec3(0.40, 0.12, 0.82), smoothstep(-0.85, 0.75, y)); }
+    // From blue at the bottom of the logo to purple at the top
+    vec3 tone(float y) { return mix(vec3(0.0, 0.27, 1.0), vec3(0.45, 0.29, 1.0), smoothstep(-0.85, 0.65, y)); }
+    // The glow is a little deeper in color than what glows
+    vec3 deeper(vec3 color) { return color - 0.6 * min(color.r, min(color.g, color.b)); }
 `;
 
 // How everything moves. Places are in half diagonals of the logo here, from its middle.
@@ -96,6 +99,12 @@ const MOTION = `
         return QUARTER * (1.0 - open * open * open * open) + 2.0 * QUARTER * smoothstep(${TURN_AT}, ${TURN_AT} + ${TURN}, t + 0.03 * (x - 0.1));
     }
     const float BUTTON = 0.049; // how high its middle is
+
+    // How much a part of the ribbon has come to its place in the logo: it is black there.
+    // Not before the ribbon opens, or some would be on their way past it.
+    float landed(vec2 home, vec2 now, float reach) {
+        return (1.0 - smoothstep(0.35 * reach, reach, distance(home, now))) * smoothstep(1.3, 1.45, time);
+    }
 `;
 
 // Each dot is drawn as long as the way it has just come, like in a photograph of something
@@ -104,6 +113,7 @@ const DOT_VERTEX = `${START}${COLORS}${MOTION}
     layout(location = 0) in vec4 home;    // where it belongs in the logo, what it is part of, and its size
     layout(location = 1) in vec4 scatter; // how far from there it starts, and a number of its own
     const int RIBBON = 0, PLAY = 1, DUST = 2;
+    uniform float glowing; // 1 to draw what glows, 0 to draw what is seen in front of that
 
     out vec2 from;           // the middle of its way: along it, and across
     flat out float way;      // half as long as that
@@ -119,7 +129,7 @@ const DOT_VERTEX = `${START}${COLORS}${MOTION}
         if (kind == RIBBON) {
             vec2 h = home.xy + loose * (1.0 - smoothstep(1.35, 1.76, t));
             float angle = turned(t, h.x);
-            p = vec3(h.x, h.y * cos(angle), h.y * sin(angle) * depth(t));
+            p = vec3(h.x, h.y * cos(angle), -h.y * sin(angle) * depth(t));
             float wide = 0.88 * (1.0 - smoothstep(0.2, 1.1, t)) + 0.12 * (1.0 - smoothstep(0.85, 1.45, t));
             p += scatter.xyz * vec3(wide, wide, 1.0 - smoothstep(0.15, 1.0, t));
             // Many start outside the picture, and all go straight for the middle
@@ -154,7 +164,7 @@ const DOT_VERTEX = `${START}${COLORS}${MOTION}
 
         // Bigger close to the eye, but only while we rush past it
         radius = home.w * min(mix(near, 1.0, smoothstep(0.2, 0.8, time)), 14.0);
-        if (kind == RIBBON) radius *= mix(0.57, 0.8, smoothstep(0.35, 0.9, time)) + 0.2 * smoothstep(0.9, 1.7, time);
+        if (kind == RIBBON) radius *= mix(0.62, 0.8, smoothstep(0.35, 0.9, time)) + 0.2 * smoothstep(0.9, 1.7, time);
         if (kind == PLAY) radius *= mix(0.5, 0.8, smoothstep(1.2, 1.85, time));
         // And out of focus there
         softness = 1.0 / pixels + radius * 0.5 * smoothstep(1.8, 5.0, near);
@@ -165,11 +175,13 @@ const DOT_VERTEX = `${START}${COLORS}${MOTION}
         radius = max(radius, least);
 
         if (kind == RIBBON) {
-            color.rgb = tone(home.y);
+            // Each a little sooner or later than its neighbours
+            float black = landed(home.xy, now.xy / R, mix(0.1, 0.2, scatter.w));
+            color.rgb = glowing > 0.0 ? deeper(tone(home.y)) : tone(home.y) * (1.0 - black);
             color.a *= 1.0 - smoothstep(1.88, 1.96, time); // it is one piece by now
         } else if (kind == PLAY) {
             color.rgb = vec3(1.0);
-            color.a *= smoothstep(0.1, 1.1, time);
+            color.a *= smoothstep(0.1, 1.1, time) * (1.0 - glowing);
         } else {
             color.rgb = mix(tone(scatter.w * 2.0 - 1.0), vec3(0.6), 0.4);
             color.a *= 0.8;
@@ -194,7 +206,7 @@ const DOT_FRAGMENT = `${START}
         // On its way it was here for a part of the time only
         float reach = sqrt(max(radius * radius - from.y * from.y, 0.0));
         float moving = clamp((min(from.x + reach, way) - max(from.x - reach, -way)) / max(2.0 * way, 0.0001), 0.0, 1.0);
-        moving = min(moving * clamp(0.5 + (radius - abs(from.y)) / softness, 0.0, 1.0) * 2.3, 1.0);
+        moving = min(moving * clamp(0.5 + (radius - abs(from.y)) / softness, 0.0, 1.0) * 1.7, 1.0);
         float still = clamp(0.5 + (radius - length(from)) / softness, 0.0, 1.0);
         float cover = mix(still, moving, smoothstep(0.5, 2.0, way * pixels)) * color.a;
         picture = vec4(color.rgb * cover, cover);
@@ -214,7 +226,7 @@ const SCREEN_VERTEX = `${START}
 const RIBBON_FRAGMENT = `${START}${SHAPE}${COLORS}${MOTION}
     in vec2 at;
     uniform float solid;
-    uniform float shine; // light from the middle, in the end
+    uniform float glowing;
     out vec4 picture;
     void main() {
         // Which part of the logo is seen here. Its perspective is so slight that a few
@@ -223,30 +235,19 @@ const RIBBON_FRAGMENT = `${START}${SHAPE}${COLORS}${MOTION}
         float far = away(time), near = FAR / far, facing = 1.0;
         for (int i = 0; i < 3; i++) {
             home.x = clamp(p.x / near, -1.1, 1.1);
-            float angle = turned(time, home.x), deep = sin(angle) * depth(time);
+            float angle = turned(time, home.x), deep = -sin(angle) * depth(time);
             facing = cos(angle) - p.y / FAR * deep;
             home.y = clamp(p.y * far / FAR / (abs(facing) < 0.02 ? 0.02 : facing), -1.1, 1.1);
             near = FAR / (far + home.y * deep);
         }
         // It doesn't stick out from under the dots before they have grown together
-        float cover = inside(diamond(home * R) + 1.7 * (1.0 - smoothstep(1.7, 1.9, time)));
-        cover *= solid * smoothstep(0.03, 0.17, abs(facing));
+        float cover = inside(diamond(home * R) + ${(SPACING * 0.8).toFixed(2)} * (1.0 - smoothstep(1.7, 1.9, time)));
+        float black = landed(home, p, 0.15);
+        cover *= max(solid, black) * smoothstep(0.03, 0.17, abs(facing)); // no light comes through what is black
         vec3 color = tone(home.y);
-        color += (vec3(1.0, 0.5, 0.95) - color) * 0.24 * exp(-dot(home, home) / 0.17) * shine;
-        color *= 1.0 - 0.72 * inside(play(home * R) - 2.2); // where the play button goes
+        if (glowing > 0.0) color = deeper(color);
+        else color *= (1.0 - 0.72 * inside(play(home * R) - 2.2)) * (1.0 - black); // darker where the play button goes
         picture = vec4(color * cover, cover);
-    }
-`;
-
-const SHRINK_FRAGMENT = `${START}
-    in vec2 at;
-    uniform sampler2D image;
-    out vec4 picture;
-    void main() {
-        vec2 uv = at / view * 0.5 + 0.5, one = 1.0 / vec2(textureSize(image, 0));
-        vec3 sum = 0.25 * (texture(image, uv + one) + texture(image, uv - one) + texture(image, uv + vec2(one.x, -one.y)) + texture(image, uv + vec2(-one.x, one.y))).rgb;
-        // White doesn't glow, and the glow is a little deeper in color than what glows
-        picture = vec4(sum - 0.9 * min(sum.r, min(sum.g, sum.b)), 1.0);
     }
 `;
 
@@ -298,16 +299,10 @@ const PICTURE_FRAGMENT = `${START}${SHAPE}${MOTION}
     void main() {
         vec2 uv = at / view * 0.5 + 0.5;
         vec4 seen = texelFetch(dots, ivec2(gl_FragCoord.xy), 0);
-        // The cloud hardly glows, or the dark between the dots would be gone
-        vec3 glow = (0.62 * softly(close, uv) + 0.58 * softly(wide, uv)) * mix(0.25, 1.0, smoothstep(0.4, 1.5, time));
+        // The cloud hardly glows, or the dark between the dots would be gone. In the end the
+        // glow is all that shows the black logo.
+        vec3 glow = (0.62 * softly(close, uv) + 0.58 * softly(wide, uv)) * (0.25 + 0.7 * smoothstep(0.4, 1.5, time) + 0.25 * smoothstep(1.5, 1.9, time));
         vec3 shown = seen.rgb + glow * (1.0 - seen.a);
-
-        if (${BLACK}) {
-            // Dot by dot, from behind the play button outwards
-            vec2 dot_ = floor(at / ${SPACING} + 0.5) * ${SPACING};
-            float grown = clamp((time - ${TURN_AT} - 0.11 - 0.17 * (abs(dot_.x) + abs(dot_.y)) / R - 0.04 * random(dot_)) / 0.1, 0.0, 1.0);
-            shown *= 1.0 - inside(diamond(at)) * step(0.001, grown) * clamp(0.5 + (grown * ${(SPACING * 0.76).toFixed(3)} - length(at - dot_)) * pixels, 0.0, 1.0);
-        }
 
         // Halfway through its turn the play button is as thin as a line. It comes back in
         // one piece.
@@ -442,7 +437,6 @@ function createScene(canvas) {
 
     const useDots = program(DOT_VERTEX, DOT_FRAGMENT);
     const useRibbon = program(SCREEN_VERTEX, RIBBON_FRAGMENT);
-    const useShrink = program(SCREEN_VERTEX, SHRINK_FRAGMENT);
     const useBlur = program(SCREEN_VERTEX, BLUR_FRAGMENT);
     const usePicture = program(SCREEN_VERTEX, PICTURE_FRAGMENT);
     const [dots, small, half, close, wide] = [picture(0), picture(1, true), picture(2), picture(3), picture(4)];
@@ -453,7 +447,7 @@ function createScene(canvas) {
         return x * x * (3 - 2 * x);
     };
 
-    return (time, width, height) => {
+    const draw = (time, width, height) => {
         if (!sized || canvas.width !== width || canvas.height !== height) {
             sized = true;
             canvas.width = width;
@@ -477,28 +471,29 @@ function createScene(canvas) {
             gl.bindVertexArray(noList);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         };
-        const drawDots = (from, count) => {
-            useDots(drawInto(dots));
-            gl.bindVertexArray(from);
-            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+        const solid = 0.3 * step(1.2, 1.6, time) + 0.7 * step(1.6, 1.84, time);
+        const drawAll = (target, glowing) => {
+            const scene = { ...drawInto(target), glowing };
+            const drawDots = (from, count) => {
+                useDots(scene);
+                gl.bindVertexArray(from);
+                gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+            };
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.enable(gl.BLEND);
+            gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+            if (!glowing) drawDots(dustList, DUST);
+            if (solid > 0) {
+                useRibbon({ ...scene, solid });
+                fill();
+            }
+            if (time < TURN_AT + TURN) drawDots(dotList, others);
+            gl.disable(gl.BLEND);
         };
 
-        drawInto(dots);
-        gl.clearColor(0, 0, 0, 0);
-        gl.clear(gl.COLOR_BUFFER_BIT);
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-        drawDots(dustList, DUST);
-        const solid = 0.3 * step(1.2, 1.6, time) + 0.7 * step(1.6, 1.88, time);
-        if (solid > 0) {
-            useRibbon({ ...drawInto(dots), solid, shine: step(1.85, CALM_AT, time) });
-            fill();
-        }
-        if (time < TURN_AT + TURN) drawDots(dotList, others);
-        gl.disable(gl.BLEND);
-
-        useShrink({ ...drawInto(small), image: dots });
-        fill();
+        drawAll(dots, 0);
+        drawAll(small, 1);
         gl.activeTexture(gl.TEXTURE0 + small.unit);
         gl.generateMipmap(gl.TEXTURE_2D);
         // This soft, in the logo's units: across first, then up and down
@@ -515,32 +510,47 @@ function createScene(canvas) {
         usePicture({ ...drawInto(null), dots, close, wide });
         fill();
     };
+
+    // Everything is made ready the first time it is drawn, which would show as a stutter.
+    // Do it now, tiny, end on the black of the beginning, and wait until that is done.
+    [1.7, 0].forEach((time) => draw(time, 64, 36));
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    return draw;
 }
 
 let draw = null;
 let size = null;
 let begun = false;
-let began = null;
+let clock = 0; // seconds into the animation
 let held = null;
 let last = null;
 let slow = 0;
+let calm = false;
 
 // A graphics card that can't keep up gets fewer pixels to fill.
 const SLOW_MS = 28;
 const SLOW_FRAMES = 5;
 const LESS = 0.6;
+// The page is at its busiest while this plays. After a hitch it goes on from where it
+// was, and doesn't jump ahead.
+const HITCH_MS = 40;
 
 function frame(now) {
     // Behind the app's own logo the page has no size yet
     if (size.width > 0 && size.height > 0) {
-        if (began === null) {
-            began = now;
+        if (last === null) {
             self.postMessage('drawn');
+        } else {
+            if (now - last > SLOW_MS) slow++;
+            clock += Math.min(now - last, HITCH_MS) / 1000;
         }
-        if (last !== null && now - last > SLOW_MS) slow++;
         last = now;
         const detail = slow >= SLOW_FRAMES ? LESS : 1;
-        draw(held !== null ? held : (now - began) / 1000, Math.round(size.width * detail), Math.round(size.height * detail));
+        draw(held !== null ? held : clock, Math.round(size.width * detail), Math.round(size.height * detail));
+        if (!calm && clock >= CALM_AT) {
+            calm = true;
+            self.postMessage('calm');
+        }
     }
     self.requestAnimationFrame(frame);
 }
@@ -549,12 +559,7 @@ self.onmessage = ({ data }) => {
     try {
         if (data.width !== undefined) size = { width: data.width, height: data.height };
         if (data.at !== undefined) held = data.at;
-        if (data.canvas) {
-            draw = createScene(data.canvas);
-            // Everything is made ready the first time it is drawn, which would show
-            // as a stutter. Do it now, tiny, and end on the black of the beginning.
-            [1.7, 0].forEach((time) => draw(time, 64, 36));
-        }
+        if (data.canvas) draw = createScene(data.canvas);
         if (data.start && !begun) {
             begun = true;
             self.requestAnimationFrame(frame);

@@ -38,6 +38,9 @@
     <style>
         #neo-splash { display: none; }
         #neo-splash.on { display: block; position: fixed; inset: 0; z-index: 2147483647; background: #000; cursor: default; }
+        /* Painting the app where nobody sees it keeps the graphics card so busy, the first
+           few times, that pictures come late. It waits until the logo stands still. */
+        #neo-splash.on:not(.over) ~ #app { opacity: 0; }
         #neo-splash canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
         #neo-splash .mark { display: none; }
         #neo-splash.plain canvas { display: none; }
@@ -62,19 +65,19 @@
         <canvas></canvas>
         <div class="mark">
             <svg class="glow" viewBox="52 52 408 408" fill="none">
-                <linearGradient id="neo-tone" gradientUnits="userSpaceOnUse" x1="256" y1="429" x2="256" y2="103" gradientTransform="rotate(-45 256 256)"><stop stop-color="#bf0b26" /><stop offset="0.5" stop-color="#93157c" /><stop offset="1" stop-color="#661fd1" /></linearGradient>
+                <linearGradient id="neo-tone" gradientUnits="userSpaceOnUse" x1="256" y1="429" x2="256" y2="123" gradientTransform="rotate(-45 256 256)"><stop stop-color="#0045ff" /><stop offset="1" stop-color="#734aff" /></linearGradient>
                 <rect x="97" y="97" width="318" height="318" rx="51" transform="rotate(45 256 256)" fill="url(#neo-tone)" />
             </svg>
-            <svg class="diamond" viewBox="52 52 408 408" fill="none"><rect x="97" y="97" width="318" height="318" rx="51" transform="rotate(45 256 256)" fill="url(#neo-tone)" /></svg>
+            <svg class="diamond" viewBox="52 52 408 408" fill="none"><rect x="97" y="97" width="318" height="318" rx="51" transform="rotate(45 256 256)" fill="black" /></svg>
             <svg class="play" viewBox="52 52 408 408" fill="none"><path d="M220 185C220 176 230 170 238 175L325 235C333 240 333 252 325 257L238 317C230 322 220 316 220 307V185Z" fill="white" /></svg>
         </div>
     </div>
     <script type="text/plain" id="neo-splash-worker"><%= htmlWebpackPlugin.options.openingAnimation %></script>
     <script>
         (function () {
-            // Long enough for the logo to form and its play button to turn over. A click
-            // or a key ends it sooner.
-            var DRAWN_MS = 2300, PLAIN_MS = 1000;
+            // The worker says when its animation is over, but it never gets longer than
+            // this. The plain one is shown for so long. A click or a key ends it sooner.
+            var DRAWN_MS = 3000, PLAIN_MS = 1000;
             // No picture from the worker by then: show the plain one.
             var WORKER_MS = 700;
             // The app's script normally starts it. Without one, start anyway.
@@ -128,8 +131,17 @@
                 splash = null;
                 removeEventListener('pointerdown', skip, true);
                 removeEventListener('keydown', skip, true);
-                gone.classList.add('off');
-                setTimeout(function () { gone.remove(); dropWorker(); }, 480);
+                // Paint the app behind it first, then fade over. A hidden window has no frames.
+                gone.classList.add('over');
+                var late = setTimeout(fade, 300);
+                requestAnimationFrame(function () { requestAnimationFrame(fade); });
+                function fade() {
+                    if (late === null) return;
+                    clearTimeout(late);
+                    late = null;
+                    gone.classList.add('off');
+                    setTimeout(function () { gone.remove(); dropWorker(); }, 480);
+                }
             }
             function skip() { hurry = true; end(); }
             function start() {
@@ -157,7 +169,12 @@
                 worker = new Worker(url);
                 worker.onmessage = function (event) {
                     if (event.data === 'failed') return plain();
-                    if (drawn || !splash || !worker) return;
+                    if (!splash || !worker) return;
+                    if (event.data === 'calm') {
+                        showMs = 0;
+                        return end();
+                    }
+                    if (drawn) return;
                     drawn = true;
                     showing(DRAWN_MS);
                 };

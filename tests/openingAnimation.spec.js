@@ -9,15 +9,19 @@ const vm = require('vm');
 const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.html'), 'utf8');
 const script = html.match(/<script>([\s\S]*?neoSplash[\s\S]*?)<\/script>/)[1];
 
-// worker: 'draws', 'silent' (never answers), 'fails', or null (not possible)
-function open({ shell = true, search = '', opened = null, storage = true, worker = 'draws', still = false, app = true } = {}) {
+// worker: 'draws', 'late' (is never done), 'silent' (never answers), 'fails', or null (not possible)
+function open({ shell = true, search = '', opened = null, storage = true, worker = 'draws', still = false, app = true, hidden = false } = {}) {
     const timers = [];
     const sent = [];
     const listeners = {};
     const classes = [];
     const workers = [];
     let now = 0;
-    const later = (run, ms) => timers.push({ run, at: now + ms });
+    const later = (run, ms) => {
+        const timer = { run, at: now + ms };
+        timers.push(timer);
+        return timer;
+    };
     const canvas = { transferControlToOffscreen: () => ({ offscreen: true }) };
     const splash = {
         removed: false,
@@ -37,7 +41,8 @@ function open({ shell = true, search = '', opened = null, storage = true, worker
         postMessage(message) {
             this.got.push(message);
             if (message.canvas && worker === 'fails') later(() => this.onmessage({ data: 'failed' }), 40);
-            if (message.start && worker === 'draws') later(() => this.onmessage({ data: 'drawn' }), 30);
+            if (message.start && ['draws', 'late'].includes(worker)) later(() => this.onmessage({ data: 'drawn' }), 30);
+            if (message.start && worker === 'draws') later(() => this.onmessage({ data: 'calm' }), 2230);
         }
 
         terminate() { this.stopped = true; }
@@ -59,6 +64,8 @@ function open({ shell = true, search = '', opened = null, storage = true, worker
         Blob: class {},
         Worker,
         setTimeout: later,
+        clearTimeout: (timer) => { if (timers.includes(timer)) timers.splice(timers.indexOf(timer), 1); },
+        requestAnimationFrame: (run) => hidden || later(run, 16),
         addEventListener: (name, listener) => { listeners[name] = listener; },
         removeEventListener: (name) => { delete listeners[name]; },
     };
@@ -88,10 +95,12 @@ describe('opening animation', () => {
         expect(page.sent).toEqual([['app-error']]);
         expect(page.workers[0].got.slice(1)).toEqual([{ width: 1500, height: 900 }, { start: true }]);
         page.window.neoSplash.ready();
-        page.wait(2300);
+        page.wait(2220);
         expect(page.classes).toEqual(['on']);
-        page.wait(50);
-        expect(page.classes).toEqual(['on', 'off']);
+        page.wait(10);
+        expect(page.classes).toEqual(['on', 'over']);
+        page.wait(40);
+        expect(page.classes).toEqual(['on', 'over', 'off']);
         page.wait(500);
         expect(page.splash.removed).toBe(true);
         expect(page.workers[0].stopped).toBe(true);
@@ -103,7 +112,26 @@ describe('opening animation', () => {
         page.wait(4000);
         expect(page.classes).toEqual(['on']);
         page.window.neoSplash.ready();
-        expect(page.classes).toEqual(['on', 'off']);
+        page.wait(40);
+        expect(page.classes).toEqual(['on', 'over', 'off']);
+    });
+
+    it('waits for an animation that takes longer, but not for ever', () => {
+        const page = open({ worker: 'late' });
+        page.window.neoSplash.ready();
+        page.wait(3200);
+        expect(page.classes).toEqual(['on']);
+        page.wait(150);
+        expect(page.classes).toEqual(['on', 'over', 'off']);
+    });
+
+    it('goes in a hidden window too, which has no frames', () => {
+        const page = open({ hidden: true });
+        page.window.neoSplash.ready();
+        page.wait(2500);
+        expect(page.classes).toEqual(['on', 'over']);
+        page.wait(800);
+        expect(page.splash.removed).toBe(true);
     });
 
     it('ends sooner on a click, but not before there is something to see', () => {
@@ -112,7 +140,8 @@ describe('opening animation', () => {
         page.listeners.pointerdown();
         expect(page.classes).toEqual(['on']);
         page.window.neoSplash.ready();
-        expect(page.classes).toEqual(['on', 'off']);
+        page.wait(40);
+        expect(page.classes).toEqual(['on', 'over', 'off']);
     });
 
     it('follows the window\'s size, which is only known once the still logo is gone', () => {
@@ -124,11 +153,11 @@ describe('opening animation', () => {
     });
 
     it.each([
-        ['there are no workers', { worker: null }, 1250],
-        ['drawing fails', { worker: 'fails' }, 1250],
-        ['the worker never answers', { worker: 'silent' }, 1950],
-        ['less motion is wanted', { still: true }, 1250],
-        ['asked for', { search: '?splash=plain' }, 1250],
+        ['there are no workers', { worker: null }, 1290],
+        ['drawing fails', { worker: 'fails' }, 1290],
+        ['the worker never answers', { worker: 'silent' }, 1990],
+        ['less motion is wanted', { still: true }, 1290],
+        ['asked for', { search: '?splash=plain' }, 1290],
     ])('shows the plain logo when %s', (_, options, ms) => {
         const page = open(options);
         page.window.neoSplash.ready();
@@ -185,7 +214,24 @@ describe('opening animation', () => {
 
         it('has the logo open and its play button turned over before it ends', () => {
             expect(moments.every((moment, i) => !i || moment > moments[i - 1])).toBe(true);
-            expect(Number(script.match(/DRAWN_MS = (\d+)/)[1])).toBe(moments.at(-1) * 1000);
+            // The page's limit is only for when it gets stuck
+            expect(Number(script.match(/DRAWN_MS = (\d+)/)[1])).toBeGreaterThan(moments.at(-1) * 1000 + 500);
+        });
+
+        it('goes on where it was after a hitch, and says when the logo is there to stay', () => {
+            const sent = [];
+            const drawn = [];
+            let next = null;
+            const self = { postMessage: (message) => sent.push(message), requestAnimationFrame: (frame) => { next = frame; } };
+            vm.runInNewContext(`${drawing}\ncreateScene = () => (time) => drawn.push(time);`, { self, drawn });
+            self.onmessage({ data: { canvas: {} } });
+            self.onmessage({ data: { width: 1600, height: 900 } });
+            self.onmessage({ data: { start: true } });
+            [1000, 1010, 1020, 1400, 1410].forEach((now) => next(now));
+            expect(drawn.map((time) => Math.round(time * 1000))).toEqual([0, 10, 20, 60, 70]);
+            expect(sent).toEqual(['drawn']);
+            for (let now = 1420; now < 5000; now += 10) next(now);
+            expect(sent).toEqual(['drawn', 'calm']);
         });
 
         it('has the dust first, behind everything else', () => {
