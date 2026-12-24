@@ -41,7 +41,18 @@ const LOGO_SHAPE = `
     }
 `;
 
+// Everything fades out before the edges of the screen, into pure black: on an
+// OLED those pixels are off. `at` runs from -1 to 1 both ways.
+const VIGNETTE = `
+    float vignette(vec2 at) {
+        // Between an oval and the shape of the screen, so that neither shows
+        float away = pow(pow(abs(at.x), 2.6) + pow(abs(at.y), 2.6), 1.0 / 2.6);
+        return pow(1.0 - smoothstep(0.32, 0.985, away), 1.25);
+    }
+`;
+
 const PARTICLE_VERTEX = `
+    ${VIGNETTE}
     attribute vec4 target; // where it belongs in the logo, what it is, how big
     attribute vec4 seed;
     uniform float time;
@@ -97,6 +108,7 @@ const PARTICLE_VERTEX = `
         // Light adds up where they crowd together
         shown *= 1.0 - 0.82 * smoothstep(0.22, 0.6, t) * (1.0 - smoothstep(0.86, 1.26, t));
         // The trail only shows on what moves; still, it would just add light
+        shown *= vignette(gl_Position.xy);
         color.a = ghost > 0.5 ? shown * 0.4 * (1.0 - ghost / 13.0) * (1.0 - settled) : shown;
     }
 `;
@@ -127,6 +139,8 @@ const LOGO_FRAGMENT = `
     uniform float time;
     uniform float pixels;
     uniform float layer; // 0 the glow, under the particles; 1 the logo, over them
+    uniform vec2 view;
+    ${VIGNETTE}
     ${LOGO_SHAPE}
     float inside(float d) { return clamp(0.5 - d * pixels, 0.0, 1.0); }
     float random(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -161,8 +175,10 @@ const LOGO_FRAGMENT = `
             // White at the logo, cooling to violet and red further out
             vec3 cool = mix(vec3(0.62, 0.45, 1.0), vec3(1.0, 0.36, 0.44), noise(way * 2.0 + 31.0));
             vec3 light = vec3(1.0) * edge + mix(vec3(1.0), cool, smoothstep(0.0, 230.0, away)) * rays;
-            // A little grain, or the long soft falls would show steps
-            gl_FragColor = vec4(light * behind * broken * breath + (random(at + time) - 0.5) / 255.0, 0.0);
+            light *= behind * broken * breath * vignette(at / view);
+            // A little grain, or the long soft falls would show steps. None on black.
+            light += (random(at + time) - 0.5) / 255.0 * smoothstep(0.0, 2.0 / 255.0, light);
+            gl_FragColor = vec4(light, 0.0);
         } else {
             float shown = smoothstep(${FLAT_AT} - 0.02, ${LOGO_AT} + 0.1, time);
             float white = inside(play(at));
@@ -251,7 +267,7 @@ function createScene(canvas) {
         const pixels = Math.min(width, height) * 0.4 / (2 * HALF_DIAGONAL);
         const view = [width / 2 / pixels, height / 2 / pixels];
         gl.viewport(0, 0, width, height);
-        gl.clearColor(0.016, 0.012, 0.014, 1);
+        gl.clearColor(0, 0, 0, 1);
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.enable(gl.BLEND);
 
