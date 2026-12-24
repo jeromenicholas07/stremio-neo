@@ -91,6 +91,8 @@ echo "publicPath verified OK"
 node scripts/check-offline-copy.js build
 
 echo "=== Step 5: Save build to /tmp (git checkout wipes build/) ==="
+# Left behind when an earlier run was stopped half-way through step 5c
+rm -rf build/_addon_staging
 rm -rf /tmp/stremio-deploy
 cp -r build /tmp/stremio-deploy
 
