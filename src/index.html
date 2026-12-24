@@ -46,17 +46,17 @@
         #neo-splash.plain, #neo-splash.plain .mark { overflow: visible; }
         #neo-splash.plain .mark { display: block; position: relative; width: clamp(7rem, 19vmin, 17rem); aspect-ratio: 1; }
         #neo-splash .mark > * { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; will-change: transform, opacity; }
-        #neo-splash .glow { inset: -110%; width: 320%; height: 320%; filter: blur(0.25rem); background: radial-gradient(closest-side, rgba(255, 240, 248, 0.95) 24%, rgba(255, 240, 248, 0) 54%), linear-gradient(to bottom right, #6612cc 25%, #7a0a5a 50%, #cc0819 75%); -webkit-mask-image: conic-gradient(from 12deg, rgba(0, 0, 0, 0.9), rgba(0, 0, 0, 0.25) 14deg 26deg, #000 38deg, rgba(0, 0, 0, 0.2) 50deg, rgba(0, 0, 0, 0.8) 62deg 70deg, rgba(0, 0, 0, 0.3) 84deg, #000 98deg, rgba(0, 0, 0, 0.35) 112deg, rgba(0, 0, 0, 0.85) 130deg, rgba(0, 0, 0, 0.15) 146deg, #000 166deg, rgba(0, 0, 0, 0.3) 182deg, rgba(0, 0, 0, 0.75) 196deg, rgba(0, 0, 0, 0.2) 214deg, #000 230deg, rgba(0, 0, 0, 0.1) 252deg 262deg, rgba(0, 0, 0, 0.8) 284deg, rgba(0, 0, 0, 0.3) 298deg, #000 318deg, rgba(0, 0, 0, 0.25) 334deg, rgba(0, 0, 0, 0.9)), radial-gradient(closest-side, #000 24%, rgba(0, 0, 0, 0.3) 55%, transparent); -webkit-mask-composite: source-in; mask-composite: intersect; animation: neo-glow 650ms ease-out 120ms forwards, neo-breathe 1600ms ease-in-out 770ms infinite alternate; }
-        #neo-splash .diamond { animation: neo-turn 650ms cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-        #neo-splash .play { animation: neo-play 480ms cubic-bezier(0.2, 1.25, 0.35, 1) 200ms forwards; }
-        #neo-splash.off { pointer-events: none; animation: neo-out 320ms ease-in forwards; }
-        #neo-splash.off .mark, #neo-splash.off canvas { animation: neo-zoom 320ms cubic-bezier(0.5, 0, 0.9, 0.5) forwards; }
-        @keyframes neo-turn { from { opacity: 0; transform: rotate(-90deg) scale(0.5); } 40% { opacity: 1; } to { opacity: 1; transform: none; } }
-        @keyframes neo-play { from { opacity: 0; transform: translateX(-22%) scale(0.55); } 45% { opacity: 1; } to { opacity: 1; transform: none; } }
-        @keyframes neo-glow { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: none; } }
-        @keyframes neo-breathe { from { opacity: 1; } to { opacity: 0.7; } }
-        @keyframes neo-zoom { to { transform: scale(2.1); } }
-        @keyframes neo-out { 30% { opacity: 1; } to { opacity: 0; } }
+        /* Black on black, until the glow comes up behind it */
+        #neo-splash .diamond { opacity: 1; }
+        #neo-splash .play { animation: neo-play 600ms cubic-bezier(0.2, 0.7, 0.2, 1) forwards; }
+        #neo-splash .glow { inset: -75%; width: 250%; height: 250%; filter: blur(1.4rem); background: radial-gradient(40% 32% at 36% 40%, rgba(104, 38, 196, 0.7), rgba(104, 38, 196, 0.2) 55%, transparent), radial-gradient(38% 30% at 60% 32%, rgba(74, 26, 158, 0.6), rgba(74, 26, 158, 0.2) 55%, transparent), radial-gradient(36% 36% at 65% 57%, rgba(184, 18, 48, 0.6), rgba(184, 18, 48, 0.2) 55%, transparent), radial-gradient(40% 32% at 44% 67%, rgba(158, 16, 60, 0.6), rgba(158, 16, 60, 0.2) 55%, transparent); animation: neo-glow 850ms ease-in-out 250ms forwards, neo-breathe 2400ms ease-in-out 1100ms infinite alternate; }
+        #neo-splash.off { pointer-events: none; animation: neo-out 460ms cubic-bezier(0.4, 0, 0.3, 1) forwards; }
+        #neo-splash.off .mark, #neo-splash.off canvas { animation: neo-closer 460ms cubic-bezier(0.4, 0, 0.6, 1) forwards; }
+        @keyframes neo-play { from { opacity: 0; transform: scale(0.82); } to { opacity: 1; transform: none; } }
+        @keyframes neo-glow { from { opacity: 0; transform: scale(0.7); } to { opacity: 1; transform: none; } }
+        @keyframes neo-breathe { from { opacity: 1; } to { opacity: 0.75; } }
+        @keyframes neo-closer { to { transform: scale(1.09); } }
+        @keyframes neo-out { to { opacity: 0; } }
         @media (prefers-reduced-motion: reduce) {
             #neo-splash .mark, #neo-splash .mark > * { animation: none !important; opacity: 1; }
         }
@@ -72,8 +72,9 @@
     <script type="text/plain" id="neo-splash-worker"><%= htmlWebpackPlugin.options.openingAnimation %></script>
     <script>
         (function () {
-            // Long enough for the logo to form. A click or a key ends it sooner.
-            var DRAWN_MS = 1950, PLAIN_MS = 750;
+            // Long enough for the logo to form and its glow to come up. A click or a
+            // key ends it sooner.
+            var DRAWN_MS = 2200, PLAIN_MS = 1000;
             // No picture from the worker by then: show the plain one.
             var WORKER_MS = 700;
             // The app's script normally starts it. Without one, start anyway.
@@ -128,7 +129,7 @@
                 removeEventListener('pointerdown', skip, true);
                 removeEventListener('keydown', skip, true);
                 gone.classList.add('off');
-                setTimeout(function () { gone.remove(); dropWorker(); }, 340);
+                setTimeout(function () { gone.remove(); dropWorker(); }, 480);
             }
             function skip() { hurry = true; end(); }
             function start() {

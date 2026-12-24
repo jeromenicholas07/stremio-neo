@@ -88,11 +88,11 @@ describe('opening animation', () => {
         expect(page.sent).toEqual([['app-error']]);
         expect(page.workers[0].got.slice(1)).toEqual([{ width: 1500, height: 900 }, { start: true }]);
         page.window.neoSplash.ready();
-        page.wait(1950);
+        page.wait(2200);
         expect(page.classes).toEqual(['on']);
         page.wait(50);
         expect(page.classes).toEqual(['on', 'off']);
-        page.wait(400);
+        page.wait(500);
         expect(page.splash.removed).toBe(true);
         expect(page.workers[0].stopped).toBe(true);
         expect(page.listeners).toEqual({});
@@ -124,11 +124,11 @@ describe('opening animation', () => {
     });
 
     it.each([
-        ['there are no workers', { worker: null }, 1000],
-        ['drawing fails', { worker: 'fails' }, 1000],
-        ['the worker never answers', { worker: 'silent' }, 1700],
-        ['less motion is wanted', { still: true }, 1000],
-        ['asked for', { search: '?splash=plain' }, 1000],
+        ['there are no workers', { worker: null }, 1250],
+        ['drawing fails', { worker: 'fails' }, 1250],
+        ['the worker never answers', { worker: 'silent' }, 1950],
+        ['less motion is wanted', { still: true }, 1250],
+        ['asked for', { search: '?splash=plain' }, 1250],
     ])('shows the plain logo when %s', (_, options, ms) => {
         const page = open(options);
         page.window.neoSplash.ready();
@@ -138,7 +138,7 @@ describe('opening animation', () => {
         page.wait(60);
         expect(page.classes.filter((name) => name === 'plain')).toHaveLength(1);
         expect(page.classes.at(-1)).toBe('off');
-        page.wait(400);
+        page.wait(500);
         expect(page.splash.removed).toBe(true);
         expect(page.workers.every(({ stopped }) => stopped)).toBe(true);
     });
@@ -169,5 +169,22 @@ describe('opening animation', () => {
         }
         expect(open({ shell: false, search: '?v=1&splash' }).splash.removed).toBe(false);
         expect(open({ storage: false }).splash.removed).toBe(false);
+    });
+
+    it('builds the logo first, then its glow, and is held until that has spread out', () => {
+        const drawing = fs.readFileSync(path.join(__dirname, '..', 'src', 'openingAnimation.js'), 'utf8');
+        const { moments, grains, wanted } = vm.runInNewContext(`${drawing}
+            ({ moments: { LAST_AT, GLOW_AT, BLACK_AT, CALM_AT }, grains: Array.from(logoGrains()), wanted: GRAINS })`, { self: {} });
+        expect(moments.GLOW_AT).toBeGreaterThan(moments.LAST_AT);
+        expect(moments.CALM_AT).toBeGreaterThan(moments.BLACK_AT);
+        expect(Number(script.match(/DRAWN_MS = (\d+)/)[1])).toBe(moments.CALM_AT * 1000);
+
+        // Every grain has its place in the logo: between its edges, as far out as its tips
+        const places = grains.filter((_, index) => index % 6 < 2);
+        expect(Math.abs(places.length / 2 / wanted - 1)).toBeLessThan(0.02);
+        for (let i = 0; i < places.length; i += 2) {
+            const [x, y] = [places[i] * 204, places[i + 1] * 204];
+            if (Math.abs(x + y) * Math.SQRT1_2 > 159 || Math.abs(y - x) * Math.SQRT1_2 > 159) throw new Error(`${x}, ${y} is outside`);
+        }
     });
 });
