@@ -16,6 +16,7 @@ const SearchParamsHandler = require('./SearchParamsHandler');
 const { default: UpdaterBanner } = require('./UpdaterBanner');
 const { default: ShortcutsModal } = require('./ShortcutsModal');
 const ErrorDialog = require('./ErrorDialog');
+const useOpeningAnimation = require('./useOpeningAnimation');
 const withProtectedRoutes = require('./withProtectedRoutes');
 const routerViewsConfig = require('./routerViewsConfig');
 const styles = require('./styles');
@@ -44,6 +45,7 @@ const App = () => {
         };
     }, []);
     const [initialized, setInitialized] = React.useState(false);
+    useOpeningAnimation(initialized);
     const [shortcutModalOpen,, closeShortcutsModal, toggleShortcutModal] = useBinaryState(false);
 
     const onShortcut = React.useCallback((name) => {

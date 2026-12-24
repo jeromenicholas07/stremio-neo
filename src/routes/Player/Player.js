@@ -62,8 +62,8 @@ const Player = ({ urlParams, queryParams }) => {
     const [player, videoParamsChanged, streamStateChanged, timeChanged, seek, pausedChanged, ended, nextVideo] = usePlayer(urlParams);
     const [settings] = useSettings();
     const streamingServer = useStreamingServer();
-    const statistics = useStatistics(player, streamingServer);
     const video = useVideo();
+    const statistics = useStatistics(player, streamingServer, video.state.loaded ? 5000 : 1000);
     useAudioTrackRecovery({ shell: services.shell, stream: video.state.stream });
     const routeFocused = useRouteFocused();
     const platform = usePlatform();
@@ -1051,7 +1051,9 @@ const Player = ({ urlParams, queryParams }) => {
                     <BufferingLoader
                         ref={bufferingRef}
                         className={classnames(styles['layer'], styles['buffering-layer'])}
-                        logo={player?.metaItem?.content?.logo}
+                        started={video.state.loaded === true}
+                        metaItem={player.metaItem}
+                        progress={statistics.progress}
                     />
                     :
                     null

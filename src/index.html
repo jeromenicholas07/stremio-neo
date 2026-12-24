@@ -26,6 +26,92 @@
 </head>
 
 <body>
+    <!--
+      The opening animation, on Windows only: Stremio's Mac app has its own. It is
+      here and not in the app so it can start before the scripts are read, and it
+      moves with transform and opacity alone, which stay smooth while they run.
+      Add ?splash to the address to see it in a browser.
+    -->
+    <style>
+        #neo-splash { display: none; }
+        #neo-splash.on { display: flex; align-items: center; justify-content: center; position: fixed; inset: 0; z-index: 2147483647; background: #141414; cursor: default; }
+        /* The app's styles clip everything by default */
+        #neo-splash, #neo-splash .mark { overflow: visible; }
+        #neo-splash .mark { position: relative; width: clamp(7rem, 19vmin, 17rem); aspect-ratio: 1; }
+        #neo-splash .mark > * { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; will-change: transform, opacity; }
+        #neo-splash .glow { inset: -75%; width: 250%; height: 250%; background: radial-gradient(closest-side, rgba(229, 9, 20, 0.5), rgba(229, 9, 20, 0.14) 55%, transparent); animation: neo-glow 650ms ease-out 120ms forwards, neo-breathe 1600ms ease-in-out 770ms infinite alternate; }
+        #neo-splash .diamond { animation: neo-turn 650ms cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+        #neo-splash .play { animation: neo-play 480ms cubic-bezier(0.2, 1.25, 0.35, 1) 200ms forwards; }
+        #neo-splash.off { pointer-events: none; animation: neo-out 320ms ease-in forwards; }
+        #neo-splash.off .mark { animation: neo-zoom 320ms cubic-bezier(0.5, 0, 0.9, 0.5) forwards; }
+        @keyframes neo-turn { from { opacity: 0; transform: rotate(-90deg) scale(0.5); } 40% { opacity: 1; } to { opacity: 1; transform: none; } }
+        @keyframes neo-play { from { opacity: 0; transform: translateX(-22%) scale(0.55); } 45% { opacity: 1; } to { opacity: 1; transform: none; } }
+        @keyframes neo-glow { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: none; } }
+        @keyframes neo-breathe { from { opacity: 1; } to { opacity: 0.4; } }
+        @keyframes neo-zoom { to { transform: scale(2.1); } }
+        @keyframes neo-out { 30% { opacity: 1; } to { opacity: 0; } }
+        @media (prefers-reduced-motion: reduce) {
+            #neo-splash .mark, #neo-splash .mark > * { animation: none !important; opacity: 1; }
+        }
+    </style>
+    <div id="neo-splash" aria-hidden="true">
+        <div class="mark">
+            <div class="glow"></div>
+            <svg class="diamond" viewBox="52 52 408 408" fill="none"><rect x="106" y="106" width="300" height="300" rx="42" transform="rotate(45 256 256)" fill="black" stroke="white" stroke-width="18" /></svg>
+            <svg class="play" viewBox="52 52 408 408" fill="none"><path d="M220 185C220 176 230 170 238 175L325 235C333 240 333 252 325 257L238 317C230 322 220 316 220 307V185Z" fill="white" /></svg>
+        </div>
+    </div>
+    <script>
+        (function () {
+            // Long enough for the logo to finish. A click or a key ends it sooner.
+            var SHOW_MS = 750;
+            // If Neo never says it is ready, whatever is behind must be seen.
+            var LIMIT_MS = 12000;
+            var splash = document.getElementById('neo-splash');
+            var shell = window.chrome && window.chrome.webview;
+            var again = false;
+            try {
+                again = sessionStorage.getItem('neo_opened') === '1';
+                sessionStorage.setItem('neo_opened', '1');
+            } catch (e) { /* no storage: show it */ }
+            var asked = /[?&]splash\b/.test(location.search);
+            if (!asked && (!shell || again)) {
+                splash.remove();
+                return;
+            }
+
+            var ready = false, hurry = false, started = 0;
+            function end() {
+                if (!splash || !started) return;
+                if (!ready || (!hurry && performance.now() - started < SHOW_MS)) return;
+                var gone = splash;
+                splash = null;
+                removeEventListener('pointerdown', skip, true);
+                removeEventListener('keydown', skip, true);
+                gone.classList.add('off');
+                setTimeout(function () { gone.remove(); }, 340);
+            }
+            function skip() { hurry = true; end(); }
+            function start() {
+                if (started) return;
+                started = performance.now();
+                splash.classList.add('on');
+                setTimeout(end, SHOW_MS);
+                setTimeout(function () { ready = true; end(); }, LIMIT_MS);
+                addEventListener('pointerdown', skip, true);
+                addEventListener('keydown', skip, true);
+                // Stremio's app covers the page with its own still logo until the
+                // page says 'app-ready', which Neo can't do before it can take a
+                // link to open. 'app-error' lifts the logo and does nothing else.
+                if (shell) shell.postMessage(JSON.stringify({ id: 0, type: 6, object: 'transport', method: 'onEvent', args: ['app-error'] }));
+            }
+            window.neoSplash = { ready: function () { ready = true; end(); } };
+            // Once there is a picture to show. Behind the still logo the page may
+            // get no frames at all, hence the timer.
+            requestAnimationFrame(function () { requestAnimationFrame(start); });
+            setTimeout(start, 250);
+        })();
+    </script>
     <div id="app"></div>
     <%= htmlWebpackPlugin.tags.bodyTags %>
     <script src="//www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>

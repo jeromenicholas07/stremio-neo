@@ -2,8 +2,9 @@
 
 const React = require('react');
 const { useServices } = require('stremio/services');
+const loadingProgress = require('./loadingProgress');
 
-const useStatistics = (player, streamingServer) => {
+const useStatistics = (player, streamingServer, interval = 5000) => {
     const { core } = useServices();
 
     const stream = React.useMemo(() => {
@@ -49,17 +50,27 @@ const useStatistics = (player, streamingServer) => {
             0;
     }, [statistics]);
 
+    // The statistics may still be the last torrent's. And never backwards when
+    // peers come and go.
+    const reached = React.useRef({ infoHash: null, progress: 0 });
+    const progress = React.useMemo(() => {
+        const own = typeof infoHash === 'string' && statistics?.infoHash?.toLowerCase() === infoHash.toLowerCase() ? statistics : null;
+        const now = loadingProgress(infoHash, own);
+        reached.current = { infoHash, progress: reached.current.infoHash === infoHash ? Math.max(reached.current.progress, now) : now };
+        return reached.current.progress;
+    }, [infoHash, statistics]);
+
     const getStatistics = React.useCallback(() => {
         if (stream) {
             const { infoHash, fileIdx } = stream;
-            if (typeof infoHash === 'string' && typeof fileIdx === 'number') {
+            if (typeof infoHash === 'string') {
                 core.transport.dispatch({
                     action: 'StreamingServer',
                     args: {
                         action: 'GetStatistics',
                         args: {
                             infoHash,
-                            fileIdx,
+                            fileIdx: fileIdx ?? null,
                         }
                     }
                 });
@@ -69,15 +80,16 @@ const useStatistics = (player, streamingServer) => {
 
     React.useEffect(() => {
         getStatistics();
-        const interval = setInterval(getStatistics, 5000);
-        return () => clearInterval(interval);
-    }, [getStatistics]);
+        const timer = setInterval(getStatistics, interval);
+        return () => clearInterval(timer);
+    }, [getStatistics, interval]);
 
     return {
         infoHash,
         peers,
         speed,
         completed,
+        progress,
     };
 };
 
