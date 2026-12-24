@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset="UTF-8"><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,minimum-scale=1,user-scalable=0,user-scalable=no,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Stremio Neo"><link rel="icon" type="image/x-icon" href="favicons/favicon.ico"><link rel="manifest" href="manifest.json"/><title>Stremio Neo</title><link href="/stremio-neo/bc8cf73f34f8ade370810e4cb7deacbda15ca2a5/styles/main.css" rel="stylesheet"></head><body><style>#neo-splash { display: none; }
+<!doctype html><html><head><meta charset="UTF-8"><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,minimum-scale=1,user-scalable=0,user-scalable=no,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Stremio Neo"><link rel="icon" type="image/x-icon" href="favicons/favicon.ico"><link rel="manifest" href="manifest.json"/><title>Stremio Neo</title><link href="/stremio-neo/fa57e479fd4816229a68a62d3c2b78f677d378de/styles/main.css" rel="stylesheet"></head><body><style>#neo-splash { display: none; }
         #neo-splash.on { display: block; position: fixed; inset: 0; z-index: 2147483647; background: #000; cursor: default; }
         #neo-splash canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
         #neo-splash .mark { display: none; }
@@ -8,26 +8,27 @@
         #neo-splash.plain, #neo-splash.plain .mark { overflow: visible; }
         #neo-splash.plain .mark { display: block; position: relative; width: clamp(7rem, 19vmin, 17rem); aspect-ratio: 1; }
         #neo-splash .mark > * { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; will-change: transform, opacity; }
-        #neo-splash .glow { inset: -110%; width: 320%; height: 320%; filter: blur(0.25rem); background: radial-gradient(closest-side, rgba(255, 240, 248, 0.95) 24%, rgba(255, 240, 248, 0) 54%), linear-gradient(to bottom right, #6612cc 25%, #7a0a5a 50%, #cc0819 75%); -webkit-mask-image: conic-gradient(from 12deg, rgba(0, 0, 0, 0.9), rgba(0, 0, 0, 0.25) 14deg 26deg, #000 38deg, rgba(0, 0, 0, 0.2) 50deg, rgba(0, 0, 0, 0.8) 62deg 70deg, rgba(0, 0, 0, 0.3) 84deg, #000 98deg, rgba(0, 0, 0, 0.35) 112deg, rgba(0, 0, 0, 0.85) 130deg, rgba(0, 0, 0, 0.15) 146deg, #000 166deg, rgba(0, 0, 0, 0.3) 182deg, rgba(0, 0, 0, 0.75) 196deg, rgba(0, 0, 0, 0.2) 214deg, #000 230deg, rgba(0, 0, 0, 0.1) 252deg 262deg, rgba(0, 0, 0, 0.8) 284deg, rgba(0, 0, 0, 0.3) 298deg, #000 318deg, rgba(0, 0, 0, 0.25) 334deg, rgba(0, 0, 0, 0.9)), radial-gradient(closest-side, #000 24%, rgba(0, 0, 0, 0.3) 55%, transparent); -webkit-mask-composite: source-in; mask-composite: intersect; animation: neo-glow 650ms ease-out 120ms forwards, neo-breathe 1600ms ease-in-out 770ms infinite alternate; }
-        #neo-splash .diamond { animation: neo-turn 650ms cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-        #neo-splash .play { animation: neo-play 480ms cubic-bezier(0.2, 1.25, 0.35, 1) 200ms forwards; }
-        #neo-splash.off { pointer-events: none; animation: neo-out 320ms ease-in forwards; }
-        #neo-splash.off .mark, #neo-splash.off canvas { animation: neo-zoom 320ms cubic-bezier(0.5, 0, 0.9, 0.5) forwards; }
-        @keyframes neo-turn { from { opacity: 0; transform: rotate(-90deg) scale(0.5); } 40% { opacity: 1; } to { opacity: 1; transform: none; } }
-        @keyframes neo-play { from { opacity: 0; transform: translateX(-22%) scale(0.55); } 45% { opacity: 1; } to { opacity: 1; transform: none; } }
-        @keyframes neo-glow { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: none; } }
-        @keyframes neo-breathe { from { opacity: 1; } to { opacity: 0.7; } }
-        @keyframes neo-zoom { to { transform: scale(2.1); } }
-        @keyframes neo-out { 30% { opacity: 1; } to { opacity: 0; } }
+        /* Black on black, until the glow comes up behind it */
+        #neo-splash .diamond { opacity: 1; }
+        #neo-splash .play { animation: neo-play 600ms cubic-bezier(0.2, 0.7, 0.2, 1) forwards; }
+        #neo-splash .glow { inset: -75%; width: 250%; height: 250%; filter: blur(1.4rem); background: radial-gradient(40% 32% at 36% 40%, rgba(104, 38, 196, 0.7), rgba(104, 38, 196, 0.2) 55%, transparent), radial-gradient(38% 30% at 60% 32%, rgba(74, 26, 158, 0.6), rgba(74, 26, 158, 0.2) 55%, transparent), radial-gradient(36% 36% at 65% 57%, rgba(184, 18, 48, 0.6), rgba(184, 18, 48, 0.2) 55%, transparent), radial-gradient(40% 32% at 44% 67%, rgba(158, 16, 60, 0.6), rgba(158, 16, 60, 0.2) 55%, transparent); animation: neo-glow 850ms ease-in-out 250ms forwards, neo-breathe 2400ms ease-in-out 1100ms infinite alternate; }
+        #neo-splash.off { pointer-events: none; animation: neo-out 460ms cubic-bezier(0.4, 0, 0.3, 1) forwards; }
+        #neo-splash.off .mark, #neo-splash.off canvas { animation: neo-closer 460ms cubic-bezier(0.4, 0, 0.6, 1) forwards; }
+        @keyframes neo-play { from { opacity: 0; transform: scale(0.82); } to { opacity: 1; transform: none; } }
+        @keyframes neo-glow { from { opacity: 0; transform: scale(0.7); } to { opacity: 1; transform: none; } }
+        @keyframes neo-breathe { from { opacity: 1; } to { opacity: 0.75; } }
+        @keyframes neo-closer { to { transform: scale(1.09); } }
+        @keyframes neo-out { to { opacity: 0; } }
         @media (prefers-reduced-motion: reduce) {
             #neo-splash .mark, #neo-splash .mark > * { animation: none !important; opacity: 1; }
         }</style><div id="neo-splash" aria-hidden="true"><canvas></canvas><div class="mark"><div class="glow"></div><svg class="diamond" viewBox="52 52 408 408" fill="none"><rect x="97" y="97" width="318" height="318" rx="51" transform="rotate(45 256 256)" fill="black"/></svg> <svg class="play" viewBox="52 52 408 408" fill="none"><path d="M220 185C220 176 230 170 238 175L325 235C333 240 333 252 325 257L238 317C230 322 220 316 220 307V185Z" fill="white"/></svg></div></div><script type="text/plain" id="neo-splash-worker">// Copyright (C) 2017-2026 Smart code 203358507
 
-// Draws the opening animation: particles rush in, gather into a twisting ribbon
-// and unfold into Neo's logo. Each is a piece of that logo: it lands as a small
-// tile, cools to black and closes up with the ones around it, in front of a light
-// that shines through whatever is still open. The black logo with the light behind
-// it then stays until Neo is ready.
+// Draws the opening animation. Two streams of fine grains, one dark purple and one
+// dark red, sweep in from the sides like silk, curl around each other and settle as
+// Neo's logo, where the grains melt together into one smooth, shining surface. The
+// play button lights up where the streams met. From there outwards the shine draws
+// back and leaves the logo black, and as it slips over the edge it becomes a mild
+// glow: the same silk, now behind the logo. That stays until Neo is ready.
 //
 // Runs in a worker of its own on a canvas handed over by index.html, because the
 // page is busy reading and starting the app for the whole time this plays. The
@@ -39,19 +40,30 @@
 //               { at: seconds }      hold still at one moment, for looking at it
 // Messages out: 'drawn' at the first picture, 'failed' if it can't be drawn.
 
-// The moments of the animation, in seconds. index.html waits for CLOSED_AT + 0.35.
-const RIBBON_AT = 0.52;
-const FLAT_AT = 1.36;
-const CLOSED_AT = 1.6; // the last tile is in, no light comes through anymore
+// The moments of the animation, in seconds. index.html waits for CALM_AT.
+const FIRST_AT = 0.58; // the streams meet: the first grains are in place, in the middle
+const LAST_AT = 1.1; // and the last ones, at the tips
+const DARKEN_AT = 1.06; // the shine starts to draw back from the play button
+const GLOW_AT = 1.32; // some of it shows behind the logo
+const BLACK_AT = 1.62; // all of it has left the logo
+const CALM_AT = 2.2; // the glow has spread out
+
+const HALF_DIAGONAL = 204; // of the logo, in the units of its file
+const GRAINS = 22000;
+const ROOM = 98891 / GRAINS; // the logo's area, shared out among them
+const RAYS_HEIGHT = 540; // the glow is soft: it needs no more pixels than this
+
+const START = `#version 300 es
+    precision highp float;
+    uniform float time;
+    uniform vec2 view;    // half the canvas, in the logo's units
+    uniform float pixels; // per unit
+`;
 
 // The logo as in assets/images/stremio_custom_logo.svg, in its units, around its
 // middle: a square of 318 with corners of 51 on its point, and the play button as a
 // triangle with corners of 11. There is no line around it, unlike in the icon.
-const HALF_DIAGONAL = 204;
-const SIDE = 318;
-const TILES = 80; // along one side
-const TILE = SIDE / TILES;
-const LOGO_SHAPE = `
+const SHAPE = `
     float diamond(vec2 p) {
         vec2 q = abs(vec2(p.x + p.y, p.y - p.x) * 0.70710678) - 108.0;
         return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 51.0;
@@ -69,266 +81,275 @@ const LOGO_SHAPE = `
     float inside(float d) { return clamp(0.5 - d * pixels, 0.0, 1.0); }
 `;
 
-// Everything fades out before the edges of the screen, into pure black: on an
-// OLED those pixels are off. `at` runs from -1 to 1 both ways.
-const VIGNETTE = `
-    float vignette(vec2 at) {
-        // Between an oval and the shape of the screen, so that neither shows
-        float away = pow(pow(abs(at.x), 2.6) + pow(abs(at.y), 2.6), 1.0 / 2.6);
-        return pow(1.0 - smoothstep(0.32, 0.985, away), 1.25);
+// What the grains, the surface they become and the glow have in common, so that
+// each can turn into the next. Places are in half diagonals of the logo here.
+const SILK = `
+    const vec2 ALONG = vec2(0.2588, -0.9659); // from the purple side to the red one
+    const vec3 PURPLE = vec3(0.40, 0.07, 0.86);
+    const vec3 RED = vec3(0.86, 0.03, 0.13);
+    vec2 turned(vec2 p, float angle) {
+        float s = sin(angle), c = cos(angle);
+        return vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+    }
+    // Below 0 is purple, above it red. They meet in a curve, like yin and yang.
+    float sway(vec2 h) { return dot(h, ALONG) + 0.3 * sin(3.0 * dot(h, vec2(-ALONG.y, ALONG.x))); }
+    // When the grain that belongs here is in place, and when it has melted
+    float landing(vec2 h) { return ${FIRST_AT} + ${(LAST_AT - FIRST_AT).toFixed(3)} * pow(mix(abs(dot(h, ALONG)), length(h), 0.6), 0.9); }
+    float melting(vec2 h) { float lands = landing(h); return smoothstep(lands + 0.02, lands + 0.3, time); }
+    // 1 where the logo still shines, 0 where it is black. It turns black from the
+    // play button to the edge, and its shape changes from the one to the other.
+    float shining(vec2 h, float late) {
+        float a = max(play(h * ${HALF_DIAGONAL}.0), 0.0), b = max(-diamond(h * ${HALF_DIAGONAL}.0), 0.0);
+        float x = clamp((time - ${DARKEN_AT}) / ${(BLACK_AT - DARKEN_AT).toFixed(3)}, 0.0, 1.0);
+        float front = 1.4 * mix(x, x * x * (3.0 - 2.0 * x), 0.6);
+        return smoothstep(front - 0.4, front, a / max(a + b, 0.001) + late);
+    }
+    // The silk itself, with folds that wander. "least" is how bright it is between them.
+    vec3 silk(vec2 h, float t, float least) {
+        float a = dot(h, ALONG), c = dot(h, vec2(-ALONG.y, ALONG.x));
+        vec3 tint = mix(PURPLE, RED, smoothstep(-0.5, 0.5, sway(h)));
+        vec2 q = vec2(a + 0.16 * sin(c * 4.0 - t * 1.6), c + 0.2 * sin(a * 3.4 + t * 1.9));
+        float fold = 0.5 + 0.5 * sin(q.y * 8.0 + 2.2 * sin(q.x * 2.1 - t * 1.3) - t * 1.4);
+        return tint * mix(least, 1.21, pow(fold, 3.0)) + vec3(1.0, 0.5, 0.72) * 0.22 * pow(fold, 9.0);
     }
 `;
 
-const PARTICLE_VERTEX = `
-    precision highp float;
-    ${VIGNETTE}
-    attribute vec4 target; // where it belongs in the logo, what it is, how big
-    attribute vec4 seed;
-    uniform float time;
-    uniform float ghost;   // 0 is the particle, 1 to 12 its trail
-    uniform vec2 view;     // half the canvas, in the logo's units
-    uniform float pixels;  // per unit
-    uniform sampler2D rays;
-    uniform float strength;
-    varying vec3 glowing;  // its own light
-    varying float solid;   // how much it blocks what is behind it
-    varying float tile;    // 0 a round particle, 1 a piece of the logo
-    varying vec2 home;
-    varying float across;  // its size, in the logo's units
+// Each grain is a short streak: from where it was a moment ago to where it is now.
+const GRAIN_VERTEX = `${START}${SHAPE}${SILK}
+    layout(location = 0) in vec2 home; // where it belongs in the logo
+    layout(location = 1) in vec4 seed;
+    out vec3 glowing;
+    out vec2 from;           // the middle of the streak
+    flat out float streak;   // its length
+    flat out float softness; // its width, more or less
+    flat out float melts;
 
-    float ease(float from, float to, float t) {
-        float x = clamp((t - from) / (to - from), 0.0, 1.0);
-        return 1.0 - pow(1.0 - x, 3.0);
+    // Where it is at a moment, in the logo's units, and how close to the eye
+    vec3 place(float t, out float toGo, out float facing) {
+        // The two streams are the same one, mirrored through the middle
+        float side = sway(home) + 0.1 * (seed.w - 0.5) < 0.0 ? -1.0 : 1.0;
+        vec2 h = home * side;
+        float along = dot(h, ALONG), across = dot(h, vec2(-ALONG.y, ALONG.x));
+        toGo = 3.9 * pow(max(landing(home) - t, 0.0), 1.55) * (0.9 + 0.2 * seed.x);
+        float far = smoothstep(0.0, 2.0, toGo);
+
+        // A stream comes in from the side and curls around the middle
+        float curl = exp(-toGo / 1.15);
+        vec2 outward = turned(ALONG, 1.62 * (1.0 - curl));
+        float apart = along + toGo;
+        vec2 onward = normalize(outward + apart * 1.41 * curl * vec2(-outward.y, outward.x));
+        onward = normalize(mix(outward, onward, smoothstep(0.0, 0.8, toGo)));
+        // It is a ribbon: slender, twisted, and opening up as it lands
+        float twist = 1.9 * toGo / (1.0 + 0.25 * toGo) + 0.5 * far * sin(across * 4.0 + toGo * 1.5);
+        float width = mix(1.0, 0.5, smoothstep(0.0, 0.9, toGo)) * (1.0 - 0.45 * far);
+        vec3 p = vec3(outward * apart, 0.12 * toGo * exp(-0.35 * toGo));
+        p += across * width * vec3(vec2(-onward.y, onward.x) * cos(twist), sin(twist));
+        // It ripples, and a few grains stray from it
+        p += 0.13 * far * vec3(sin(p.y * 2.1 + t * 2.0 + 1.0), sin(p.x * 1.7 - t * 1.6), sin(p.x * 1.3 + p.y * 1.9 + t));
+        p += (seed.zwx - 0.5) * vec3(2.4, 1.7, 1.7) * (0.03 + pow(seed.y, 12.0)) * far;
+
+        p *= side;
+        p.yz = turned(p.yz, 0.42 * smoothstep(0.0, 2.4, toGo));
+        p.x *= 1.0 + 0.12 * far;
+        facing = abs(cos(twist));
+        float near = 3.0 / max(3.0 + p.z, 0.4);
+        return vec3(p.xy * near * ${HALF_DIAGONAL}.0, near);
     }
 
     void main() {
-        float t = max(time - ghost * 0.0055, 0.0);
-        home = target.xy;
-        vec2 place = home / ${HALF_DIAGONAL}.0;
-        float dust = step(2.5, target.z); // 0 the logo, 2 its play button, 3 dust
+        float toGo, facing, unused, unused2;
+        vec3 now = place(time, toGo, facing);
+        vec3 before = place(max(time - 0.018, 0.0), unused, unused2);
+        melts = melting(home);
 
-        // Scattered through a tunnel around the middle, some close to the eye
-        float angle = seed.x * 6.2831853;
-        float reach = 0.35 + 3.6 * pow(seed.y, 0.7);
-        vec3 far = vec3(cos(angle) * reach * 1.7, sin(angle) * reach, mix(1.8, -2.55, pow(seed.z, 1.6)));
-
-        // The logo wound up into a ribbon; it unwinds from the right
-        float unwound = smoothstep(0.0, 1.0, (t - ${RIBBON_AT} - 0.22 * (0.5 - 0.5 * place.x)) / (${FLAT_AT} - ${RIBBON_AT} - 0.22));
-        float turn = (1.0 - unwound) * (2.5 - 2.3 * place.x);
-        float wide = mix(1.95, 1.0, ease(0.1, ${FLAT_AT}, t));
-        vec3 ribbon = vec3(place.x * wide, place.y * cos(turn), place.y * sin(turn) * 0.8);
-        // Still loose while it gathers
-        float loose = pow(1.0 - clamp(t / (${FLAT_AT} - 0.2), 0.0, 1.0), 2.0);
-        ribbon += (seed.zxy - 0.5) * vec3(3.4, 2.1, 1.6) * loose;
-
-        float arrived = 1.0 - pow(1.0 - clamp((t + 0.05 - 0.1 * seed.w) / (0.86 + 0.2 * seed.w), 0.0, 1.0), 2.3);
-        vec3 p = mix(far, ribbon, arrived);
-        // Dust hangs in the light and drifts away from it
-        p = mix(p, vec3(far.xy * (0.5 + 0.1 * exp(-3.0 * t) + 0.012 * t), 0.6), dust);
-
-        // When it locks into place: from the right as well, in patches, so that
-        // the last openings are holes that light breaks through
-        float patches = 0.5 + 0.25 * (sin(home.x * 0.047 + 1.3) * sin(home.y * 0.061 - 0.6) + sin((home.x + home.y) * 0.031 + 2.1));
-        float locks = ${FLAT_AT} - 0.11 - 0.11 * place.x + 0.17 * mix(seed.w, patches, 0.66);
-
-        tile = smoothstep(locks - 0.17, locks + 0.05, t) * (1.0 - dust);
-        solid = smoothstep(locks - 0.42, locks - 0.1, t) * (1.0 - dust);
-        // Not quite in line until then
-        p.xy += (seed.xz - 0.5) * ${(TILE * 1.7 / HALF_DIAGONAL).toFixed(4)} * (1.0 - smoothstep(locks - 0.14, locks, t)) * (1.0 - dust);
-
-        float near = 3.0 / max(3.0 + p.z, 0.3);
-        gl_Position = vec4(p.xy * ${HALF_DIAGONAL}.0 * near / view, 0.0, 1.0);
-        float blur = clamp((near - 1.7) * 0.5, 0.0, 1.0); // out of focus up close
-        float settled = smoothstep(${RIBBON_AT}, ${FLAT_AT}, t);
-        float size = target.w * near * mix(1.35, 1.0, settled) * (1.0 + blur * 2.2);
-        // Tiles end a little larger than their place, which closes the seams
-        size = mix(size, ${(TILE * Math.SQRT2).toFixed(4)} * near + 2.0 * smoothstep(locks - 0.04, locks + 0.05, t) / pixels, tile);
-        gl_PointSize = clamp(size * pixels, 1.0, 180.0);
-        across = gl_PointSize / pixels;
-
-        // Dark red and dark purple, mixed, with more purple towards the top left
-        float purple = smoothstep(0.4, 0.6, fract(seed.y * 37.0) + 0.3 * (place.y - place.x) * settled);
-        vec3 tint = mix(vec3(0.66, 0.02, 0.075), vec3(0.3, 0.045, 0.62), purple) * (0.7 + 0.6 * seed.x);
-        // Those of the play button turn white on the way
-        if (target.z > 1.5 && dust < 0.5) tint = mix(tint, vec3(1.0), 0.88 * smoothstep(0.75, 1.2, t));
-
-        float shown = smoothstep(0.0, 0.12, time) * (1.0 - blur * 0.72);
-        // Light adds up where they crowd together
-        shown *= 1.0 - 0.82 * smoothstep(0.22, 0.6, t) * (1.0 - smoothstep(0.86, 1.2, t));
-        // It cools to black as it locks into place, a few of them later than the rest
-        float ember = min(0.3 * pow(seed.z, 6.0), ${CLOSED_AT + 0.06} - locks);
-        if (target.z < 1.5) shown *= 1.0 - smoothstep(locks - 0.24 + ember, locks - 0.03 + ember, t);
-        // The white ones give way to the piece they show, which may end within them
-        else if (dust < 0.5) shown *= 1.0 - smoothstep(0.6, 1.0, tile);
-        shown *= vignette(gl_Position.xy);
-        // The trail only shows on what moves; still, it would just add light
-        if (ghost > 0.5) {
-            shown *= 0.4 * (1.0 - ghost / 13.0) * (1.0 - settled);
-            solid = 0.0;
-            tile = 0.0;
-        }
-        glowing = tint * shown;
-        if (dust > 0.5) {
-            float lit = texture2D(rays, gl_Position.xy * 0.5 + 0.5).r;
-            glowing = glowing * 0.3 * (1.0 - smoothstep(0.9, 1.5, t)) + vec3(1.0, 0.85, 0.95) * min(lit * lit * strength * 2.5, 0.6) * seed.w * seed.w * vignette(gl_Position.xy);
-        }
-    }
-`;
-
-const PARTICLE_FRAGMENT = `
-    precision highp float;
-    varying vec3 glowing;
-    varying float solid;
-    varying float tile;
-    varying vec2 home;
-    varying float across;
-    uniform float pixels;
-    ${LOGO_SHAPE}
-    void main() {
-        vec2 q = gl_PointCoord - 0.5;
-        float dot = 1.0 - smoothstep(0.32, 0.5, length(q));
-        float square = clamp((0.5 - abs(q.x) - abs(q.y)) * 0.70710678 * across * pixels + 0.5, 0.0, 1.0);
-        // A tile shows its own piece of the logo
-        vec2 at = home + vec2(q.x, -q.y) * across;
-        float shape = mix(dot, square, tile) * mix(1.0, inside(diamond(at)), min(tile * 3.0, 1.0));
-        vec3 color = mix(glowing, vec3(1.0), inside(play(at)) * min(tile * 1.7, 1.0));
-        gl_FragColor = vec4(color, solid) * shape;
-    }
-`;
-
-const SCREEN_VERTEX = `
-    attribute vec2 corner;
-    uniform vec2 view;
-    uniform vec2 cover; // how far from the middle it is drawn, in the logo's units
-    varying vec2 at;
-    void main() {
-        at = corner * cover;
+        vec2 path = now.xy - before.xy;
+        streak = length(path);
+        vec2 way = streak > 0.001 ? path / streak : vec2(1.0, 0.0);
+        // Out of focus close to the eye, and wider and wider as it melts
+        softness = max(mix(0.62, 1.35, melts) * now.z * (1.0 + 2.2 * max(now.z - 1.25, 0.0)), 0.55 / pixels);
+        float reach = softness * 2.4;
+        vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
+        from = corner * vec2(streak * 0.5 + reach, reach);
+        vec2 at = (now.xy + before.xy) * 0.5 + way * from.x + vec2(-way.y, way.x) * from.y;
         gl_Position = vec4(at / view, 0.0, 1.0);
+
+        float flying = smoothstep(0.0, 1.0, toGo);
+        glowing = silk(home, time, 0.26) * mix(1.0, 0.35 + 0.9 * pow(facing, 3.0), flying) * (0.75 + 0.5 * seed.z);
+        // Now and then one catches the light
+        float glint = step(0.965, seed.w) * pow(0.5 + 0.5 * sin(time * 11.0 + seed.y * 60.0), 6.0);
+        glowing += (glowing * 2.0 + vec3(0.5, 0.25, 0.4)) * glint * smoothstep(0.05, 0.6, toGo);
+        // Its light is spread over its size, so that together they are as bright as
+        // the surface, which takes over as they melt
+        glowing *= ${ROOM.toFixed(4)} / (6.2832 * softness * softness + 2.5066 * streak * softness);
+        glowing *= (1.0 + 0.6 * flying) * (1.0 - 0.85 * melts) * shining(home, 0.12 * (seed.w - 0.5));
+        // The streams fade out towards their ends
+        glowing *= (1.0 - smoothstep(1.1, 4.0, toGo)) * smoothstep(0.0, 0.12, time);
     }
 `;
 
-// The light behind the logo, before anything is in front of it: strongest in the
-// middle, and uneven all around, which is what makes its beams.
-const LIGHT = `
-    precision highp float;
-    varying vec2 at;
-    uniform float time;
-    uniform float pixels;
-    uniform vec2 view;
-    uniform vec2 lamp; // where it is, in the logo's units
-    ${LOGO_SHAPE}
-    float random(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-    float noise(vec2 p) {
-        vec2 cell = floor(p), f = fract(p);
-        f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-        return mix(mix(random(cell), random(cell + vec2(1.0, 0.0)), f.x), mix(random(cell + vec2(0.0, 1.0)), random(cell + 1.0), f.x), f.y);
-    }
-    float light(vec2 p) {
-        vec2 from = p - lamp;
-        float away = length(from);
-        vec2 way = from / max(away, 1.0); // around a circle, so there is no seam
-        float broad = noise(way * 2.2 + vec2(time * 0.16, 4.0));
-        float middle = noise(way * 6.5 + vec2(9.0, -time * 0.24));
-        float fine = noise(way * 17.0 + vec2(time * 0.3, 21.0));
-        float beams = smoothstep(0.15, 0.85, broad * 0.36 + middle * 0.4 + fine * 0.24);
-        float even = exp(-away * away / 9000.0);
-        return exp(-away * away / 52000.0) * mix(0.16 + 1.05 * beams, 1.0, even);
-    }
-`;
-
-const MASK_FRAGMENT = `
-    ${LIGHT}
-    uniform float closed;
+const GRAIN_FRAGMENT = `${START}${SHAPE}
+    in vec3 glowing;
+    in vec2 from;
+    flat in float streak;
+    flat in float softness;
+    flat in float melts;
+    out vec4 color;
     void main() {
-        gl_FragColor = vec4(vec3(light(at) * (1.0 - closed * inside(diamond(at)))), 1.0);
+        vec2 d = vec2(max(abs(from.x) - streak * 0.5, 0.0), from.y) / softness;
+        // Cut to the logo's edge once it is part of it
+        float cut = mix(1.0, inside(diamond(gl_FragCoord.xy / pixels - view)), smoothstep(0.0, 0.3, melts));
+        color = vec4(glowing * max(exp(-0.5 * dot(d, d)) - 0.056, 0.0) * cut, 0.0);
     }
 `;
 
-// Smears the light away from the lamp, so that it streams past what is in front of
-// it. Three times over, each with longer steps: as good as 512 steps at once.
-const STREAM_FRAGMENT = `
-    precision highp float;
-    varying vec2 at;
-    uniform sampler2D rays;
-    uniform vec2 view;
+const SCREEN_VERTEX = `${START}
+    out vec2 at; // in the logo's units
+    void main() {
+        vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
+        at = corner * view;
+        gl_Position = vec4(corner, 0.0, 1.0);
+    }
+`;
+
+const SHRINK_FRAGMENT = `${START}
+    in vec2 at;
+    uniform sampler2D image;
+    out vec4 color;
+    void main() {
+        vec2 uv = at / view * 0.5 + 0.5, one = 1.0 / vec2(textureSize(image, 0));
+        color = 0.25 * (texture(image, uv + one) + texture(image, uv - one) + texture(image, uv + vec2(one.x, -one.y)) + texture(image, uv + vec2(-one.x, one.y)));
+    }
+`;
+
+// The silk behind the logo, which is where the glow comes from
+const BEHIND = `
+    uniform float flow; // the time, but slowing down
+    vec3 behind(vec2 p) { return silk(p / ${HALF_DIAGONAL}.0 * 0.9, flow, 0.5) * exp(-dot(p, p) / 70000.0); }
+`;
+
+const MASK_FRAGMENT = `${START}${SHAPE}${SILK}${BEHIND}
+    in vec2 at;
+    out vec4 color;
+    void main() { color = vec4(behind(at) * (1.0 - inside(diamond(at))), 1.0); }
+`;
+
+// Smears the light away from the lamp, so that it streams out from behind the logo.
+// Three times over, each with longer steps: as good as 512 steps at once.
+const STREAM_FRAGMENT = `${START}
+    in vec2 at;
+    uniform sampler2D image;
     uniform vec2 lamp;
     uniform float stride;
+    out vec4 color;
     void main() {
-        float sum = 0.0, weights = 0.0;
+        vec3 sum = vec3(0.0);
+        float weights = 0.0;
         for (int i = 0; i < 8; i++) {
             float back = float(i) * stride;
             float weight = exp(-back * 1.1);
-            sum += weight * texture2D(rays, (lamp + (at - lamp) * exp(-back)) / view * 0.5 + 0.5).r;
+            sum += weight * textureLod(image, (lamp + (at - lamp) * exp(-back)) / view * 0.5 + 0.5, 0.0).rgb;
             weights += weight;
         }
-        gl_FragColor = vec4(vec3(sum / weights), 1.0);
+        color = vec4(sum / weights, 1.0);
     }
 `;
 
-const GLOW_FRAGMENT = `
-    ${LIGHT}
-    ${VIGNETTE}
+const PICTURE_FRAGMENT = `${START}${SHAPE}${SILK}${BEHIND}
+    in vec2 at;
+    uniform sampler2D grains;
+    uniform sampler2D haze;  // the grains again, small and in ever softer sizes
     uniform sampler2D rays;
-    uniform float strength;
-    uniform float spill; // 0 behind the tiles, more is the light that spills over them
-    void main() {
-        float streams = texture2D(rays, at / view * 0.5 + 0.5).r;
-        float close = exp(-max(diamond(at), 0.0) / 75.0);
-        float bright = spill > 0.0 ? streams * spill : (light(at) * 1.35 + streams * 2.0) * strength * (0.3 + 1.2 * close);
-        // White where it is strong; violet to the top left and red to the bottom
-        // right where it thins out, like the particles
-        float violet = smoothstep(-0.8, 0.8, dot(at / max(length(at), 1.0), vec2(-0.7, 0.7)));
-        vec3 thin = mix(vec3(0.66, 0.022, 0.08), vec3(0.33, 0.04, 0.66), violet);
-        vec3 color = 1.0 - exp(-mix(thin, vec3(1.0, 0.94, 0.98), smoothstep(0.2, 1.1, bright)) * bright * 2.1);
-        color *= vignette(at / view);
-        // A little grain, or the long soft falls would show steps. None on black.
-        color += (random(at + time) - 0.5) / 255.0 * smoothstep(0.0, 2.0 / 255.0, color);
-        gl_FragColor = vec4(color, 0.0);
-    }
-`;
+    uniform float building;  // 1 while there is anything but the glow to draw
+    uniform float glow;      // how strong it is
+    uniform float reach;     // and how far it goes
+    out vec4 color;
 
-const LOGO_FRAGMENT = `
-    precision highp float;
-    varying vec2 at;
-    uniform float pixels;
-    ${LOGO_SHAPE}
-    void main() {
-        float white = inside(play(at));
-        gl_FragColor = vec4(vec3(white), max(inside(diamond(at)), white));
+    // Everything fades out before the edges of the screen, into pure black: on an
+    // OLED those pixels are off
+    float vignette(vec2 p) {
+        // Between an oval and the shape of the screen, so that neither shows
+        float away = pow(pow(abs(p.x), 2.6) + pow(abs(p.y), 2.6), 1.0 / 2.6);
+        return pow(1.0 - smoothstep(0.32, 0.985, away), 1.25);
     }
-`;
+    // Reads between the pixels of a small picture without its squares showing
+    vec3 softly(vec2 uv, float level) {
+        vec2 size = vec2(textureSize(haze, int(level)));
+        vec2 p = uv * size - 0.5, f = fract(p);
+        p -= f;
+        vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0, w3 = f * f * f / 6.0;
+        vec2 g0 = w0 + w1, g1 = 1.0 - g0;
+        vec2 h0 = (p - 0.5 + w1 / g0) / size, h1 = (p + 1.5 + w3 / g1) / size;
+        return g0.y * (g0.x * textureLod(haze, h0, level).rgb + g1.x * textureLod(haze, vec2(h1.x, h0.y), level).rgb)
+            + g1.y * (g0.x * textureLod(haze, vec2(h0.x, h1.y), level).rgb + g1.x * textureLod(haze, h1, level).rgb);
+    }
+    // Any brightness to what a screen can show. The color stays, until it gets very bright.
+    vec3 film(vec3 light) {
+        float most = max(light.r, max(light.g, light.b)), shown = 1.0 - exp(-most);
+        return mix(light * shown / max(most, 0.0001), vec3(shown), 0.45 * smoothstep(1.0, 6.0, most));
+    }
+    float random(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
-/** The logo cut into tiles, in rows along its sides: [x, y, kind, size] each, y up. */
-function logoTiles() {
-    const corners = [[-25, 70], [64, 10], [-25, -50]];
-    const inPlay = (x, y) => {
-        const sides = corners.map(([ax, ay], index) => {
-            const [bx, by] = [corners[(index + 1) % 3][0] - ax, corners[(index + 1) % 3][1] - ay];
-            const along = Math.max(0, Math.min(1, ((x - ax) * bx + (y - ay) * by) / (bx * bx + by * by)));
-            return { out: bx * (y - ay) - by * (x - ax) > 0, away: Math.hypot(x - ax - along * bx, y - ay - along * by) };
-        });
-        return sides.every(({ out }) => !out) || sides.some(({ away }) => away < 11 - TILE / 2);
-    };
-    const points = [];
-    for (let row = 0; row < TILES; row++) {
-        for (let column = 0; column < TILES; column++) {
-            const u = (column + 0.5) * TILE - SIDE / 2;
-            const v = (row + 0.5) * TILE - SIDE / 2;
-            // Outside the round corners there is nothing to show
-            if (Math.hypot(Math.max(Math.abs(u) - 108, 0), Math.max(Math.abs(v) - 108, 0)) > 51 + TILE * 0.71) continue;
-            const x = (u - v) * Math.SQRT1_2;
-            const y = (u + v) * Math.SQRT1_2;
-            points.push([x, y, inPlay(x, y) ? 2 : 0, 3]);
+    void main() {
+        vec2 uv = at / view * 0.5 + 0.5, h = at / ${HALF_DIAGONAL}.0;
+        float edge = diamond(at), button = play(at), logo = inside(edge), fade = vignette(at / view);
+        vec3 shown = vec3(0.0);
+        if (building > 0.0) {
+            vec3 light = texelFetch(grains, ivec2(gl_FragCoord.xy), 0).rgb;
+            light += 0.2 * softly(uv, 1.0) + 0.26 * softly(uv, 3.0) + 0.28 * softly(uv, 5.0);
+            if (logo > 0.0) {
+                vec3 surface = silk(h, time, 0.26);
+                light += surface * melting(h) * shining(h, 0.0) * logo;
+                // The play button: a spark in the middle that grows into its shape,
+                // and is white in the middle first
+                float lit = smoothstep(${(FIRST_AT + 0.02).toFixed(2)}, 1.24, time);
+                float blur = 24.0 * pow(1.0 - lit, 1.4) + 0.5 / pixels;
+                float deep = mix(36.0 - 0.8 * length(at - vec2(4.0, 10.0)), -button, smoothstep(0.1, 0.75, lit));
+                float fill = smoothstep(-blur, blur, deep - 32.0 * (1.0 - lit)) * smoothstep(0.0, 0.35, lit);
+                float heat = smoothstep(0.0, 1.0, lit * 2.0 - 1.0 + clamp(deep / 38.0, 0.0, 1.0) * (1.0 - lit));
+                light += (surface * 1.4 + vec3(1.0, 0.42, 0.6) * 0.9 * lit) * fill + 5.0 * fill * heat;
+                light += vec3(1.0, 0.55, 0.7) * 0.16 * lit * exp(-max(button, 0.0) / 13.0) * (1.0 - smoothstep(1.2, ${BLACK_AT}, time));
+            }
+            shown = film(light * fade);
         }
+        if (glow > 0.0) {
+            vec3 near = behind(at), streams = texture(rays, uv).rgb;
+            // Pearly right behind the logo, where it is strongest
+            vec3 pearl = vec3(0.13, 0.104, 0.1235) * dot(near + streams * 1.5, vec3(1.0)) * exp(-max(edge, 0.0) / 34.0);
+            vec3 halo = film((near * 1.45 + streams * 2.5 + pearl) * glow * exp(-max(edge, 0.0) / reach));
+            // A little of it creeps over the edge, or the logo would look cut out
+            shown += halo * mix(1.0, 0.3 * exp(edge / 5.0), logo) * fade;
+        }
+        shown = mix(shown, vec3(1.0), inside(button) * smoothstep(1.15, 1.5, time));
+        // A little noise, or the long soft falls would show steps. None on black.
+        shown += (random(at + time) - 0.5) / 255.0 * smoothstep(0.0, 2.0 / 255.0, shown);
+        color = vec4(shown, 1.0);
     }
-    return points;
+`;
+
+/** Where the grains belong: spread like the seeds of a sunflower. [x, y, four seeds] each. */
+function logoGrains() {
+    const values = [];
+    const spacing = Math.sqrt(ROOM / Math.PI) / HALF_DIAGONAL;
+    for (let n = 0; ; n++) {
+        const out = spacing * Math.sqrt(n + 0.5);
+        if (out > 1) return new Float32Array(values);
+        const x = out * Math.cos(n * 2.39996323);
+        const y = out * Math.sin(n * 2.39996323);
+        const u = Math.abs(x + y) * Math.SQRT1_2 * HALF_DIAGONAL - 108;
+        const v = Math.abs(y - x) * Math.SQRT1_2 * HALF_DIAGONAL - 108;
+        const outside = Math.hypot(Math.max(u, 0), Math.max(v, 0)) + Math.min(Math.max(u, v), 0) - 51;
+        if (outside < -0.5) values.push(x, y, Math.random(), Math.random(), Math.random(), Math.random());
+    }
 }
 
 function createScene(canvas) {
-    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance' });
+    // Not without a graphics card: the plain logo is better than a slideshow
+    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true });
     if (!gl) throw new Error('no WebGL');
-    // Finer steps than a screen has, for the long soft falls of the light
+    // Light adds up far beyond what a screen can show, and falls off very softly
     const fine = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
+
+    /** A function that starts using it, with these values: a number, a pair or a picture each. */
     const program = (vertex, fragment) => {
         const built = gl.createProgram();
         [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]].forEach(([type, source]) => {
@@ -341,143 +362,125 @@ function createScene(canvas) {
         gl.linkProgram(built);
         if (!gl.getProgramParameter(built, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(built));
         const places = {};
-        return {
-            built,
-            /** Sets the ones it has: a number, or a pair. */
-            set: (values) => Object.entries(values).forEach(([name, value]) => {
+        return (values) => {
+            gl.useProgram(built);
+            Object.entries(values).forEach(([name, value]) => {
                 if (!(name in places)) places[name] = gl.getUniformLocation(built, name);
                 if (Array.isArray(value)) gl.uniform2f(places[name], ...value);
+                else if (typeof value === 'object') gl.uniform1i(places[name], value.unit);
                 else gl.uniform1f(places[name], value);
-            }),
+            });
         };
     };
-    const buffer = (values) => {
-        const made = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, made);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(values), gl.STATIC_DRAW);
-        return made;
-    };
-    const feed = ({ built }, name, from, count) => {
-        const place = gl.getAttribLocation(built, name);
-        gl.bindBuffer(gl.ARRAY_BUFFER, from);
-        gl.enableVertexAttribArray(place);
-        gl.vertexAttribPointer(place, count, gl.FLOAT, false, 0, 0);
-    };
-    const picture = () => {
-        const made = { texture: gl.createTexture(), frame: gl.createFramebuffer() };
-        gl.bindTexture(gl.TEXTURE_2D, made.texture);
-        [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]
-            .forEach(([name, value]) => gl.texParameteri(gl.TEXTURE_2D, name, value));
-        gl.bindFramebuffer(gl.FRAMEBUFFER, made.frame);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, made.texture, 0);
+
+    /** Something to draw into and to read from later. Each stays in a unit of its own. */
+    const picture = (unit, smaller) => {
+        const made = { unit, frame: gl.createFramebuffer() };
+        const texture = gl.createTexture();
+        made.resize = (width, height) => {
+            Object.assign(made, { width, height });
+            gl.activeTexture(gl.TEXTURE0 + unit);
+            gl.bindTexture(gl.TEXTURE_2D, texture);
+            gl.texImage2D(gl.TEXTURE_2D, 0, fine ? gl.RGBA16F : gl.RGBA8, width, height, 0, gl.RGBA, fine ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, smaller ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, made.frame);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        };
         return made;
     };
 
-    const tiles = logoTiles();
-    const DUST = 900;
-    const points = [...tiles, ...Array.from({ length: DUST }, () => [0, 0, 3, 1.2 + Math.random() * 1.2])];
-    const targets = buffer(points.flat());
-    const seeds = buffer(points.flatMap(() => [Math.random(), Math.random(), Math.random(), Math.random()]));
-    const corners = buffer([-1, -1, 1, -1, -1, 1, 1, 1]);
-    const particles = program(PARTICLE_VERTEX, PARTICLE_FRAGMENT);
-    const mask = program(SCREEN_VERTEX, MASK_FRAGMENT);
-    const stream = program(SCREEN_VERTEX, STREAM_FRAGMENT);
-    const glow = program(SCREEN_VERTEX, GLOW_FRAGMENT);
-    const logo = program(SCREEN_VERTEX, LOGO_FRAGMENT);
-    let [front, back] = [picture(), picture()];
-    let small = null;
-    const TRAIL = 12;
-    const RAYS_HEIGHT = 540; // the light is soft: it needs no more than this
+    const values = logoGrains();
+    const grainList = gl.createVertexArray();
+    gl.bindVertexArray(grainList);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, values, gl.STATIC_DRAW);
+    [[0, 2, 0], [1, 4, 8]].forEach(([place, count, offset]) => {
+        gl.enableVertexAttribArray(place);
+        gl.vertexAttribPointer(place, count, gl.FLOAT, false, 24, offset);
+        gl.vertexAttribDivisor(place, 1);
+    });
+    const noList = gl.createVertexArray();
+
+    const useGrains = program(GRAIN_VERTEX, GRAIN_FRAGMENT);
+    const useShrink = program(SCREEN_VERTEX, SHRINK_FRAGMENT);
+    const useMask = program(SCREEN_VERTEX, MASK_FRAGMENT);
+    const useStream = program(SCREEN_VERTEX, STREAM_FRAGMENT);
+    const usePicture = program(SCREEN_VERTEX, PICTURE_FRAGMENT);
+    const grains = picture(0);
+    const haze = picture(1, true);
+    let [front, back] = [picture(2), picture(3)];
+    let sized = false;
+
     const step = (from, to, value) => {
         const x = Math.max(0, Math.min(1, (value - from) / (to - from)));
         return x * x * (3 - 2 * x);
     };
 
     return (time, width, height) => {
-        if (!small || canvas.width !== width || canvas.height !== height) {
+        if (!sized || canvas.width !== width || canvas.height !== height) {
+            sized = true;
             canvas.width = width;
             canvas.height = height;
             const scale = Math.min(1, RAYS_HEIGHT / Math.min(width, height));
-            small = [Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))];
-            [front, back].forEach(({ texture }) => {
-                gl.bindTexture(gl.TEXTURE_2D, texture);
-                gl.texImage2D(gl.TEXTURE_2D, 0, fine ? gl.RGBA16F : gl.RGBA8, ...small, 0, gl.RGBA, fine ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
-            });
+            const small = [width, height].map((side) => Math.max(1, Math.round(side * scale)));
+            grains.resize(width, height);
+            [haze, front, back].forEach((each) => each.resize(...small));
         }
-        // How big the logo is, against the shorter side
-        const pixels = Math.min(width, height) * 0.4 / (2 * HALF_DIAGONAL);
+        // How big the logo is, against the shorter side. It comes a little closer all the time.
+        const pixels = Math.min(width, height) * 0.4 / (2 * HALF_DIAGONAL) * (1 - 0.045 * Math.exp(-time / 1.1));
         const view = [width / 2 / pixels, height / 2 / pixels];
-        const closed = time >= CLOSED_AT + 0.05;
 
-        // The light rises behind the ribbon, is strongest as the last gaps close,
-        // then rests, breathing slowly. The lamp moves across, so its beams swing.
-        const surge = Math.exp(-(((time - CLOSED_AT + 0.04) / 0.16) ** 2));
-        const calm = step(CLOSED_AT, CLOSED_AT + 0.5, time);
-        const breath = 0.09 * calm * Math.sin((time - CLOSED_AT) * 1.9);
-        const strength = step(0.82, CLOSED_AT - 0.12, time) * (0.92 + 0.45 * surge + breath);
-        const swing = (time - CLOSED_AT) * 0.55;
-        const lamp = [46 * Math.sin(swing + 0.5) - 60 * (1 - step(0.7, CLOSED_AT, time)), 26 * Math.cos(swing * 0.8)];
-        const scene = { view, time, lamp, strength };
-
-        const into = (target, [w, h], scale) => {
+        const drawInto = (target) => {
             gl.bindFramebuffer(gl.FRAMEBUFFER, target && target.frame);
-            gl.viewport(0, 0, w, h);
-            scene.pixels = pixels * scale;
+            gl.viewport(0, 0, target ? target.width : width, target ? target.height : height);
+            return { time, view, pixels: target ? pixels * target.height / height : pixels };
         };
-        const fill = (what, more = {}, cover = view) => {
-            gl.useProgram(what.built);
-            feed(what, 'corner', corners, 2);
-            what.set({ ...scene, cover, ...more });
+        const fill = () => {
+            gl.bindVertexArray(noList);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         };
-        const drawParticles = (first, count, trail = 0) => {
-            gl.useProgram(particles.built);
-            feed(particles, 'target', targets, 4);
-            feed(particles, 'seed', seeds, 4);
-            for (let ghost = trail; ghost >= 0; ghost--) {
-                particles.set({ ...scene, ghost });
-                gl.drawArrays(gl.POINTS, first, count);
-            }
-        };
 
-        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-        if (strength > 0) {
-            // What the light looks like from the front, tiles in its way and all
+        const building = time < BLACK_AT + 0.05;
+        if (building) {
+            const scene = drawInto(grains);
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.enable(gl.BLEND);
+            gl.blendFunc(gl.ONE, gl.ONE);
+            useGrains(scene);
+            gl.bindVertexArray(grainList);
+            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, values.length / 6);
             gl.disable(gl.BLEND);
-            into(front, small, small[1] / height);
-            fill(mask, { closed: closed ? 1 : 0 });
-            if (!closed) {
-                gl.enable(gl.BLEND);
-                gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
-                gl.bindTexture(gl.TEXTURE_2D, null);
-                drawParticles(0, tiles.length);
-                gl.disable(gl.BLEND);
-                gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-            }
+
+            useShrink({ ...drawInto(haze), image: grains });
+            fill();
+            gl.activeTexture(gl.TEXTURE0 + haze.unit);
+            gl.generateMipmap(gl.TEXTURE_2D);
+        }
+
+        // The glow starts close to the logo, then spreads out and gets milder. After
+        // that it breathes, and the silk behind the logo moves on ever more slowly.
+        const spread = step(GLOW_AT, CALM_AT, time);
+        const breath = 0.06 * step(CALM_AT, CALM_AT + 0.6, time) * Math.sin((time - CALM_AT) * 1.7);
+        const glow = step(GLOW_AT, GLOW_AT + 0.3, time) * (1 - 0.3 * spread) * (1 + breath);
+        const since = Math.max(0, time - BLACK_AT);
+        const flow = time - 0.62 * (since - 0.8 * (1 - Math.exp(-since / 0.8)));
+        if (glow > 0) {
+            const swing = (time - BLACK_AT) * 0.4;
+            const lamp = [34 * Math.sin(swing + 0.5), 20 * Math.cos(swing * 0.8)];
+            useMask({ ...drawInto(front), flow });
+            fill();
             [1.7 / 512, 1.7 / 64, 1.7 / 8].forEach((stride) => {
-                into(back, small, small[1] / height);
-                gl.bindTexture(gl.TEXTURE_2D, front.texture);
-                fill(stream, { stride });
+                useStream({ ...drawInto(back), image: front, lamp, stride });
+                fill();
                 [front, back] = [back, front];
             });
         }
 
-        into(null, [width, height], 1);
-        gl.clearColor(0, 0, 0, 1);
-        gl.clear(gl.COLOR_BUFFER_BIT);
-        gl.enable(gl.BLEND);
-        gl.bindTexture(gl.TEXTURE_2D, front.texture);
-        if (strength > 0) fill(glow, { spill: 0 });
-        if (!closed) {
-            drawParticles(0, points.length, time < FLAT_AT ? TRAIL : 0);
-            // Light coming through the gaps spills over the tiles around them
-            const spill = 0.75 * strength * (1 - step(CLOSED_AT - 0.22, CLOSED_AT + 0.04, time));
-            if (spill > 0) fill(glow, { spill });
-        } else {
-            // By now the tiles look exactly like this
-            fill(logo, {}, [HALF_DIAGONAL + 8, HALF_DIAGONAL + 8]);
-            drawParticles(tiles.length, DUST);
-        }
+        usePicture({ ...drawInto(null), grains, haze, rays: front, building: building ? 1 : 0, glow, reach: 24 + 110 * spread, flow });
+        fill();
     };
 }
 
@@ -517,7 +520,7 @@ self.onmessage = ({ data }) => {
             draw = createScene(data.canvas);
             // Everything is made ready the first time it is drawn, which would show
             // as a stutter. Do it now, tiny, and end on the black of the beginning.
-            [CLOSED_AT + 0.4, FLAT_AT - 0.1, 0].forEach((time) => draw(time, 64, 36));
+            [BLACK_AT - 0.1, 0].forEach((time) => draw(time, 64, 36));
         }
         if (data.start && !begun) {
             begun = true;
@@ -528,8 +531,9 @@ self.onmessage = ({ data }) => {
         self.postMessage('failed');
     }
 };</script><script>(function () {
-            // Long enough for the logo to form. A click or a key ends it sooner.
-            var DRAWN_MS = 1950, PLAIN_MS = 750;
+            // Long enough for the logo to form and its glow to come up. A click or a
+            // key ends it sooner.
+            var DRAWN_MS = 2200, PLAIN_MS = 1000;
             // No picture from the worker by then: show the plain one.
             var WORKER_MS = 700;
             // The app's script normally starts it. Without one, start anyway.
@@ -584,7 +588,7 @@ self.onmessage = ({ data }) => {
                 removeEventListener('pointerdown', skip, true);
                 removeEventListener('keydown', skip, true);
                 gone.classList.add('off');
-                setTimeout(function () { gone.remove(); dropWorker(); }, 340);
+                setTimeout(function () { gone.remove(); dropWorker(); }, 480);
             }
             function skip() { hurry = true; end(); }
             function start() {
@@ -624,4 +628,4 @@ self.onmessage = ({ data }) => {
 
             window.neoSplash = { start: start, ready: function () { ready = true; end(); } };
             setTimeout(start, START_MS);
-        })();</script><div id="app"></div><script src="/stremio-neo/bc8cf73f34f8ade370810e4cb7deacbda15ca2a5/scripts/main.js"></script><script>if (window.neoSplash) window.neoSplash.start();</script><script src="//www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script><script async src="https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js"></script><script data-goatcounter="https://stremio-netflix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script></body></html>
+        })();</script><div id="app"></div><script src="/stremio-neo/fa57e479fd4816229a68a62d3c2b78f677d378de/scripts/main.js"></script><script>if (window.neoSplash) window.neoSplash.start();</script><script src="//www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script><script async src="https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js"></script><script data-goatcounter="https://stremio-netflix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script></body></html>
