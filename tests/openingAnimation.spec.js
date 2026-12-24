@@ -87,7 +87,7 @@ describe('opening animation', () => {
         expect(page.sent).toEqual([['app-error']]);
         expect(page.workers[0].got.slice(1)).toEqual([{ width: 1500, height: 900 }, { start: true }]);
         page.window.neoSplash.ready();
-        page.wait(1850);
+        page.wait(2050);
         expect(page.classes).toEqual(['on']);
         page.wait(50);
         expect(page.classes).toEqual(['on', 'off']);
