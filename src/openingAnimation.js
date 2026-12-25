@@ -3,9 +3,9 @@
 // Draws the opening animation, which moves like the one in Stremio's Mac app. We back out
 // of a cloud of thousands of dots, purple and blue, and see that it is a ribbon, twisted
 // once in the middle. It swings up to face us while it untwists, and becomes the logo.
-// Every dot turns black as it comes to its place, until only the glow of the ribbon is
-// left behind a black logo. The play button turns over once, and that stays until Neo is
-// ready.
+// From right to left the dots come to their places, melt together like drops and turn
+// black, until only the glow of the ribbon is left behind a black logo. That stays until
+// Neo is ready.
 //
 // This is version 3. Version 1 was two streams of silk, commit fa57e479f, and version 2
 // a black logo in front of a sun, commits 745622638 and 5d436a230. The Mac's animation is
@@ -23,14 +23,13 @@
 //               'failed' if it can't be drawn.
 
 // The moments of the animation, in seconds
-const FLAT_AT = 1.8; // the ribbon has opened: it is the logo
-const TURN_AT = 1.88; // the play button starts to turn over
-const TURN = 0.3; // how long that takes
-const CALM_AT = 2.2; // nothing changes anymore, except that the dust drifts
+const CALM_AT = 1.65; // the logo is there to stay, and only the dust drifts on
+const SWEEP = 0.12; // the ribbon's right end is in its place so much sooner than its middle, its left end so much later
 
 const HALF_DIAGONAL = 204; // of the logo, in the units of its file
 const LOGO_PART = 0.66; // of the window's height
 const SPACING = 4.8; // of the dots in the logo, in its units
+const DOT = SPACING * 0.53; // half as wide as they are
 const DUST = 2000; // specks of it
 const SOFT_HEIGHT = 540; // the glow is soft: it needs no more pixels
 
@@ -39,7 +38,7 @@ const START = `#version 300 es
     uniform float time;
     uniform vec2 view;    // half the canvas, in the logo's units
     uniform float pixels; // per unit
-    const float R = ${HALF_DIAGONAL}.0;
+    const float R = ${HALF_DIAGONAL}.0, DOT = ${DOT.toFixed(3)};
 `;
 
 // The logo as in assets/images/stremio_custom_logo.svg, in its units, around its
@@ -60,8 +59,6 @@ const SHAPE = `
         vec2 d = min(min(vec2(dot(q0, q0), s * (v0.x * e0.y - v0.y * e0.x)), vec2(dot(q1, q1), s * (v1.x * e1.y - v1.y * e1.x))), vec2(dot(q2, q2), s * (v2.x * e2.y - v2.y * e2.x)));
         return -sqrt(d.x) * sign(d.y) - 11.0;
     }
-    // How much of a pixel is inside, at a distance that may have been squeezed or turned
-    float inside(float d) { return clamp(0.5 - d / max(fwidth(d), 0.0001), 0.0, 1.0); }
 `;
 
 const COLORS = `
@@ -73,38 +70,37 @@ const COLORS = `
 
 // How everything moves. Places are in half diagonals of the logo here, from its middle.
 const MOTION = `
-    const float QUARTER = 1.5707963;
     const float FAR = 3.0; // how far away from the logo we end up
 
+    // From 0 to 1 between two moments: how gently it starts, and how gently it ends
+    float ease(float t, float from, float to, float starts, float ends) {
+        return 1.0 - pow(max(1.0 - pow(clamp((t - from) / (to - from), 0.0, 1.0), starts), 0.0), ends);
+    }
+
     // How far away we are. It starts with a rush.
-    float away(float t) { return FAR / (1.0 + 3.22 * pow(max(1.0 - t / 1.55, 0.0), 2.2)) - 0.4 * exp(-t / 0.17); }
+    float away(float t) { return FAR / (1.0 + 2.72 * pow(max(1.0 - t / 1.43, 0.0), 2.2)) - 0.2 * exp(-t / 0.17); }
 
-    // The ribbon lies flat at first, seen from its edge, and swings up faster and faster.
-    // It is twisted along its length, less and less.
-    float tilt(float t) {
-        float x = clamp((t - ${FLAT_AT} + 1.05) / 1.05, 0.0, 1.0);
-        return QUARTER * (1.0 - 0.2 * x - 0.8 * x * x * x * x);
+    // The ribbon doesn't come to its place all at once. Its right end is first, and what is
+    // further out follows a little later, like the edge of a petal.
+    float clock(float t, vec2 home) { return t + ${SWEEP} * home.x - 0.05 * abs(home.y); }
+    // It lies flat at first, seen from its edge, and swings up to face us. It is twisted
+    // along its length, less and less.
+    float turned(float t, vec2 home) {
+        const float THERE = ${(CALM_AT - SWEEP).toFixed(2)};
+        return 1.5708 * (1.0 - ease(clock(t, home), 0.45, THERE, 2.8, 2.4)) - 1.15 * (1.0 - ease(t, 0.3, THERE, 2.0, 2.2)) * home.x;
     }
-    float twist(float t) {
-        float x = clamp((t - ${FLAT_AT} + 1.2) / 1.2, 0.0, 1.0);
-        return 1.15 * (1.0 - 0.55 * x - 0.45 * x * x * x * x * x);
-    }
-    float turned(float t, float x) { return tilt(t) - twist(t) * x; }
     // How far it reaches from near to far. Soon only a little, or it would look crooked.
-    float depth(float t) { return mix(0.85, 0.12, smoothstep(0.2, 0.95, t)); }
+    float depth(float t) { return mix(0.85, 0.12, smoothstep(0.08, 0.85, t)); }
 
-    // The play button opens a little later than the ribbon, and then turns over
-    float buttonTurned(float t, float x) {
-        float open = clamp((t - 1.0) / 0.87, 0.0, 1.0);
-        return QUARTER * (1.0 - open * open * open * open) + 2.0 * QUARTER * smoothstep(${TURN_AT}, ${TURN_AT} + ${TURN}, t + 0.03 * (x - 0.1));
-    }
-    const float BUTTON = 0.049; // how high its middle is
+    // Its dots line up, melt together and go black as they come to their places
+    float linedUp(float t, vec2 home) { return smoothstep(0.76, 1.09, clock(t, home)); }
+    float melted(float t, vec2 home) { return smoothstep(0.85, 1.22, clock(t, home)); }
+    float dark(float t, vec2 home) { return smoothstep(0.86, 1.33, clock(t, home)); }
 
-    // How much a part of the ribbon has come to its place in the logo: it is black there.
-    // Not before the ribbon opens, or some would be on their way past it.
-    float landed(vec2 home, vec2 now, float reach) {
-        return (1.0 - smoothstep(0.35 * reach, reach, distance(home, now))) * smoothstep(1.3, 1.45, time);
-    }
+    // Everything fades out before the edges of the screen, into pure black: on an OLED
+    // those pixels are off. The shape is the screen's with very round corners. It never
+    // reaches the logo.
+    float vignette(vec2 p) { return 1.0 - smoothstep(0.8, 1.0, pow(pow(abs(p.x), 4.0) + pow(abs(p.y), 4.0), 0.25)); }
 `;
 
 // Each dot is drawn as long as the way it has just come, like in a photograph of something
@@ -119,34 +115,34 @@ const DOT_VERTEX = `${START}${COLORS}${MOTION}
     flat out float way;      // half as long as that
     flat out float radius;
     flat out float softness; // of its edge
-    flat out vec4 color;
+    flat out vec4 color;     // and how much it covers
+    flat out float strength;
 
     // Where it is at a moment, and how much bigger it looks there than in the end
     vec3 place(int kind, float t) {
-        // Not in rows yet
-        vec2 loose = ${(SPACING * 0.62 / HALF_DIAGONAL).toFixed(5)} * vec2(sin(scatter.w * 91.0), cos(scatter.w * 57.0));
         vec3 p;
-        if (kind == RIBBON) {
-            vec2 h = home.xy + loose * (1.0 - smoothstep(1.35, 1.76, t));
-            float angle = turned(t, h.x);
-            p = vec3(h.x, h.y * cos(angle), -h.y * sin(angle) * depth(t));
-            float wide = 0.88 * (1.0 - smoothstep(0.2, 1.1, t)) + 0.12 * (1.0 - smoothstep(0.85, 1.45, t));
-            p += scatter.xyz * vec3(wide, wide, 1.0 - smoothstep(0.15, 1.0, t));
-            // Many start outside the picture, and all go straight for the middle
-            p.xy *= 1.0 + 0.8 * exp(-t / 0.2);
-        } else if (kind == PLAY) {
-            vec2 h = home.xy + loose * (1.0 - smoothstep(${TURN_AT}, ${TURN_AT} + 0.12, t));
-            float angle = buttonTurned(t, h.x), y = h.y - BUTTON;
-            p = vec3(h.x, BUTTON + y * cos(angle), -0.1 * y * sin(angle));
-            // These come closer, while everything else goes away
-            float wide = pow(clamp(1.0 - (t - 0.75) / 0.8, 0.0, 1.0), 1.15);
-            p.xy = p.xy * (1.0 - 0.7 * wide) + scatter.xy * wide;
-            p.z += scatter.z * 8.0 * pow(max(1.0 - t / 1.15, 0.0), 3.0);
-        } else {
-            // The dust turns with the ribbon, but less. Then it only drifts.
-            float angle = tilt(t) * 0.4;
+        if (kind == DUST) {
+            // The dust turns with the ribbon, but much less. Then it only drifts.
+            float angle = turned(t, vec2(0.0)) * 0.12;
             vec3 q = scatter.xyz + 0.03 * vec3(sin(t * 0.7 + scatter.w * 40.0), cos(t * 0.6 + scatter.w * 70.0), 0.0);
             p = vec3(q.x, q.y * cos(angle) + q.z * sin(angle), q.z * cos(angle) - q.y * sin(angle));
+        } else {
+            // Not in rows yet
+            vec2 loose = vec2(sin(scatter.w * 91.0), cos(scatter.w * 57.0)) * ${(SPACING * 0.62 / HALF_DIAGONAL).toFixed(5)};
+            vec2 h = home.xy + loose * (1.0 - linedUp(t, home.xy));
+            float angle = turned(t, h);
+            p = vec3(h.x, h.y * cos(angle), -h.y * sin(angle) * depth(t));
+            if (kind == RIBBON) {
+                float wide = 0.88 * (1.0 - smoothstep(0.08, 0.98, t)) + 0.12 * (1.0 - smoothstep(0.7, 1.2, t));
+                p += scatter.xyz * vec3(wide, wide, 1.0 - smoothstep(0.03, 0.88, t));
+                // Many start outside the picture, and all go straight for the middle
+                p.xy *= 1.0 + 0.44 * exp(-t / 0.2);
+            } else {
+                // These come closer, while everything else goes away
+                float wide = 1.0 - ease(t, 0.45, 1.2, 1.6, 2.4);
+                p.xy = p.xy * (1.0 - 0.7 * wide) + scatter.xy * wide;
+                p.z += scatter.z * 8.0 * pow(max(1.0 - t, 0.0), 3.0);
+            }
         }
         float near = FAR / max(away(t) + p.z, 0.1);
         return vec3(p.xy * near * R, near);
@@ -154,38 +150,44 @@ const DOT_VERTEX = `${START}${COLORS}${MOTION}
 
     void main() {
         int kind = int(home.z);
-        float open = mix(0.034, 0.022, smoothstep(0.3, 0.9, time)) * (kind == PLAY ? 0.45 : 1.0);
+        float open = mix(0.034, 0.024, smoothstep(0.2, 0.8, time)) * (kind == DUST ? 0.5 : 1.0);
         vec3 now = place(kind, time), before = place(kind, time - open);
         float near = now.z;
         vec2 path = now.xy - before.xy;
         float far = length(path);
         vec2 along = far > 0.001 ? path / far : vec2(1.0, 0.0);
-        way = far * 0.5;
+        way = far; // it fades in and out, over twice as long
 
-        // Bigger close to the eye, but only while we rush past it
-        radius = home.w * min(mix(near, 1.0, smoothstep(0.2, 0.8, time)), 14.0);
-        if (kind == RIBBON) radius *= mix(0.62, 0.8, smoothstep(0.35, 0.9, time)) + 0.2 * smoothstep(0.9, 1.7, time);
-        if (kind == PLAY) radius *= mix(0.5, 0.8, smoothstep(1.2, 1.85, time));
-        // And out of focus there
+        // Bigger close to the eye, but only while we rush past it. And out of focus there.
+        radius = home.w * min(mix(near, 1.0, smoothstep(0.08, 0.7, time)), 14.0);
         softness = 1.0 / pixels + radius * 0.5 * smoothstep(1.8, 5.0, near);
+        strength = smoothstep(0.0, 0.2, time) * (1.0 - 0.65 * smoothstep(2.5, 7.0, near)) * (1.0 - smoothstep(10.0, 28.0, near));
+
+        if (kind == DUST) {
+            color = vec4(mix(tone(scatter.w * 2.0 - 1.0), vec3(0.6), 0.4), 1.0);
+            strength *= mix(0.6, 0.22, smoothstep(0.8, 1.4, time)) * vignette(now.xy / view);
+        } else {
+            // Like a drop it gets wider and softer as it melts
+            float melt = melted(time, home.xy);
+            float dry = kind == PLAY ? mix(0.5, 0.7, smoothstep(0.6, 1.0, time)) : mix(0.62, 0.8, smoothstep(0.2, 0.78, time));
+            radius *= dry + 0.75 * smoothstep(0.0, 0.75, melt);
+            softness = mix(softness, DOT * 1.5, smoothstep(0.0, 0.5, melt));
+            if (kind == PLAY) strength *= smoothstep(0.1, 0.9, time) * (1.0 - glowing);
+            if (glowing > 0.0) {
+                color = vec4(deeper(tone(home.y)), 1.0);
+                strength *= 1.0 - smoothstep(1.1, 1.6, time); // the ribbon itself glows by then
+            } else {
+                // Not a color yet. All dots are added up, and PICTURE_FRAGMENT makes the picture
+                // of that: how high in the logo they belong, which counts more the closer they
+                // are, how much that is, what is white, and what is not.
+                float weight = near * near;
+                color = kind == PLAY ? vec4(0.0, 0.0, 1.0, 0.0) : vec4((home.y * 0.5 + 0.5) * weight, weight, 0.0, 1.0);
+            }
+        }
         // Smaller than a pixel is as faint as it is small
         float least = 0.6 / pixels;
-        color.a = min(radius / least, 1.0) * smoothstep(0.0, 0.07, time);
-        color.a *= (1.0 - 0.65 * smoothstep(2.5, 7.0, near)) * (1.0 - smoothstep(10.0, 28.0, near));
+        strength *= min(radius / least, 1.0);
         radius = max(radius, least);
-
-        if (kind == RIBBON) {
-            // Each a little sooner or later than its neighbours
-            float black = landed(home.xy, now.xy / R, mix(0.1, 0.2, scatter.w));
-            color.rgb = glowing > 0.0 ? deeper(tone(home.y)) : tone(home.y) * (1.0 - black);
-            color.a *= 1.0 - smoothstep(1.88, 1.96, time); // it is one piece by now
-        } else if (kind == PLAY) {
-            color.rgb = vec3(1.0);
-            color.a *= smoothstep(0.1, 1.1, time) * (1.0 - glowing);
-        } else {
-            color.rgb = mix(tone(scatter.w * 2.0 - 1.0), vec3(0.6), 0.4);
-            color.a *= 0.8;
-        }
 
         float reach = radius + softness;
         vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
@@ -201,15 +203,19 @@ const DOT_FRAGMENT = `${START}
     flat in float radius;
     flat in float softness;
     flat in vec4 color;
+    flat in float strength;
     out vec4 picture; // here and in all others: the color times how much it covers, and that
+    // How much of the light has come in before it was there
+    float passed(float x) {
+        x = clamp(x / max(way, 0.0001), -1.0, 1.0);
+        return 0.5 + 0.5 * x + sin(x * 3.1415927) / 6.2831853;
+    }
     void main() {
         // On its way it was here for a part of the time only
         float reach = sqrt(max(radius * radius - from.y * from.y, 0.0));
-        float moving = clamp((min(from.x + reach, way) - max(from.x - reach, -way)) / max(2.0 * way, 0.0001), 0.0, 1.0);
-        moving = min(moving * clamp(0.5 + (radius - abs(from.y)) / softness, 0.0, 1.0) * 1.7, 1.0);
-        float still = clamp(0.5 + (radius - length(from)) / softness, 0.0, 1.0);
-        float cover = mix(still, moving, smoothstep(0.5, 2.0, way * pixels)) * color.a;
-        picture = vec4(color.rgb * cover, cover);
+        float moving = (passed(from.x + reach) - passed(from.x - reach)) * smoothstep(0.0, 1.0, 0.5 + (radius - abs(from.y)) / softness);
+        float still = smoothstep(0.0, 1.0, 0.5 + (radius - length(from)) / softness);
+        picture = color * strength * mix(still, min(moving * 1.7, 1.0), smoothstep(0.5, 2.0, way * pixels));
     }
 `;
 
@@ -222,32 +228,31 @@ const SCREEN_VERTEX = `${START}
     }
 `;
 
-// The ribbon itself: the dots lie on it, and grow together into it
-const RIBBON_FRAGMENT = `${START}${SHAPE}${COLORS}${MOTION}
-    in vec2 at;
-    uniform float solid;
-    uniform float glowing;
-    out vec4 picture;
-    void main() {
-        // Which part of the logo is seen here. Its perspective is so slight that a few
-        // rounds are enough to find it.
-        vec2 p = at / R, home = p;
-        float far = away(time), near = FAR / far, facing = 1.0;
-        for (int i = 0; i < 3; i++) {
+const FIND = `
+    // Which part of the logo is seen at a place of the screen. The ribbon's perspective is so
+    // slight that a few rounds are enough to find it.
+    vec2 found(vec2 p) {
+        float far = away(time), near = FAR / far;
+        vec2 home = clamp(p / near, -1.1, 1.1);
+        if (home != p / near) return home; // beside it
+        for (int i = 0; i < 5; i++) {
             home.x = clamp(p.x / near, -1.1, 1.1);
-            float angle = turned(time, home.x), deep = -sin(angle) * depth(time);
-            facing = cos(angle) - p.y / FAR * deep;
+            float angle = turned(time, home), deep = -sin(angle) * depth(time), facing = cos(angle) - p.y / FAR * deep;
             home.y = clamp(p.y * far / FAR / (abs(facing) < 0.02 ? 0.02 : facing), -1.1, 1.1);
             near = FAR / (far + home.y * deep);
         }
-        // It doesn't stick out from under the dots before they have grown together
-        float cover = inside(diamond(home * R) + ${(SPACING * 0.8).toFixed(2)} * (1.0 - smoothstep(1.7, 1.9, time)));
-        float black = landed(home, p, 0.15);
-        cover *= max(solid, black) * smoothstep(0.03, 0.17, abs(facing)); // no light comes through what is black
-        vec3 color = tone(home.y);
-        if (glowing > 0.0) color = deeper(color);
-        else color *= (1.0 - 0.72 * inside(play(home * R) - 2.2)) * (1.0 - black); // darker where the play button goes
-        picture = vec4(color * cover, cover);
+        return home;
+    }
+`;
+
+// The ribbon itself, for the glow
+const RIBBON_FRAGMENT = `${START}${SHAPE}${COLORS}${MOTION}${FIND}
+    in vec2 at;
+    out vec4 picture;
+    void main() {
+        vec2 home = found(at / R);
+        float cover = clamp(0.5 - diamond(home * R), 0.0, 1.0) * smoothstep(0.03, 0.17, abs(cos(turned(time, home)))) * smoothstep(0.8, 1.5, time);
+        picture = vec4(deeper(tone(home.y)) * cover, cover);
     }
 `;
 
@@ -270,19 +275,13 @@ const BLUR_FRAGMENT = `${START}
     }
 `;
 
-const PICTURE_FRAGMENT = `${START}${SHAPE}${MOTION}
+const PICTURE_FRAGMENT = `${START}${SHAPE}${COLORS}${MOTION}${FIND}
     in vec2 at;
     uniform sampler2D dots;
     uniform sampler2D close; // the glow close to what glows
     uniform sampler2D wide;  // and further away
     out vec4 picture;
 
-    // Everything fades out before the edges of the screen, into pure black: on an
-    // OLED those pixels are off
-    float vignette(vec2 p) {
-        // The shape of the screen with very round corners. It never reaches the logo.
-        return 1.0 - smoothstep(0.8, 1.0, pow(pow(abs(p.x), 4.0) + pow(abs(p.y), 4.0), 0.25));
-    }
     // Reads between the pixels of a small picture without its squares showing
     vec3 softly(sampler2D image, vec2 uv) {
         vec2 size = vec2(textureSize(image, 0));
@@ -296,24 +295,42 @@ const PICTURE_FRAGMENT = `${START}${SHAPE}${MOTION}
     }
     float random(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
+    // How big a part of the ribbon is seen, along it and across
+    vec2 spread(vec2 home, float t) { return vec2(1.0, max(cos(turned(t, home)), 0.05)) * FAR / away(t); }
+    // The soft dots flow together: wherever they add up to more than a half is inside, and
+    // that has a sharp edge. In the end it is the edge of the shape they make, which was at
+    // these two distances now and a moment ago. One that moves is as soft as it is fast.
+    float flowing(float drops, vec2 edges, float whole, float sharp) {
+        vec2 shape = clamp(0.5 - edges / (3.0 * DOT), 0.0, 1.0);
+        float full = mix(drops, 0.5 * (shape.x + shape.y), whole);
+        float soft = max(max(fwidth(full), whole * abs(shape.x - shape.y)), 0.004);
+        return clamp(0.5 + (full - 0.5) / mix(1.0, soft, sharp), 0.0, 1.0);
+    }
+
     void main() {
         vec2 uv = at / view * 0.5 + 0.5;
         vec4 seen = texelFetch(dots, ivec2(gl_FragCoord.xy), 0);
+        vec2 home = found(at / R);
+        float melt = melted(time, home), whole = smoothstep(0.5, 1.0, melt);
+        // What was seen here a moment ago, and how far this has moved since, in dots
+        vec2 now = spread(home, time), then = spread(home, time - 0.02), before = home * now / then;
+        float moved = length(home * (now - then)) * R / DOT;
+        // Dots on their way stay as soft as they are drawn
+        float sharp = smoothstep(0.0, 0.5, melt) * (1.0 - smoothstep(0.5, 3.0, moved) * (1.0 - melt));
+
+        // As high in the logo as the dots here belong, or this part of the ribbon
+        float high = mix(home.y, seen.r / max(seen.g, 0.0001) * 2.0 - 1.0, min(seen.a * 2.0, 1.0) * (1.0 - melt));
+        vec3 color = tone(high) * (1.0 - dark(time, home));
+        float ribbon = flowing(seen.a, vec2(diamond(home * R), diamond(before * R)), whole, sharp);
+        float button = flowing(seen.b, vec2(play(home * R), play(before * R)), whole, sharp);
+
         // The cloud hardly glows, or the dark between the dots would be gone. In the end the
         // glow is all that shows the black logo.
-        vec3 glow = (0.62 * softly(close, uv) + 0.58 * softly(wide, uv)) * (0.25 + 0.7 * smoothstep(0.4, 1.5, time) + 0.25 * smoothstep(1.5, 1.9, time));
-        vec3 shown = seen.rgb + glow * (1.0 - seen.a);
-
-        // Halfway through its turn the play button is as thin as a line. It comes back in
-        // one piece.
-        float angle = buttonTurned(time, at.x / R), middle = BUTTON * R;
-        float button = inside(play(vec2(at.x, middle + (at.y - middle) / max(abs(cos(angle)), 0.01))));
-        shown = mix(shown, vec3(1.0), button * step(${TURN_AT}, time) * step(QUARTER, angle));
-
-        shown *= vignette(at / view);
+        vec3 glow = (0.62 * softly(close, uv) + 0.58 * softly(wide, uv)) * (0.25 + 0.95 * smoothstep(0.35, ${CALM_AT}, time));
+        vec3 shown = mix(mix(glow, color, ribbon), vec3(1.0), button) * vignette(at / view);
         // A little noise, or the long soft falls would show steps. None on black.
         shown += (random(at + time) - 0.5) / 255.0 * smoothstep(0.0, 2.0 / 255.0, shown);
-        picture = vec4(shown, 1.0);
+        picture = vec4(shown, max(ribbon, button));
     }
 `;
 
@@ -350,14 +367,22 @@ function scatterDots() {
     const dust = Array.from({ length: DUST }, () => [0, 0, 2, 0.5 + 0.5 * random(), 7 * (random() - 0.5), 4.6 * (random() - 0.5), 0.2 + 3.6 * random(), random()]);
     const ribbon = [];
     const button = [];
-    const size = SPACING * 0.53; // they touch in the end
+    // The rows go along the logo's edges. Dots next to the edge of a shape move onto it, or
+    // it would be ragged until they have melted.
+    const fit = (shape, x, y) => {
+        const off = shape(x, y) + DOT;
+        if (Math.abs(off) > SPACING / 2) return off < 0 ? [x, y] : null;
+        const [slopeX, slopeY] = [shape(x + 0.01, y) - shape(x - 0.01, y), shape(x, y + 0.01) - shape(x, y - 0.01)];
+        const slope = Math.hypot(slopeX, slopeY);
+        return [x - off * slopeX / slope, y - off * slopeY / slope];
+    };
     const rows = Math.ceil(HALF_DIAGONAL / SPACING);
     for (let row = -rows; row <= rows; row++) {
         for (let column = -rows; column <= rows; column++) {
-            const [x, y] = [column * SPACING, row * SPACING];
-            const home = [x / HALF_DIAGONAL, y / HALF_DIAGONAL];
-            if (diamond(x, y) < -size && play(x, y) > 2.2 + size) ribbon.push([...home, 0, size, about(0.5), about(0.5), -0.9 + 2.1 * random(), random()]);
-            if (play(x, y) < -size * 0.7) button.push([...home, 1, size, about(0.52), about(0.52), 0.7 + 0.6 * random(), random()]);
+            const [u, v] = [(column + 0.5) * SPACING * Math.SQRT1_2, (row + 0.5) * SPACING * Math.SQRT1_2];
+            const [inRibbon, inButton] = [diamond, play].map((shape) => fit(shape, u - v, u + v));
+            if (inRibbon) ribbon.push([...inRibbon.map((at) => at / HALF_DIAGONAL), 0, DOT, about(0.5), about(0.5), -0.9 + 2.1 * random(), random()]);
+            if (inButton) button.push([...inButton.map((at) => at / HALF_DIAGONAL), 1, DOT, about(0.52), about(0.52), 0.7 + 0.6 * random(), random()]);
         }
     }
     // Row by row they would lie on each other like scales
@@ -372,8 +397,8 @@ function createScene(canvas) {
     // Not without a graphics card: the plain logo is better than a slideshow
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true });
     if (!gl) throw new Error('no WebGL');
-    // Finer steps than a screen has, for the long soft falls
-    const fine = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
+    // Finer steps than a screen has, for the long soft falls, and room to add up the dots
+    if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('no fine colors');
 
     /** A function that starts using it, with these values: a number, a pair or a picture each. */
     const program = (vertex, fragment) => {
@@ -407,7 +432,7 @@ function createScene(canvas) {
             Object.assign(made, { width, height });
             gl.activeTexture(gl.TEXTURE0 + unit);
             gl.bindTexture(gl.TEXTURE_2D, texture);
-            gl.texImage2D(gl.TEXTURE_2D, 0, fine ? gl.RGBA16F : gl.RGBA8, width, height, 0, gl.RGBA, fine ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, smaller ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -442,11 +467,6 @@ function createScene(canvas) {
     const [dots, small, half, close, wide] = [picture(0), picture(1, true), picture(2), picture(3), picture(4)];
     let sized = false;
 
-    const step = (from, to, value) => {
-        const x = Math.max(0, Math.min(1, (value - from) / (to - from)));
-        return x * x * (3 - 2 * x);
-    };
-
     const draw = (time, width, height) => {
         if (!sized || canvas.width !== width || canvas.height !== height) {
             sized = true;
@@ -471,29 +491,31 @@ function createScene(canvas) {
             gl.bindVertexArray(noList);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         };
-        const solid = 0.3 * step(1.2, 1.6, time) + 0.7 * step(1.6, 1.84, time);
-        const drawAll = (target, glowing) => {
-            const scene = { ...drawInto(target), glowing };
-            const drawDots = (from, count) => {
-                useDots(scene);
-                gl.bindVertexArray(from);
-                gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
-            };
+        const drawDots = (scene, from, count) => {
+            useDots(scene);
+            gl.bindVertexArray(from);
+            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+        };
+        const clear = () => {
             gl.clearColor(0, 0, 0, 0);
             gl.clear(gl.COLOR_BUFFER_BIT);
-            gl.enable(gl.BLEND);
-            gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-            if (!glowing) drawDots(dustList, DUST);
-            if (solid > 0) {
-                useRibbon({ ...scene, solid });
-                fill();
-            }
-            if (time < TURN_AT + TURN) drawDots(dotList, others);
-            gl.disable(gl.BLEND);
         };
+        const melting = time < CALM_AT; // after that the dots are the logo
+        gl.enable(gl.BLEND);
+        // What is seen: all dots added up
+        const seen = { ...drawInto(dots), glowing: 0 };
+        clear();
+        gl.blendFunc(gl.ONE, gl.ONE);
+        if (melting) drawDots(seen, dotList, others);
+        // What glows
+        const lights = { ...drawInto(small), glowing: 1 };
+        clear();
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        useRibbon(lights);
+        fill();
+        if (melting) drawDots(lights, dotList, others);
+        gl.disable(gl.BLEND);
 
-        drawAll(dots, 0);
-        drawAll(small, 1);
         gl.activeTexture(gl.TEXTURE0 + small.unit);
         gl.generateMipmap(gl.TEXTURE_2D);
         // This soft, in the logo's units: across first, then up and down
@@ -507,13 +529,19 @@ function createScene(canvas) {
         blur(small, 2, close, 40);
         blur(close, 0, wide, 92);
 
-        usePicture({ ...drawInto(null), dots, close, wide });
+        // The dust is behind everything else
+        const screen = drawInto(null);
+        clear();
+        gl.enable(gl.BLEND);
+        drawDots({ ...screen, glowing: 0 }, dustList, DUST);
+        usePicture({ ...screen, dots, close, wide });
         fill();
+        gl.disable(gl.BLEND);
     };
 
     // Everything is made ready the first time it is drawn, which would show as a stutter.
     // Do it now, tiny, end on the black of the beginning, and wait until that is done.
-    [1.7, 0].forEach((time) => draw(time, 64, 36));
+    [1, 0].forEach((time) => draw(time, 64, 36));
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
     return draw;
 }

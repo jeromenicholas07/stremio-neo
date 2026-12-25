@@ -42,7 +42,7 @@ function open({ shell = true, search = '', opened = null, storage = true, worker
             this.got.push(message);
             if (message.canvas && worker === 'fails') later(() => this.onmessage({ data: 'failed' }), 40);
             if (message.start && ['draws', 'late'].includes(worker)) later(() => this.onmessage({ data: 'drawn' }), 30);
-            if (message.start && worker === 'draws') later(() => this.onmessage({ data: 'calm' }), 2230);
+            if (message.start && worker === 'draws') later(() => this.onmessage({ data: 'calm' }), 1680);
         }
 
         terminate() { this.stopped = true; }
@@ -95,7 +95,7 @@ describe('opening animation', () => {
         expect(page.sent).toEqual([['app-error']]);
         expect(page.workers[0].got.slice(1)).toEqual([{ width: 1500, height: 900 }, { start: true }]);
         page.window.neoSplash.ready();
-        page.wait(2220);
+        page.wait(1670);
         expect(page.classes).toEqual(['on']);
         page.wait(10);
         expect(page.classes).toEqual(['on', 'over']);
@@ -128,7 +128,7 @@ describe('opening animation', () => {
     it('goes in a hidden window too, which has no frames', () => {
         const page = open({ hidden: true });
         page.window.neoSplash.ready();
-        page.wait(2500);
+        page.wait(1950);
         expect(page.classes).toEqual(['on', 'over']);
         page.wait(800);
         expect(page.splash.removed).toBe(true);
@@ -203,19 +203,19 @@ describe('opening animation', () => {
     describe('the drawing', () => {
         const drawing = fs.readFileSync(path.join(__dirname, '..', 'src', 'openingAnimation.js'), 'utf8');
         const read = () => vm.runInNewContext(`${drawing}
-            ({ moments: [0, FLAT_AT, TURN_AT, TURN_AT + TURN, CALM_AT], SPACING, DUST, R: HALF_DIAGONAL, values: Array.from(scatterDots()) })`, { self: {} });
-        const { moments, SPACING, DUST, R, values } = read();
+            ({ CALM_AT, SWEEP, MOTION, SPACING, DOT, DUST, R: HALF_DIAGONAL, values: Array.from(scatterDots()) })`, { self: {} });
+        const { CALM_AT, SWEEP, MOTION, SPACING, DOT, DUST, R, values } = read();
         const dots = Array.from({ length: values.length / 8 }, (_, i) => {
             const [x, y, kind] = values.slice(i * 8, i * 8 + 3);
             return { x: x * R, y: y * R, kind };
         });
-        // The play button without its rounded corners, which is a little less than all of it
-        const within = ({ x, y }) => x > -25 && Math.abs(y - 10) < 60 * (64 - x) / 89;
 
-        it('has the logo open and its play button turned over before it ends', () => {
-            expect(moments.every((moment, i) => !i || moment > moments[i - 1])).toBe(true);
+        it('has all dots in line, melted and black before it says that the logo is there to stay', () => {
+            const ends = ['linedUp', 'melted', 'dark'].map((name) => Number(MOTION.match(new RegExp(`float ${name}\\(.*smoothstep\\([\\d.]+, ([\\d.]+)`))[1]));
+            // The left end of the ribbon is the last
+            expect(Math.max(...ends) + SWEEP).toBeLessThan(CALM_AT);
             // The page's limit is only for when it gets stuck
-            expect(Number(script.match(/DRAWN_MS = (\d+)/)[1])).toBeGreaterThan(moments.at(-1) * 1000 + 500);
+            expect(Number(script.match(/DRAWN_MS = (\d+)/)[1])).toBeGreaterThan(CALM_AT * 1000 + 500);
         });
 
         it('goes on where it was after a hitch, and says when the logo is there to stay', () => {
@@ -239,18 +239,19 @@ describe('opening animation', () => {
             expect(dots.slice(DUST).filter(({ kind }) => kind === 2)).toEqual([]);
         });
 
-        it('fills the whole logo and nothing else', () => {
+        it('fills the whole logo and its play button, and nothing else', () => {
             const [ribbon, button] = [0, 1].map((kind) => dots.filter((dot) => dot.kind === kind));
-            // How big both shapes are with a rim around them, or without the outermost part:
-            // the dots stay clear of the edges
+            // How big both shapes are with a rim around them, or without the outermost part
             const diamond = (rim) => 98891 + 1184 * rim + Math.PI * rim ** 2;
             const play = (rim) => 9401 + 404 * rim + Math.PI * rim ** 2;
-            const size = SPACING * 0.53;
-            expect(ribbon.length * SPACING ** 2 / (diamond(-size) - play(2.2 + size))).toBeCloseTo(1, 1);
-            expect(button.length * SPACING ** 2 / play(-0.7 * size)).toBeCloseTo(1, 1);
-            const outside = ({ x, y }) => Math.max(Math.abs(x + y), Math.abs(y - x)) * Math.SQRT1_2 > 159;
-            expect(dots.slice(DUST).filter(outside)).toEqual([]);
-            expect(ribbon.filter(within)).toEqual([]);
+            const rim = SPACING / 2 - DOT;
+            expect(ribbon.length * SPACING ** 2 / diamond(rim)).toBeCloseTo(1, 1);
+            expect(button.length * SPACING ** 2 / play(rim)).toBeCloseTo(1, 1);
+            // No dot sticks out of them: how far the middle of the outermost is from the edge
+            const inDiamond = ({ x, y }) => 159 - Math.max(Math.abs(x + y), Math.abs(y - x)) * Math.SQRT1_2;
+            const inPlay = ({ x, y }) => Math.min(x + 36, 11 - ((x - 64) * 60 + Math.abs(y - 10) * 89) / Math.hypot(60, 89));
+            expect(Math.min(...ribbon.map(inDiamond))).toBeCloseTo(DOT, 1);
+            expect(Math.min(...button.map(inPlay))).toBeCloseTo(DOT, 1);
         });
 
         it('is the same every time', () => {
