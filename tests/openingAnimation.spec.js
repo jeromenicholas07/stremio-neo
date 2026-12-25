@@ -42,7 +42,8 @@ function open({ shell = true, search = '', opened = null, storage = true, worker
             this.got.push(message);
             if (message.canvas && worker === 'fails') later(() => this.onmessage({ data: 'failed' }), 40);
             if (message.start && ['draws', 'late'].includes(worker)) later(() => this.onmessage({ data: 'drawn' }), 30);
-            if (message.start && worker === 'draws') later(() => this.onmessage({ data: 'calm' }), 1680);
+            if (message.start && worker === 'draws') later(() => this.onmessage({ data: 'calm' }), 1530);
+            if (message.behind && worker === 'draws') later(() => this.onmessage({ data: 'smooth' }), 90);
         }
 
         terminate() { this.stopped = true; }
@@ -95,11 +96,14 @@ describe('opening animation', () => {
         expect(page.sent).toEqual([['app-error']]);
         expect(page.workers[0].got.slice(1)).toEqual([{ width: 1500, height: 900 }, { start: true }]);
         page.window.neoSplash.ready();
-        page.wait(1670);
+        page.wait(1520);
         expect(page.classes).toEqual(['on']);
         page.wait(10);
         expect(page.classes).toEqual(['on', 'over']);
-        page.wait(40);
+        // The app is painted behind it first
+        page.wait(110);
+        expect(page.classes).toEqual(['on', 'over']);
+        page.wait(20);
         expect(page.classes).toEqual(['on', 'over', 'off']);
         page.wait(500);
         expect(page.splash.removed).toBe(true);
@@ -112,7 +116,7 @@ describe('opening animation', () => {
         page.wait(4000);
         expect(page.classes).toEqual(['on']);
         page.window.neoSplash.ready();
-        page.wait(40);
+        page.wait(130);
         expect(page.classes).toEqual(['on', 'over', 'off']);
     });
 
@@ -122,15 +126,17 @@ describe('opening animation', () => {
         page.wait(3200);
         expect(page.classes).toEqual(['on']);
         page.wait(150);
+        expect(page.classes).toEqual(['on', 'over']);
+        page.wait(450);
         expect(page.classes).toEqual(['on', 'over', 'off']);
     });
 
     it('goes in a hidden window too, which has no frames', () => {
         const page = open({ hidden: true });
         page.window.neoSplash.ready();
-        page.wait(1950);
+        page.wait(1800);
         expect(page.classes).toEqual(['on', 'over']);
-        page.wait(800);
+        page.wait(1000);
         expect(page.splash.removed).toBe(true);
     });
 
@@ -210,7 +216,7 @@ describe('opening animation', () => {
             return { x: x * R, y: y * R, kind };
         });
 
-        it('has all dots in line, melted and black before it says that the logo is there to stay', () => {
+        it('has all dots in line, melted and black before it says that the logo stands still', () => {
             const ends = ['linedUp', 'melted', 'dark'].map((name) => Number(MOTION.match(new RegExp(`float ${name}\\(.*smoothstep\\([\\d.]+, ([\\d.]+)`))[1]));
             // The left end of the ribbon is the last
             expect(Math.max(...ends) + SWEEP).toBeLessThan(CALM_AT);
@@ -218,20 +224,36 @@ describe('opening animation', () => {
             expect(Number(script.match(/DRAWN_MS = (\d+)/)[1])).toBeGreaterThan(CALM_AT * 1000 + 500);
         });
 
-        it('goes on where it was after a hitch, and says when the logo is there to stay', () => {
-            const sent = [];
-            const drawn = [];
-            let next = null;
-            const self = { postMessage: (message) => sent.push(message), requestAnimationFrame: (frame) => { next = frame; } };
-            vm.runInNewContext(`${drawing}\ncreateScene = () => (time) => drawn.push(time);`, { self, drawn });
-            self.onmessage({ data: { canvas: {} } });
-            self.onmessage({ data: { width: 1600, height: 900 } });
-            self.onmessage({ data: { start: true } });
-            [1000, 1010, 1020, 1400, 1410].forEach((now) => next(now));
-            expect(drawn.map((time) => Math.round(time * 1000))).toEqual([0, 10, 20, 60, 70]);
-            expect(sent).toEqual(['drawn']);
-            for (let now = 1420; now < 5000; now += 10) next(now);
-            expect(sent).toEqual(['drawn', 'calm']);
+        describe('in its worker', () => {
+            const play = () => {
+                const sent = [];
+                const drawn = [];
+                let next = null;
+                const self = { postMessage: (message) => sent.push(message), requestAnimationFrame: (frame) => { next = frame; } };
+                vm.runInNewContext(`${drawing}\ncreateScene = () => (time) => drawn.push(time);`, { self, drawn });
+                [{ canvas: {} }, { width: 1600, height: 900 }, { start: true }].forEach((data) => self.onmessage({ data }));
+                return { self, sent, drawn, pictures: (...times) => times.forEach((now) => next(now)) };
+            };
+            const every10 = (from, to) => Array.from({ length: (to - from) / 10 }, (_, i) => from + i * 10);
+
+            it('goes on where it was after a hitch, and says when the logo stands still', () => {
+                const { sent, drawn, pictures } = play();
+                pictures(1000, 1010, 1020, 1400, 1410);
+                expect(drawn.map((time) => Math.round(time * 1000))).toEqual([0, 10, 20, 60, 70]);
+                expect(sent).toEqual(['drawn']);
+                pictures(...every10(1420, 5000));
+                expect(sent).toEqual(['drawn', 'calm']);
+            });
+
+            it('says when pictures come in time again after the app was painted behind it', () => {
+                const { self, sent, pictures } = play();
+                pictures(...every10(1000, 3000));
+                self.onmessage({ data: { behind: true } });
+                pictures(...every10(3000, 3050), 3150, ...every10(3160, 3230));
+                expect(sent).toEqual(['drawn', 'calm']);
+                pictures(...every10(3230, 4000));
+                expect(sent).toEqual(['drawn', 'calm', 'smooth']);
+            });
         });
 
         it('has the dust first, behind everything else', () => {

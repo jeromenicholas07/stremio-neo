@@ -18,12 +18,14 @@
 // Messages in:  { canvas }           set up, draw nothing yet
 //               { width, height }    the canvas size in pixels
 //               { start: true }      begin
+//               { behind: true }     the app is being painted behind it now
 //               { at: seconds }      hold still at one moment, for looking at it
-// Messages out: 'drawn' at the first picture, 'calm' when the logo is there to stay,
-//               'failed' if it can't be drawn.
+// Messages out: 'drawn' at the first picture, 'calm' when the logo stands still,
+//               'smooth' when that painting is done, 'failed' if it can't be drawn.
 
 // The moments of the animation, in seconds
-const CALM_AT = 1.65; // the logo is there to stay, and only the dust drifts on
+const CALM_AT = 1.5; // the logo stands still, as far as anyone can see
+const FLAT_AT = 1.65; // and now it really does: only the dust drifts on
 const SWEEP = 0.12; // the ribbon's right end is in its place so much sooner than its middle, its left end so much later
 
 const HALF_DIAGONAL = 204; // of the logo, in the units of its file
@@ -86,7 +88,7 @@ const MOTION = `
     // It lies flat at first, seen from its edge, and swings up to face us. It is twisted
     // along its length, less and less.
     float turned(float t, vec2 home) {
-        const float THERE = ${(CALM_AT - SWEEP).toFixed(2)};
+        const float THERE = ${(FLAT_AT - SWEEP).toFixed(2)};
         return 1.5708 * (1.0 - ease(clock(t, home), 0.45, THERE, 2.8, 2.4)) - 1.15 * (1.0 - ease(t, 0.3, THERE, 2.0, 2.2)) * home.x;
     }
     // How far it reaches from near to far. Soon only a little, or it would look crooked.
@@ -326,7 +328,7 @@ const PICTURE_FRAGMENT = `${START}${SHAPE}${COLORS}${MOTION}${FIND}
 
         // The cloud hardly glows, or the dark between the dots would be gone. In the end the
         // glow is all that shows the black logo.
-        vec3 glow = (0.62 * softly(close, uv) + 0.58 * softly(wide, uv)) * (0.25 + 0.95 * smoothstep(0.35, ${CALM_AT}, time));
+        vec3 glow = (0.62 * softly(close, uv) + 0.58 * softly(wide, uv)) * (0.25 + 0.95 * smoothstep(0.35, ${FLAT_AT}, time));
         vec3 shown = mix(mix(glow, color, ribbon), vec3(1.0), button) * vignette(at / view);
         // A little noise, or the long soft falls would show steps. None on black.
         shown += (random(at + time) - 0.5) / 255.0 * smoothstep(0.0, 2.0 / 255.0, shown);
@@ -500,7 +502,7 @@ function createScene(canvas) {
             gl.clearColor(0, 0, 0, 0);
             gl.clear(gl.COLOR_BUFFER_BIT);
         };
-        const melting = time < CALM_AT; // after that the dots are the logo
+        const melting = time < FLAT_AT; // after that the dots are the logo
         gl.enable(gl.BLEND);
         // What is seen: all dots added up
         const seen = { ...drawInto(dots), glowing: 0 };
@@ -554,6 +556,8 @@ let held = null;
 let last = null;
 let slow = 0;
 let calm = false;
+let behind = false;
+let inTime = null; // since when, while the app is painted behind it
 
 // A graphics card that can't keep up gets fewer pixels to fill.
 const SLOW_MS = 28;
@@ -562,22 +566,29 @@ const LESS = 0.6;
 // The page is at its busiest while this plays. After a hitch it goes on from where it
 // was, and doesn't jump ahead.
 const HITCH_MS = 40;
+// Painting the app makes a few pictures late. It is done when none was for so long.
+const SMOOTH_MS = 80;
 
 function frame(now) {
     // Behind the app's own logo the page has no size yet
     if (size.width > 0 && size.height > 0) {
-        if (last === null) {
-            self.postMessage('drawn');
-        } else {
-            if (now - last > SLOW_MS) slow++;
-            clock += Math.min(now - last, HITCH_MS) / 1000;
-        }
+        const late = last !== null && now - last > SLOW_MS;
+        if (last === null) self.postMessage('drawn');
+        else clock += Math.min(now - last, HITCH_MS) / 1000;
+        if (late && !calm) slow++;
         last = now;
         const detail = slow >= SLOW_FRAMES ? LESS : 1;
         draw(held !== null ? held : clock, Math.round(size.width * detail), Math.round(size.height * detail));
         if (!calm && clock >= CALM_AT) {
             calm = true;
             self.postMessage('calm');
+        }
+        if (behind) {
+            if (late || inTime === null) inTime = now;
+            if (now - inTime >= SMOOTH_MS) {
+                behind = false;
+                self.postMessage('smooth');
+            }
         }
     }
     self.requestAnimationFrame(frame);
@@ -587,6 +598,7 @@ self.onmessage = ({ data }) => {
     try {
         if (data.width !== undefined) size = { width: data.width, height: data.height };
         if (data.at !== undefined) held = data.at;
+        if (data.behind) behind = true;
         if (data.canvas) draw = createScene(data.canvas);
         if (data.start && !begun) {
             begun = true;

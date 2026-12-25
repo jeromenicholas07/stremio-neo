@@ -41,6 +41,8 @@
         /* Painting the app where nobody sees it keeps the graphics card so busy, the first
            few times, that pictures come late. It waits until the logo stands still. */
         #neo-splash.on:not(.over) ~ #app { opacity: 0; }
+        /* The browser doesn't paint what is covered completely */
+        #neo-splash.over { opacity: 0.999; }
         #neo-splash canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
         #neo-splash .mark { display: none; }
         #neo-splash.plain canvas { display: none; }
@@ -80,6 +82,8 @@
             var DRAWN_MS = 3000, PLAIN_MS = 1000;
             // No picture from the worker by then: show the plain one.
             var WORKER_MS = 700;
+            // The app gets so long to be painted before the opening fades out.
+            var PAINT_MS = 500;
             // The app's script normally starts it. Without one, start anyway.
             var START_MS = 3000;
             // If Neo never says it is ready, whatever is behind must be seen.
@@ -131,10 +135,18 @@
                 splash = null;
                 removeEventListener('pointerdown', skip, true);
                 removeEventListener('keydown', skip, true);
-                // Paint the app behind it first, then fade over. A hidden window has no frames.
+                // Paint the app behind it first, then fade over. While the graphics card is
+                // busy with that, a fade would stutter: the worker knows when it is done.
+                // A hidden window has no frames.
                 gone.classList.add('over');
-                var late = setTimeout(fade, 300);
-                requestAnimationFrame(function () { requestAnimationFrame(fade); });
+                var late = setTimeout(fade, PAINT_MS);
+                requestAnimationFrame(function () {
+                    requestAnimationFrame(function () {
+                        if (!worker || hurry) return fade();
+                        worker.onmessage = function (event) { if (event.data === 'smooth') fade(); };
+                        worker.postMessage({ behind: true });
+                    });
+                });
                 function fade() {
                     if (late === null) return;
                     clearTimeout(late);
