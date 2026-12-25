@@ -167,7 +167,7 @@ const DOT_VERTEX = `${START}${COLORS}${MOTION}
 
         if (kind == DUST) {
             color = vec4(mix(tone(scatter.w * 2.0 - 1.0), vec3(0.6), 0.4), 1.0);
-            strength *= mix(0.6, 0.22, smoothstep(0.8, 1.4, time)) * vignette(now.xy / view);
+            strength *= mix(0.6, 0.22, smoothstep(0.8, 1.4, time)) * vignette((abs(now.xy) + 1.5 * way + radius + softness) / view); // where its tail ends
         } else {
             // Like a drop it gets wider and softer as it melts
             float melt = melted(time, home.xy);

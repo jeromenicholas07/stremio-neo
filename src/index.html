@@ -137,8 +137,9 @@
                 removeEventListener('keydown', skip, true);
                 // Paint the app behind it first, then fade over. While the graphics card is
                 // busy with that, a fade would stutter: the worker knows when it is done.
-                // A hidden window has no frames.
+                // A click doesn't wait for that, and a hidden window has no frames.
                 gone.classList.add('over');
+                gone.addEventListener('pointerdown', fade);
                 var late = setTimeout(fade, PAINT_MS);
                 requestAnimationFrame(function () {
                     requestAnimationFrame(function () {

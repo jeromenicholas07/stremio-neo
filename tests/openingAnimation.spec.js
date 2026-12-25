@@ -27,6 +27,7 @@ function open({ shell = true, search = '', opened = null, storage = true, worker
         removed: false,
         remove() { this.removed = true; },
         classList: { add: (name) => classes.push(name), contains: (name) => classes.includes(name) },
+        addEventListener(name, listener) { this[name] = listener; },
         querySelector: () => canvas,
     };
     const session = { neo_opened: opened };
@@ -148,6 +149,18 @@ describe('opening animation', () => {
         page.window.neoSplash.ready();
         page.wait(40);
         expect(page.classes).toEqual(['on', 'over', 'off']);
+    });
+
+    it('ends sooner on a click while the app is painted behind it, too', () => {
+        const page = open();
+        page.window.neoSplash.ready();
+        page.wait(1800);
+        expect(page.classes).toEqual(['on', 'over']);
+        page.splash.pointerdown();
+        expect(page.classes).toEqual(['on', 'over', 'off']);
+        page.wait(600);
+        expect(page.classes).toEqual(['on', 'over', 'off']);
+        expect(page.splash.removed).toBe(true);
     });
 
     it('follows the window\'s size, which is only known once the still logo is gone', () => {
