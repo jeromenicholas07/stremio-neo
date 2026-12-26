@@ -7,6 +7,7 @@ const { useTranslation } = require('react-i18next');
 const { usePlatform, useToast } = require('stremio/common');
 const { useServices } = require('stremio/services');
 const { IOS_EXTERNAL_PLAYERS, getExternalMediaUrl } = require('stremio/common/iosExternalPlayers');
+const magnetLink = require('stremio/common/magnetLink');
 const Option = require('./Option');
 const styles = require('./styles');
 
@@ -25,6 +26,7 @@ const OptionsMenu = ({ className, stream, playbackDevices, extraSubtitlesTracks,
             :
             [null, null];
     }, [stream]);
+    const magnetUrl = React.useMemo(() => magnetLink(stream), [stream]);
     const externalDevices = React.useMemo(() => {
         return playbackDevices.filter(({ type }) => type === 'external');
     }, [playbackDevices]);
@@ -72,6 +74,26 @@ const OptionsMenu = ({ className, stream, playbackDevices, extraSubtitlesTracks,
                 });
         }
     }, [streamingUrl, downloadUrl]);
+    const onCopyMagnetButtonClick = React.useCallback(() => {
+        navigator.clipboard.writeText(magnetUrl)
+            .then(() => {
+                toast.show({
+                    type: 'success',
+                    title: 'Copied',
+                    message: 'Magnet link was copied to your clipboard',
+                    timeout: 3000
+                });
+            })
+            .catch((e) => {
+                console.error(e);
+                toast.show({
+                    type: 'error',
+                    title: t('ERROR'),
+                    message: `Failed to copy magnet link: ${magnetUrl}`,
+                    timeout: 3000
+                });
+            });
+    }, [magnetUrl]);
     const onDownloadVideoButtonClick = React.useCallback(() => {
         if (downloadUrl || streamingUrl ) {
             platform.openExternal(downloadUrl || streamingUrl);
@@ -109,6 +131,16 @@ const OptionsMenu = ({ className, stream, playbackDevices, extraSubtitlesTracks,
                         label={t('CTX_COPY_STREAM_LINK')}
                         disabled={stream === null}
                         onClick={onCopyStreamButtonClick}
+                    />
+                    :
+                    null
+            }
+            {
+                magnetUrl !== null ?
+                    <Option
+                        icon={'magnet-link'}
+                        label={t('CTX_COPY_MAGNET_LINK')}
+                        onClick={onCopyMagnetButtonClick}
                     />
                     :
                     null
