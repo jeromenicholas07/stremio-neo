@@ -108,8 +108,9 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
                 history.same = streamKey(stream) === streamKey(item.stream) ? history.same + 1 : 0;
                 history.lookups = 0;
                 await client.act(id, 'source', forEngine(stream));
-            } else if ((failed > 0 || asked === 0) && ++history.lookups < (failed === asked ? MAX_LOOKUPS_NO_ANSWER : MAX_LOOKUPS)) {
-                // An add-on didn't answer: it may well have the file.
+            } else if ((failed > 0 || streams.length === 0) && ++history.lookups < (failed === asked ? MAX_LOOKUPS_NO_ANSWER : MAX_LOOKUPS)) {
+                // An add-on didn't answer, or had nothing at all where there
+                // was a stream before: it may well have the file.
                 wait(key, RETRY_MS);
             } else {
                 await client.act(id, 'give-up', { reason: item.reason });
@@ -248,7 +249,9 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
                 }
                 if (item.auto && item.status === 'error' && due(`retry:${item.id}`)) {
                     wait(`retry:${item.id}`, FAILED_RETRY_MS);
-                    const stream = await findStream(want, item.tried.concat(streamKey(item.stream)));
+                    const { streams } = await fetchStreams(context.addons, item.type, item.videoId);
+                    // The same file if only its link was lost.
+                    const stream = chooseReplacement(item, streams, { settings: state.settings, linkFails: false });
                     if (stream) await client.act(item.id, 'source', forEngine(stream));
                 }
                 continue;

@@ -397,6 +397,19 @@ describe('the keeper', () => {
         expect(chooseReplacement({ ...base, reason: 'removed', batch: 'x', tried: streams.map(streamKey) }, streams, { settings: DEFAULT_SETTINGS })).toBeNull();
     });
 
+    test('no streams at all is no answer either, before giving up', async () => {
+        answers.stream = { streams: [] };
+        const { calls, keeper, later } = setup({ auto: true });
+        await keeper.run();
+        later(130000);
+        await keeper.run();
+        expect(calls).toEqual([]);
+        answers.stream = { streams: [rd('Show.mkv')] };
+        later(130000);
+        await keeper.run();
+        expect(calls.map(([action]) => action)).toEqual(['source']);
+    });
+
     test('waits when an add-on didn’t answer, before giving up', async () => {
         const { calls, keeper, later } = setup({ batch: 'season:auto:tt1:1' });
         keeper.setContext({ addons: [torrentio, addon('Comet', ['stream'])] });
@@ -618,6 +631,17 @@ describe('the keeper and automatic downloads', () => {
         await test.keeper.run();
         expect(test.added()).not.toContain('tt5');
         expect(test.keeper.autoStatus()).toMatchObject({ wanted: 6, leftOut: 1 });
+    });
+
+    test('one that only lost its link goes on with the file it had', async () => {
+        const failed = have('tt1:1:1', 'error', { reason: 'expired', received: GB, name: 'Show', season: 1, episode: 1, stream: { filename: 'Show.S01E01.B.mkv', videoSize: 2 * GB } });
+        answers.stream = { streams: [rd('Show.S01E01.A.mkv'), rd('Show.S01E01.B.mkv')] };
+        const test = setup({ list: [watching('tt1', 'tt1:1:1')], items: [failed], settings: { autoEpisodes: 1 } });
+        const given = [];
+        const { act } = test.client;
+        test.client.act = async (id, action, body) => { given.push(body.stream.behaviorHints.filename); await act(id, action); };
+        await test.keeper.run();
+        expect(given).toEqual(['Show.S01E01.B.mkv']);
     });
 
     test('one the person deleted stays away', async () => {

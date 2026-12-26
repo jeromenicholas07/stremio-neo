@@ -5,6 +5,7 @@ const PropTypes = require('prop-types');
 const classnames = require('classnames');
 const { default: Icon } = require('@stremio/stremio-icons/react');
 const { useToast } = require('stremio/common');
+const { useServices } = require('stremio/services');
 const { useRouteFocused } = require('stremio-router');
 const { Button, Image, MainNavBars, ModalDialog } = require('stremio/components');
 const {
@@ -182,6 +183,7 @@ Storage.propTypes = { state: PropTypes.object, attempt: PropTypes.func };
 
 // Automatic downloads: whether they are on, and how far they are.
 const Automatic = ({ state, attempt }) => {
+    const { shell } = useServices();
     const status = useAutoStatus();
     const on = state.settings.autoEnabled;
     const toggle = () => attempt(() => downloads.setSettings({ autoEnabled: !on }));
@@ -190,7 +192,7 @@ const Automatic = ({ state, attempt }) => {
             <div className={styles['automatic-text']}>
                 <div className={styles['automatic-title']}>Automatic Downloads</div>
                 <div className={styles['automatic-status']}>
-                    {on ? autoStatusText(status, state.items) : 'Off. Turned on, Neo keeps what you’re watching on this PC, with the next episodes, starting at the top of Continue Watching.'}
+                    {on ? (shell.active ? autoStatusText(status, state.items) : 'On. The Neo app looks after them while it’s open.') : 'Off. Turned on, Neo keeps what you’re watching on this PC, with the next episodes, starting at the top of Continue Watching.'}
                 </div>
                 {
                     on && status !== null && status.leftOut > 0 ?

@@ -1,8 +1,13 @@
 // Runs the page's part of downloading (see services/downloads/keeper) while
 // Neo is open. Renders nothing.
+//
+// Only in Neo's own window. The same page in a browser reaches the same
+// download engine, but has a list and add-ons of its own: it would give up on
+// downloads it has no add-on for, and take out what isn't in its list.
 
 const React = require('react');
 const { useModelState, useProfile, withCoreSuspender } = require('stremio/common');
+const { useServices } = require('stremio/services');
 const { downloads, useDownloads, setAutoStatus } = require('stremio/services/downloads');
 const { createKeeper } = require('stremio/services/downloads/keeper');
 
@@ -30,6 +35,7 @@ async function isOffline() {
 }
 
 const DownloadsKeeper = () => {
+    const { shell } = useServices();
     const { phase, state } = useDownloads();
     const continueWatching = useModelState({ model: 'continue_watching_preview' });
     const profile = useProfile();
@@ -47,10 +53,10 @@ const DownloadsKeeper = () => {
     keeper.setContext({ addons, continueWatching: items, subtitleLanguages: [language] });
 
     React.useEffect(() => {
-        keeper.run();
+        if (shell.active) keeper.run();
     }, [state, addons, items, language]);
     React.useEffect(() => {
-        if (phase !== 'ready') return undefined;
+        if (phase !== 'ready' || !shell.active) return undefined;
         const timer = setInterval(keeper.run, EVERY_MS);
         window.addEventListener('online', keeper.run);
         return () => {
