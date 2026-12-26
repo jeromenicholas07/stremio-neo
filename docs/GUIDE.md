@@ -91,9 +91,10 @@ Under **Settings → Modern UI → Downloads** you can also let downloads finish
 
 ## 4K Enhance
 
-On Windows, the colorful **4K Enhance** button at the bottom left of a title's page makes a poor copy look better while it plays: less noise, corrected colors, sharper, scaled to 4K. Turn it on, then pick a stream as usual. It stays on for that title.
+On Windows, the colorful **4K Enhance** button at the bottom left of a title's page makes a poor copy look better while it plays: less noise, corrected colors, the camera's blur taken out, steady light, scaled to 4K. A screen filmed at an angle is cut out and straightened. Turn it on, then pick a stream as usual. It stays on for that title.
 
-- The picture is cleaned and scaled from the first frame. The color correction follows a little later, once Neo has looked at 24 moments across the whole film; the next time you play the same file it is there from the start.
+- Neo looks at 24 moments across the whole film and fits all of it to that copy: very soft ones get the most help, a good copy is only enlarged. Until then (a little after the start) it uses average settings; the next time you play the same file it is right from the first frame.
+- Only a tint that every scene has is taken out, so a film that is meant to be golden or cold stays that way.
 - Compare while you watch: **⋯ > 4K Enhance** turns it off and on.
 - It runs on the graphics card (about 15% of an RTX 5070 Ti) and needs a reasonably fast one.
 - It can't bring back detail a copy never had, and it leaves HDR video as it is.

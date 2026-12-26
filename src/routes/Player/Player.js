@@ -460,7 +460,7 @@ const Player = ({ urlParams, queryParams }) => {
         streamingServerUrl: streamingServer.baseUrl || CONSTANTS.DEFAULT_STREAMING_SERVER_URL,
         time: video.state.time,
         duration: video.state.duration,
-        onReady: () => toast.show({ type: 'success', title: '4K Enhance', message: 'Colors corrected for this copy.', timeout: 4000 }),
+        onReady: () => toast.show({ type: 'success', title: '4K Enhance', message: 'Fitted to this copy.', timeout: 4000 }),
     });
 
     const onSubtitlesSizeChanged = React.useCallback((size) => {
