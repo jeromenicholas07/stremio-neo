@@ -140,10 +140,12 @@ describe('syncSubtitles', () => {
     });
 
     it('finds the last act when the video ends on music', async () => {
-        // Nothing to hear for the last minute: its shift comes from further in.
+        // The last act is short, and music covers all but its first
+        // seconds, between two windows: its shift comes from further in.
+        const act = () => (ACTS[3][0] + ACTS[3][1]) / 1000;
         const { cues, result } = await run((cues) => ({
             recognise: async (start) => hear(cues, stepped, start).chunks
-                .filter((chunk) => chunk.start < 1030)
+                .filter((chunk) => chunk.start < act() + 19)
                 .map((chunk) => ({ ...chunk, start: chunk.start - start, end: chunk.end - start })),
         }));
         expect(within(cues, result.plan, 300)).toBeGreaterThan(0.98);
