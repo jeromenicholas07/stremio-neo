@@ -18,9 +18,26 @@ function useDownload(type, videoId) {
     return React.useSyncExternalStore(client.subscribe, () => client.find(type, videoId));
 }
 
+// How far the automatic downloads are, from the keeper: { wanted, videoIds,
+// noStream }, or null while they are off or there is nothing to download.
+let automatic = null;
+const automaticListeners = new Set();
+
+function setAutoStatus(status) {
+    automatic = status;
+    automaticListeners.forEach((listener) => listener());
+}
+
+function useAutoStatus() {
+    return React.useSyncExternalStore((listener) => {
+        automaticListeners.add(listener);
+        return () => automaticListeners.delete(listener);
+    }, () => automatic);
+}
+
 /** Whether this Neo can download at all. */
 function useDownloadsReady() {
     return React.useSyncExternalStore(client.subscribe, () => client.get().phase === 'ready');
 }
 
-module.exports = { useDownloads, useDownload, useDownloadsReady };
+module.exports = { useDownloads, useDownload, useDownloadsReady, useAutoStatus, setAutoStatus };

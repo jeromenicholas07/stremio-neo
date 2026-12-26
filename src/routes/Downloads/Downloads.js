@@ -8,7 +8,7 @@ const { useToast } = require('stremio/common');
 const { useRouteFocused } = require('stremio-router');
 const { Button, Image, MainNavBars, ModalDialog } = require('stremio/components');
 const {
-    downloads, useDownloads, removeDownload, playerLink, formatBytes, episodeLabel, percentOf, statusText, reasonText, GB,
+    downloads, useDownloads, useAutoStatus, removeDownload, playerLink, formatBytes, episodeLabel, percentOf, statusText, autoStatusText, reasonText, GB,
 } = require('stremio/services/downloads');
 const styles = require('./styles');
 
@@ -180,6 +180,28 @@ const Storage = ({ state, attempt }) => {
 
 Storage.propTypes = { state: PropTypes.object, attempt: PropTypes.func };
 
+// Automatic downloads: whether they are on, and how far they are.
+const Automatic = ({ state, attempt }) => {
+    const status = useAutoStatus();
+    const on = state.settings.autoEnabled;
+    const toggle = () => attempt(() => downloads.setSettings({ autoEnabled: !on }));
+    return (
+        <div className={styles['automatic']}>
+            <div className={styles['automatic-text']}>
+                <div className={styles['automatic-title']}>Automatic Downloads</div>
+                <div className={styles['automatic-status']}>
+                    {on ? autoStatusText(status, state.items) : 'Off. Turned on, Neo keeps everything in Continue Watching on this PC, with the next episodes, starting at the top of the list.'}
+                </div>
+            </div>
+            <Button className={classnames(styles['switch'], { [styles['on']]: on })} title={on ? 'Turn automatic downloads off' : 'Turn automatic downloads on'} aria-pressed={on} onClick={toggle}>
+                {on ? 'ON' : 'OFF'}
+            </Button>
+        </div>
+    );
+};
+
+Automatic.propTypes = { state: PropTypes.object, attempt: PropTypes.func };
+
 const Downloads = () => {
     const toast = useToast();
     // Stays loaded under a title page or the player.
@@ -212,9 +234,13 @@ const Downloads = () => {
     }, [deleteNow]);
 
     const items = state ? state.items : null;
-    // Newest title first; a show's episodes in order.
+    const automatic = useAutoStatus();
+    // What the person downloaded themselves, newest title first, then the
+    // automatic ones in the order of Continue Watching; a show's episodes in
+    // order.
     const groups = React.useMemo(() => {
         const byTitle = new Map();
+        const places = new Map((automatic ? automatic.videoIds : []).map((videoId, index) => [videoId, index]));
         (items || []).forEach((item) => {
             const key = `${item.type}:${item.metaId}`;
             byTitle.set(key, (byTitle.get(key) || []).concat(item));
@@ -223,14 +249,16 @@ const Downloads = () => {
             key,
             entries: entries.sort((a, b) => (a.season || 0) - (b.season || 0) || (a.episode || 0) - (b.episode || 0)),
             newest: Math.max(...entries.map((item) => item.addedAt)),
-        })).sort((a, b) => b.newest - a.newest);
-    }, [items]);
+            place: entries.every((item) => item.auto) ? Math.min(...entries.map((item) => places.has(item.videoId) ? places.get(item.videoId) : places.size)) : -1,
+        })).sort((a, b) => a.place - b.place || b.newest - a.newest);
+    }, [items, automatic]);
 
     return (
         <MainNavBars className={styles['downloads-container']} route={'downloads'}>
             <div className={styles['downloads-content']} data-scroll-container>
                 <h1 className={styles['page-title']}>Downloads</h1>
                 {phase === 'ready' ? <Storage state={state} attempt={attempt} /> : null}
+                {phase === 'ready' ? <Automatic state={state} attempt={attempt} /> : null}
                 {groups.map(({ key, entries }) => <DownloadGroup key={key} entries={entries} onPlay={onPlay} onAct={onAct} onActAll={onActAll} onDelete={onDelete} />)}
                 {
                     phase === 'ready' && groups.length === 0 ?

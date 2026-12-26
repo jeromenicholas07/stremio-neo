@@ -2,18 +2,29 @@
 // engine doesn't. While Neo is open it gives the engine
 //   - a fresh link when one expired, or the next stream when one failed,
 //   - the details and subtitles for watching with no internet,
-//   - the automatic downloads.
+//   - the automatic downloads, in the order of Continue Watching.
 
 const { getPlayableAutoPickSettings, getDefaultAutoPickSettings } = require('../../common/autoPick');
 const { fetchStreams, rankStreams, streamKey, forEngine } = require('./streams');
 const { fetchMeta, fetchSubtitles } = require('./details');
-const { findAutoDownloads, allowedStreams } = require('./auto');
+const { listWanted, allowedStreams, readDismissed } = require('./auto');
 
 const MINUTE = 60 * 1000;
 const RETRY_MS = 2 * MINUTE;
 const DETAILS_RETRY_MS = 5 * MINUTE;
 const SUBTITLES_RETRY_MS = 10 * MINUTE;
 const AUTO_EVERY_MS = 30 * MINUTE;
+const META_KEPT_MS = 6 * 60 * MINUTE;
+const NO_STREAM_RETRY_MS = 3 * 60 * MINUTE;
+const NO_ANSWER_RETRY_MS = 5 * MINUTE;
+const FAILED_RETRY_MS = 6 * 60 * MINUTE;
+// Automatic downloads the engine has to do at any time. It takes them in the
+// order they were added, so with few there a change in the list counts soon.
+// More when they carry on after Neo closes: nobody adds any then.
+const QUEUED_AHEAD = 4;
+const QUEUED_AHEAD_CLOSING = 20;
+// Between these, whatever else needs the add-ons gets a turn.
+const LOOKUPS_IN_A_ROW = 8;
 // The same file under a fresh link this often without a byte more: it is the
 // file, not the link.
 const MAX_SAME_LINK = 3;
@@ -40,7 +51,7 @@ function chooseReplacement(item, streams, { settings, linkFails }) {
     // One the person picked by hand is theirs to replace.
     if (!item.auto && !item.batch) return null;
     const tried = item.tried.concat(current);
-    if (item.auto) return allowedStreams(streams, item.metaId, settings, tried)[0] || null;
+    if (item.auto) return allowedStreams(streams, item, settings, tried)[0] || null;
     const quality = /^season:(720p|1080p):/.exec(item.batch);
     const ranked = rankStreams(streams, getPlayableAutoPickSettings(item.type, item.metaId) || getDefaultAutoPickSettings(), {
         tried, anySource: true, quality: quality ? quality[1] : undefined,
@@ -49,13 +60,30 @@ function chooseReplacement(item, streams, { settings, linkFails }) {
     return (group && ranked.find((stream) => stream.behaviorHints && stream.behaviorHints.bingeGroup === group)) || ranked[0] || null;
 }
 
-function createKeeper({ client, now = Date.now, isOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false }) {
+const TO_DO = ['queued', 'downloading', 'waiting', 'needs-stream'];
+const waitsForRoom = (item) => item.status === 'waiting' && (item.reason === 'limit' || item.reason === 'floor');
+// Only in the list so far: nothing is lost by taking it out.
+const notStarted = (item) => item.auto && TO_DO.includes(item.status) && item.status !== 'downloading' && !(item.received > 0);
+
+/**
+ * @param {{ client: object, now?: () => number, isOnline?: () => boolean,
+ *   onAutoStatus?: (status: object) => void }} options - `onAutoStatus` is told
+ *   how far the automatic downloads are, for the Downloads page
+ */
+function createKeeper({ client, now = Date.now, isOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false, onAutoStatus = () => { /* nobody looks */ } }) {
     let context = { addons: [], continueWatching: [], subtitleLanguages: [] };
     let running = false;
     let again = false;
     const notBefore = new Map();
     const links = new Map();
     let autoSignature = null;
+    let wanted = [];
+    const metas = new Map();
+    const withoutStream = new Set();
+    // Watched here. Continue Watching may not have moved on yet when the engine
+    // removes one of these to make room.
+    const watched = new Set();
+    let autoStatus = null;
 
     const due = (key) => !(notBefore.get(key) > now());
     const wait = (key, ms) => notBefore.set(key, now() + ms);
@@ -109,23 +137,124 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
         }
     }
 
-    async function queueAutomatic() {
-        const { state } = client.get();
-        if (!state.settings.autoEnabled || context.addons.length === 0) {
-            autoSignature = null;
-            return;
-        }
-        const { autoShows, autoEpisodes, autoMaxQuality, autoMinSeeders, autoMaxEpisodeBytes } = state.settings;
+    // Details change rarely, and the whole list needs them each time.
+    async function cachedMeta(type, id) {
+        const key = `${type}:${id}`;
+        const kept = metas.get(key);
+        if (kept && now() - kept.at < META_KEPT_MS) return kept.meta;
+        const meta = await fetchMeta(context.addons, type, id);
+        if (meta) metas.set(key, { at: now(), meta: { name: meta.name, releaseInfo: meta.releaseInfo, videos: meta.videos } });
+        return meta;
+    }
+
+    const isOn = () => client.get().state.settings.autoEnabled;
+
+    function reportAutomatic() {
+        const next = !isOn() || wanted.length === 0 ? null : {
+            wanted: wanted.length,
+            videoIds: wanted.map(({ videoId }) => videoId),
+            noStream: wanted.filter(({ videoId }) => withoutStream.has(videoId)).length,
+        };
+        if (JSON.stringify(next) === JSON.stringify(autoStatus)) return;
+        autoStatus = next;
+        onAutoStatus(next);
+    }
+
+    // What there should be, looked at when Continue Watching or the settings
+    // change, and now and then for new episodes.
+    async function updateWanted() {
+        const { settings } = client.get().state;
         const signature = JSON.stringify([
-            context.continueWatching.slice(0, autoShows).map((item) => [item._id, item.deepLinks, item.progress >= 90]),
-            autoShows, autoEpisodes, autoMaxQuality, autoMinSeeders, autoMaxEpisodeBytes,
+            context.continueWatching.map((item) => [item._id, item.deepLinks && item.deepLinks.metaDetailsStreams, item.progress >= 90]),
+            settings.autoEpisodes, settings.autoMaxQuality, settings.autoMinSeeders, settings.autoMaxEpisodeBytes, settings.autoMaxMovieBytes,
         ]);
         if (signature === autoSignature && !due('auto')) return;
+        const dismissed = new Set(readDismissed());
+        const { wanted: found, unknown } = await listWanted({ items: context.continueWatching, settings, fetchMeta: cachedMeta, now: now() });
+        // Other settings may allow a stream the last ones didn't.
+        if (autoSignature !== null && signature !== autoSignature) withoutStream.forEach((videoId) => notBefore.delete(`none:${videoId}`));
         autoSignature = signature;
-        wait('auto', AUTO_EVERY_MS);
-        const items = await findAutoDownloads({ items: context.continueWatching, addons: context.addons, state, now: now() });
-        // The switch may have been turned off while looking.
-        if (items.length > 0 && client.get().state.settings.autoEnabled) await client.add(items);
+        wait('auto', unknown.size > 0 ? NO_ANSWER_RETRY_MS : AUTO_EVERY_MS);
+        wanted = found.filter(({ videoId }) => !dismissed.has(videoId));
+
+        // Watched elsewhere, or no longer in the list. What is on the disk stays.
+        const videoIds = new Set(wanted.map(({ videoId }) => videoId));
+        for (const item of client.get().state.items.filter(notStarted)) {
+            if (!videoIds.has(item.videoId) && !unknown.has(item.metaId)) await client.remove(item.id);
+        }
+    }
+
+    // One lookup for an automatic download. null: none it may use, for now.
+    async function findStream({ type, metaId, videoId }, tried) {
+        const { streams, failed } = await fetchStreams(context.addons, type, videoId);
+        const [stream] = allowedStreams(streams, { type, metaId }, client.get().state.settings, tried);
+        if (stream) {
+            withoutStream.delete(videoId);
+            return stream;
+        }
+        withoutStream.add(videoId);
+        wait(`none:${videoId}`, failed > 0 ? NO_ANSWER_RETRY_MS : NO_STREAM_RETRY_MS);
+        return null;
+    }
+
+    /**
+     * Keeps the engine supplied from the top of the list.
+     * @returns {Promise<boolean>} whether there is more to look up right away
+     */
+    async function fillQueue() {
+        const rank = new Map(wanted.map(({ videoId }, index) => [videoId, index]));
+        let lookups = 0;
+        for (const [index, want] of wanted.entries()) {
+            // Turned off while looking.
+            if (!isOn()) return false;
+            const { state } = client.get();
+            const item = state.items.find((candidate) => candidate.type === want.type && candidate.videoId === want.videoId);
+            const lower = state.items.filter((candidate) => notStarted(candidate) && rank.get(candidate.videoId) > index);
+            if (item) {
+                // The space goes to the top of the list, so nothing below this
+                // one may take it; unless this one can never fit.
+                if (waitsForRoom(item) && !(item.size >= state.settings.limitBytes)) {
+                    for (const { id } of lower) await client.remove(id);
+                    return false;
+                }
+                if (item.auto && item.status === 'error' && due(`retry:${item.id}`)) {
+                    wait(`retry:${item.id}`, FAILED_RETRY_MS);
+                    const stream = await findStream(want, item.tried.concat(streamKey(item.stream)));
+                    if (stream) await client.act(item.id, 'source', forEngine(stream));
+                }
+                continue;
+            }
+            if (watched.has(want.videoId) || !due(`none:${want.videoId}`)) continue;
+
+            const ahead = state.settings.keepRunning ? QUEUED_AHEAD_CLOSING : QUEUED_AHEAD;
+            const before = state.items.filter((candidate) => candidate.auto && TO_DO.includes(candidate.status) && !waitsForRoom(candidate) && !lower.includes(candidate));
+            if (before.length >= ahead) return false;
+            if (++lookups > LOOKUPS_IN_A_ROW) return true;
+            const stream = await findStream(want);
+            if (!stream) continue;
+            // The engine goes by the order they were added in: these get their
+            // turn again further down.
+            for (const { id } of lower) await client.remove(id);
+            await client.add([{ ...want, auto: true, ...forEngine(stream) }]);
+        }
+        return false;
+    }
+
+    async function queueAutomatic() {
+        client.get().state.items.filter((item) => item.watchedAt).forEach((item) => watched.add(item.videoId));
+        // An empty list says nothing: it is also what there is just after Neo
+        // opens, and while signing in.
+        if (!isOn() || context.addons.length === 0 || context.continueWatching.length === 0) {
+            autoSignature = null;
+            wanted = [];
+            reportAutomatic();
+            return;
+        }
+        await updateWanted();
+        reportAutomatic();
+        const more = await fillQueue();
+        reportAutomatic();
+        if (more) again = true;
     }
 
     /** Look at everything once. Called whenever the engine's state changes. */
@@ -154,6 +283,7 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
     return {
         run,
         setContext(next) { context = { ...context, ...next }; },
+        autoStatus: () => autoStatus,
     };
 }
 

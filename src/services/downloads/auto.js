@@ -1,15 +1,25 @@
-// Automatic downloads: the next episodes of the shows at the top of Continue
-// Watching, for people who stream over P2P. Anyone whose streams come from a
-// debrid service is left alone, because Auto-Pick's best stream for the
-// episode is then a direct link.
+// Automatic downloads: everything in Continue Watching, from the top of the
+// list down, each show with its next episodes. keeper.js hands them to the
+// engine in that order, until the space for downloads is used up.
+//
+// A film or episode with a debrid stream is only ever downloaded from there.
+// P2P shows the person's IP address to others, so it is left to people who
+// stream that way.
 
 const { getPlayableAutoPickSettings, getDefaultAutoPickSettings } = require('../../common/autoPick');
-const { sortEpisodes, upNext } = require('../../common/nextEpisodes');
-const { fetchMeta } = require('./details');
-const { fetchStreams, rankStreams, isTorrent, forEngine } = require('./streams');
+const { WATCHED_PERCENT, videoIdOf, sortEpisodes, upNext } = require('../../common/nextEpisodes');
+const { rankStreams, isTorrent } = require('./streams');
+const { yearOf } = require('./format');
 
 const DISMISSED_KEY = 'neo_downloads_dismissed';
 const MAX_DISMISSED = 300;
+// Titles whose details are looked up at the same time.
+const AT_ONCE = 5;
+
+// How add-ons mark a debrid service's streams: [RD+], [AD download], [TB⚡]…
+const DEBRID_NAME = /\[(?:rd|ad|pm|dl|tb|oc|ed|putio)\b[^\]]*\]|debrid/i;
+// The service has to fetch these first, which can take hours or fail.
+const UNCACHED_NAME = /\[[a-z]{2,5}[\s-]?(?:download|dl)\]/i;
 
 function readDismissed() {
     try {
@@ -27,57 +37,59 @@ function dismiss(videoId) {
     } catch { /* storage full: it may come back */ }
 }
 
-/** Which stream an automatic download may use; [] when there is none. */
-function allowedStreams(streams, metaId, settings, tried) {
-    return rankStreams(streams, getPlayableAutoPickSettings('series', metaId) || getDefaultAutoPickSettings(), {
+/** The streams an automatic download may use, best first. */
+function allowedStreams(streams, { type, metaId }, settings, tried) {
+    const autoPick = getPlayableAutoPickSettings(type, metaId) || getDefaultAutoPickSettings();
+    const debrid = rankStreams(streams, autoPick).some((stream) => !isTorrent(stream))
+        || streams.some((stream) => !isTorrent(stream) && DEBRID_NAME.test(stream.name || ''));
+    const allowed = rankStreams(debrid ? streams.filter((stream) => !isTorrent(stream)) : streams, autoPick, {
         tried,
-        torrentsOnly: true,
         quality: settings.autoMaxQuality,
         minSeeders: settings.autoMinSeeders,
-        maxBytes: settings.autoMaxEpisodeBytes,
+        maxBytes: type === 'series' ? settings.autoMaxEpisodeBytes : settings.autoMaxMovieBytes,
     });
+    const uncached = (stream) => UNCACHED_NAME.test(stream.name || '');
+    return allowed.filter((stream) => !uncached(stream)).concat(allowed.filter(uncached));
 }
+
+const isFinished = (item) => typeof item.progress === 'number' && item.progress >= WATCHED_PERCENT;
 
 /**
- * What to add now.
+ * Every film and episode there should be, the most important first: for each
+ * title from the top of the list, what the person is on and then what follows.
  *
- * @param {{ items: Array, addons: Array, state: object, now?: number }} input -
- *   `items`: Continue Watching, top first; `state`: the engine's
- * @returns {Promise<Array>} for the engine's `add`
+ * @param {{ items: Array, settings: object, now?: number,
+ *   fetchMeta: (type: string, id: string) => Promise<object|null> }} input -
+ *   `items`: Continue Watching, top first; `settings`: the engine's
+ * @returns {Promise<{ wanted: Array, unknown: Set<string> }>} `unknown`: shows
+ *   whose episodes couldn't be looked up
  */
-async function findAutoDownloads({ items, addons, state, now = Date.now() }) {
-    const { settings } = state;
-    const dismissed = new Set(readDismissed());
-    const have = new Set(state.items.map((item) => item.videoId));
+async function listWanted({ items, settings, fetchMeta, now = Date.now() }) {
+    const titles = items.filter((item) => item && (item.type === 'movie' ? !isFinished(item) : item.type === 'series' && videoIdOf(item)));
     const wanted = [];
-    for (const item of items.filter((entry) => entry && entry.type === 'series').slice(0, settings.autoShows)) {
-        const meta = await fetchMeta(addons, 'series', item._id);
-        if (!meta) continue;
-        const episodes = upNext(item, sortEpisodes(meta.videos), settings.autoEpisodes)
-            .filter((video) => !(Date.parse(video.released) > now));
-        for (const video of episodes) {
-            if (have.has(video.id) || dismissed.has(video.id)) continue;
-            const { streams } = await fetchStreams(addons, 'series', video.id);
-            const autoPick = getPlayableAutoPickSettings('series', item._id) || getDefaultAutoPickSettings();
-            const [best] = rankStreams(streams, autoPick);
-            // Streams from a debrid service: no need for a copy.
-            if (!best || !isTorrent(best)) continue;
-            const [stream] = allowedStreams(streams, item._id, settings);
-            if (!stream) continue;
-            wanted.push({
-                type: 'series',
-                metaId: item._id,
-                videoId: video.id,
-                name: meta.name,
-                title: video.title,
-                season: video.season,
-                episode: video.episode,
-                auto: true,
-                ...forEngine(stream),
-            });
-        }
+    const unknown = new Set();
+    for (let start = 0; start < titles.length; start += AT_ONCE) {
+        const some = titles.slice(start, start + AT_ONCE);
+        const metas = await Promise.all(some.map((item) => fetchMeta(item.type, item._id)));
+        some.forEach((item, index) => {
+            const meta = metas[index];
+            if (item.type === 'movie') {
+                wanted.push({ type: 'movie', metaId: item._id, videoId: item._id, name: (meta && meta.name) || item.name, year: yearOf(meta && meta.releaseInfo) });
+                return;
+            }
+            if (!meta) {
+                unknown.add(item._id);
+                return;
+            }
+            const count = settings.autoEpisodes + (isFinished(item) ? 0 : 1);
+            upNext(item, sortEpisodes(meta.videos), count)
+                .filter((video) => !(Date.parse(video.released) > now))
+                .forEach((video) => wanted.push({
+                    type: 'series', metaId: item._id, videoId: video.id, name: meta.name, title: video.title, season: video.season, episode: video.episode,
+                }));
+        });
     }
-    return wanted;
+    return { wanted, unknown };
 }
 
-module.exports = { findAutoDownloads, allowedStreams, dismiss, readDismissed };
+module.exports = { listWanted, allowedStreams, dismiss, readDismissed };

@@ -20,7 +20,7 @@ the default folder could land inside OneDrive.
 **Goal**
 - Download any film, episode or whole season and watch it with no internet,
   for example on a flight.
-- For people without Real-Debrid, fetch the next episodes automatically.
+- Fetch what the person is watching, and the next episodes, automatically.
 - Stay inside a disk limit.
 
 **Base.** Branch from the launcher fix, `claude/launcher-origin-lock`, which
@@ -140,11 +140,20 @@ the title, episode list and next episode come from disk. An item is marked
 
 ### Auto-download
 
-- **What:** the next 2 episodes of the 3 shows at the top of Continue Watching.
-- **When:** only if Auto-Pick's best stream for that episode is P2P. Anyone
-  whose streams come from Real-Debrid is skipped without any detection.
-- **Which file:** Auto-Pick's order, limited to 1080p, at least 5 seeders and
-  the size limits above.
+Changed on 2026-12-26. Until then it was for people without a debrid service
+only: anyone with one was skipped, and so were films and all but 3 shows.
+
+- **What:** everything in Continue Watching: films, and for each show the
+  episode the person is on plus the next 2.
+- **Order:** the top of the list first, each show with its next episodes before
+  the title below it. The page (`keeper.js`) gives the engine a few at a time,
+  so a title that moves to the top goes before whatever hasn't started. Ones the
+  person asked for themselves always go first.
+- **Which file:** Auto-Pick's order, limited to 1080p and the size limits above.
+  A title that has a debrid stream is only downloaded from there, never over
+  P2P; what the service still has to fetch comes last. P2P needs 5 seeders.
+- **Space:** once the next one in the order doesn't fit, nothing below it starts.
+  Unwatched downloads are never removed for it.
 - **Bandwidth:** every download, not only automatic ones, pauses while anything
   is streaming from the internet, and carries on while a downloaded file is
   playing. Stremio's server goes on fetching a torrent nobody reads, so a held
@@ -192,8 +201,8 @@ the title, episode list and next episode come from disk. An item is marked
 - Move the next-episode logic out of Skip Intro so all features share it.
 - Settings → Modern UI → Downloads: on/off, limit, folder, quality, episodes
   ahead, subtitle languages, remove after watching.
-- **Done when:** finishing an episode queues the right next one, a
-  Real-Debrid account queues nothing, and a tiny limit is never exceeded.
+- **Done when:** finishing an episode queues the right next one, and a tiny
+  limit is never exceeded.
 
 ### 5. Carry on after closing Neo
 - Optional switch: when the window closes with items queued, finish them from a

@@ -1,10 +1,10 @@
 // The page's side of downloads: finding streams, planning seasons, automatic
 // downloads, and keeping the engine supplied.
 const { createClient } = require('../src/services/downloads/client');
-const { fetchStreams, rankStreams, isDownloadable, torrentOf, forEngine, streamKey, serves } = require('../src/services/downloads/streams');
+const { fetchStreams, rankStreams, isDownloadable, isTorrent, torrentOf, forEngine, streamKey, serves } = require('../src/services/downloads/streams');
 const { findSeason, planSeason } = require('../src/services/downloads/season');
 const { fetchSubtitles, languageCode } = require('../src/services/downloads/details');
-const { findAutoDownloads } = require('../src/services/downloads/auto');
+const { listWanted, allowedStreams, dismiss } = require('../src/services/downloads/auto');
 const { createKeeper, chooseReplacement } = require('../src/services/downloads/keeper');
 const { playerLink, isDownloadedCopy, neighboursUrl } = require('../src/services/downloads/play');
 const { formatBytes, statusText } = require('../src/services/downloads/format');
@@ -35,6 +35,9 @@ const rd = (name, { quality = '1080p', size = 2, group = `rd|${quality}` } = {})
     url: `https://torrentio.example/resolve/realdebrid/KEY123/${name}`,
     behaviorHints: { bingeGroup: group, filename: name, videoSize: size * GB },
 });
+
+const stored = new Map();
+global.localStorage = { getItem: (key) => (stored.has(key) ? stored.get(key) : null), setItem: (key, value) => { stored.set(key, value); }, removeItem: (key) => { stored.delete(key); }, clear: () => stored.clear() };
 
 let answers;
 let asked;
@@ -82,10 +85,10 @@ describe('streams', () => {
         answers.stream = { streams: [p2p('a', { quality: '4k', size: 20 }), p2p('b'), rd('Show.mkv'), p2p('c', { quality: '720p', size: 1 })] };
         const { streams } = await fetchStreams([torrentio], 'series', 'tt1:1:1');
         expect(rankStreams(streams, autoPick)[0].name).toContain('[RD+]');
-        const upTo1080 = rankStreams(streams, autoPick, { quality: '1080p', torrentsOnly: true });
+        const upTo1080 = rankStreams(streams.filter(isTorrent), autoPick, { quality: '1080p' });
         expect(upTo1080.map((stream) => stream.infoHash[0])).toEqual(['b', 'c']);
-        expect(rankStreams(streams, autoPick, { quality: '1080p', torrentsOnly: true, tried: [streamKey(streams[1])] })[0].infoHash[0]).toBe('c');
-        expect(rankStreams(streams, autoPick, { torrentsOnly: true, quality: '1080p', maxBytes: 1.5 * GB })[0].infoHash[0]).toBe('c');
+        expect(rankStreams(streams.filter(isTorrent), autoPick, { quality: '1080p', tried: [streamKey(streams[1])] })[0].infoHash[0]).toBe('c');
+        expect(rankStreams(streams.filter(isTorrent), autoPick, { quality: '1080p', maxBytes: 1.5 * GB })[0].infoHash[0]).toBe('c');
     });
 
     test('the engine and the page name a stream the same way', async () => {
@@ -156,30 +159,83 @@ describe('subtitles', () => {
     });
 });
 
-describe('automatic downloads', () => {
-    const watching = (id, videoId, progress = 20) => ({ _id: id, type: 'series', progress, deepLinks: { metaDetailsStreams: `#/detail/series/${id}/${encodeURIComponent(videoId)}` } });
-    const state = (settings, items = []) => ({ settings: { ...DEFAULT_SETTINGS, autoEnabled: true, ...settings }, items });
-    beforeEach(() => {
-        answers['meta/series/tt1'] = { meta: { name: 'Show', videos: [
-            ...videos(3), { id: 'tt1:1:4', season: 1, episode: 4, released: '2099-01-01T00:00:00.000Z' }, { id: 'tt1:0:1', season: 0, episode: 1 },
-        ] } };
+// A Continue Watching item, as Stremio's core gives it.
+const watching = (id, videoId, progress = 20) => ({
+    _id: id, type: 'series', name: `Show ${id}`, progress, deepLinks: { metaDetailsStreams: `#/detail/series/${id}/${encodeURIComponent(videoId)}` },
+});
+const film = (id, progress = 40) => ({ _id: id, type: 'movie', name: `Film ${id}`, progress, deepLinks: { metaDetailsStreams: `#/detail/movie/${id}/${id}` } });
+const uncached = (name, options) => ({ ...rd(name, options), name: `[RD download] Torrentio\n${(options && options.quality) || '1080p'}` });
+
+describe('what automatic downloads should have', () => {
+    const settings = { ...DEFAULT_SETTINGS, autoEpisodes: 2 };
+    const show = (id, count) => ({ name: `Show ${id}`, videos: Array.from({ length: count }, (_, index) => ({ id: `${id}:1:${index + 1}`, season: 1, episode: index + 1, title: `Part ${index + 1}` })) });
+    const metas = { tt1: show('tt1', 5), tt2: { name: 'Film tt2', releaseInfo: '2010' }, tt3: show('tt3', 5) };
+    const fetchMeta = async (type, id) => metas[id] || null;
+    const ids = (list) => list.map(({ videoId }) => videoId);
+
+    test('everything in Continue Watching from the top: what you are on, then the next episodes', async () => {
+        const { wanted } = await listWanted({ items: [watching('tt1', 'tt1:1:2'), film('tt2'), watching('tt3', 'tt3:1:1', 95)], settings, fetchMeta });
+        // tt3's first episode is finished, so it is up to the second.
+        expect(ids(wanted)).toEqual(['tt1:1:2', 'tt1:1:3', 'tt1:1:4', 'tt2', 'tt3:1:2', 'tt3:1:3']);
+        expect(wanted[0]).toMatchObject({ type: 'series', metaId: 'tt1', name: 'Show tt1', title: 'Part 2', season: 1, episode: 2 });
+        expect(wanted[3]).toMatchObject({ type: 'movie', metaId: 'tt2', name: 'Film tt2', year: '2010' });
     });
 
-    test('the next two episodes, over P2P', async () => {
-        answers.stream = { streams: [p2p('a', { quality: '4k', size: 4 }), p2p('b', { seeders: 2 }), p2p('c', { size: 9 }), p2p('d', { size: 3 })] };
-        const found = await findAutoDownloads({ items: [watching('tt1', 'tt1:1:1', 95)], addons: [cinemeta, torrentio], state: state() });
-        expect(found.map(({ videoId, stream, auto }) => [videoId, stream.infoHash[0], auto])).toEqual([['tt1:1:2', 'd', true], ['tt1:1:3', 'd', true]]);
-        expect(found[0]).toMatchObject({ name: 'Show', title: 'Part 2', season: 1, episode: 2, metaId: 'tt1' });
+    test('more than ten titles, whatever the old number of shows says', async () => {
+        const items = Array.from({ length: 40 }, (_, index) => film(`tt9${index}`));
+        const { wanted } = await listWanted({ items, settings: { ...settings, autoShows: 3 }, fetchMeta });
+        expect(wanted).toHaveLength(40);
     });
 
-    test('nothing when the best stream is a debrid one, already there, or not out yet', async () => {
-        answers.stream = { streams: [p2p('a'), rd('Show.mkv')] };
-        const input = { items: [watching('tt1', 'tt1:1:1')], addons: [cinemeta, torrentio] };
-        expect(await findAutoDownloads({ ...input, state: state() })).toEqual([]);
-        answers.stream = { streams: [p2p('a')] };
-        expect(await findAutoDownloads({ ...input, state: state({}, [{ videoId: 'tt1:1:1' }, { videoId: 'tt1:1:2' }]) })).toEqual([]);
-        const last = await findAutoDownloads({ ...input, items: [watching('tt1', 'tt1:1:3', 95)], state: state() });
-        expect(last).toEqual([]);
+    test('leaves out what isn’t out yet, what was finished, and other kinds of titles', async () => {
+        metas.tt4 = { name: 'Show tt4', videos: [
+            { id: 'tt4:0:1', season: 0, episode: 1 }, { id: 'tt4:1:1', season: 1, episode: 1 }, { id: 'tt4:1:2', season: 1, episode: 2, released: '2099-01-01T00:00:00.000Z' },
+        ] };
+        const { wanted } = await listWanted({ items: [watching('tt4', 'tt4:1:1'), film('tt2', 97), { _id: 'yt1', type: 'channel', deepLinks: {} }, null], settings, fetchMeta });
+        expect(ids(wanted)).toEqual(['tt4:1:1']);
+    });
+
+    test('says which shows it couldn’t look up, instead of taking them for finished', async () => {
+        const { wanted, unknown } = await listWanted({ items: [watching('tt404', 'tt404:1:1'), film('tt2')], settings, fetchMeta });
+        expect(ids(wanted)).toEqual(['tt2']);
+        expect(Array.from(unknown)).toEqual(['tt404']);
+    });
+});
+
+describe('which stream an automatic download uses', () => {
+    const choose = async (streams, { settings, tried } = {}) => {
+        answers.stream = { streams };
+        const found = await fetchStreams([torrentio], 'series', 'tt1:1:1');
+        return allowedStreams(found.streams, { type: 'series', metaId: 'tt1' }, { ...DEFAULT_SETTINGS, ...settings }, tried).map((stream) => stream.behaviorHints.filename);
+    };
+
+    test('a debrid one, as Auto-Pick ranks them, inside the quality and size chosen', async () => {
+        expect(await choose([rd('Huge.4K.mkv', { quality: '4k', size: 4 }), rd('Big.mkv', { size: 9 }), rd('Good.mkv'), rd('Small.mkv', { quality: '720p', size: 1 })])).toEqual(['Good.mkv', 'Small.mkv']);
+    });
+
+    test('never P2P for a title that has a debrid stream, even when none of those is allowed', async () => {
+        expect(await choose([p2p('a'), rd('Good.mkv')])).toEqual(['Good.mkv']);
+        expect(await choose([p2p('a'), rd('Big.mkv', { size: 30 })])).toEqual([]);
+        expect(await choose([p2p('a'), rd('Only.4K.mkv', { quality: '4k' })])).toEqual([]);
+    });
+
+    test('what the debrid service still has to fetch comes after everything it has', async () => {
+        expect(await choose([uncached('New.mkv'), rd('Small.mkv', { quality: '480p', size: 1 })])).toEqual(['Small.mkv', 'New.mkv']);
+    });
+
+    test('P2P for people who stream over P2P, with enough seeders', async () => {
+        expect(await choose([p2p('a', { quality: '4k', size: 4 }), p2p('b', { seeders: 2 }), p2p('c', { size: 9 }), p2p('d', { size: 3 })])).toEqual(['Show.d.0.1080p.mkv']);
+    });
+
+    test('few seeders don’t matter for a file the debrid service has', async () => {
+        const quiet = { ...rd('Good.mkv'), title: 'Good.mkv\n👤 0 💾 2 GB' };
+        expect(await choose([quiet])).toEqual(['Good.mkv']);
+    });
+
+    test('films have a limit of their own', () => {
+        const stream = { ...rd('Film.mkv', { size: 12 }), description: '💾 12 GB', addonName: 'Torrentio' };
+        expect(allowedStreams([stream], { type: 'movie', metaId: 'tt2' }, DEFAULT_SETTINGS)).toHaveLength(1);
+        expect(allowedStreams([stream], { type: 'series', metaId: 'tt1' }, DEFAULT_SETTINGS)).toHaveLength(0);
     });
 });
 
@@ -264,20 +320,176 @@ describe('the keeper', () => {
         await keeper.run();
         expect(calls).toEqual([['meta', 'Show'], ['subtitles', { subtitles: [{ lang: 'eng', url: 'https://s.example/en', others: [] }] }]]);
     });
+});
 
-    test('looks for automatic downloads only when the switch is on, and once per list', async () => {
-        answers['meta/series/tt1'] = { meta: { name: 'Show', videos: videos(3) } };
-        answers.stream = { streams: [p2p('a')] };
-        const watching = [{ _id: 'tt1', type: 'series', progress: 0, deepLinks: { metaDetailsStreams: '#/detail/series/tt1/tt1%3A1%3A2' } }];
-        const off = setup({ status: 'done' });
-        off.keeper.setContext({ continueWatching: watching });
+describe('the keeper and automatic downloads', () => {
+    // An engine that only keeps its list; tests move the downloads on.
+    function setup({ settings, items = [], list } = {}) {
+        const calls = [];
+        let made = 0;
+        const state = { settings: { ...DEFAULT_SETTINGS, autoEnabled: true, limitBytes: 200 * GB, ...settings }, items };
+        const client = {
+            get: () => ({ phase: 'ready', state }),
+            refresh: async () => { /* already current */ },
+            add: async (added) => {
+                added.forEach((input) => {
+                    calls.push(['add', input.videoId]);
+                    state.items = state.items.concat({ ...have(input.videoId, 'queued'), ...input, id: `new${++made}`, tried: [], stream: input.stream });
+                });
+            },
+            remove: async (id) => {
+                calls.push(['remove', state.items.find((item) => item.id === id).videoId]);
+                state.items = state.items.filter((item) => item.id !== id);
+            },
+            act: async (id, action) => {
+                calls.push([action, state.items.find((item) => item.id === id).videoId]);
+                if (action === 'source') state.items = state.items.map((item) => (item.id === id ? { ...item, status: 'queued' } : item));
+            },
+            saveMeta: async () => { /* not looked at here */ },
+        };
+        let time = Date.parse('2026-12-26T12:00:00Z');
+        const keeper = createKeeper({ client, now: () => time });
+        keeper.setContext({ addons: [torrentio, cinemeta], subtitleLanguages: ['eng'], continueWatching: list || [] });
+        const set = (videoId, patch) => { state.items = state.items.map((item) => (item.videoId === videoId ? { ...item, ...patch } : item)); };
+        return { calls, keeper, state, set, later: (ms) => { time += ms; }, added: () => calls.filter(([action]) => action === 'add').map(([, id]) => id) };
+    }
+    const have = (videoId, status, patch) => ({
+        id: `id-${videoId}`, type: 'series', metaId: videoId.split(':')[0], videoId, status, reason: null, auto: true, batch: null, received: 0, tried: [], hasDetails: true,
+        subtitles: [], subtitlesChecked: true, kind: 'direct', stream: { filename: `${videoId}.mkv` }, ...patch,
+    });
+    const finish = (test) => (id) => test.set(id, { status: 'done', received: 2 * GB });
+    beforeEach(() => {
+        localStorage.clear();
+        ['tt1', 'tt2', 'tt3'].forEach((id) => {
+            answers[`meta/series/${id}`] = { meta: { name: `Show ${id}`, videos: Array.from({ length: 6 }, (_, index) => ({ id: `${id}:1:${index + 1}`, season: 1, episode: index + 1 })) } };
+        });
+        answers['meta/movie/tt5'] = { meta: { name: 'Film', releaseInfo: '2010' } };
+        answers.stream = { streams: [p2p('a'), rd('Show.mkv')] };
+    });
+    const list = [watching('tt1', 'tt1:1:1'), film('tt5'), watching('tt2', 'tt2:1:3')];
+    const order = ['tt1:1:1', 'tt1:1:2', 'tt1:1:3', 'tt5', 'tt2:1:3', 'tt2:1:4', 'tt2:1:5'];
+
+    test('nothing while the switch is off', async () => {
+        const off = setup({ settings: { autoEnabled: false }, list });
         await off.keeper.run();
+        expect(off.calls).toEqual([]);
         expect(asked).toEqual([]);
-        const on = setup({ status: 'done' }, { autoEnabled: true });
-        on.keeper.setContext({ continueWatching: watching });
-        await on.keeper.run();
-        await on.keeper.run();
-        expect(on.calls.map(([action, items]) => [action, items.map(({ videoId }) => videoId)])).toEqual([['add', ['tt1:1:2', 'tt1:1:3']]]);
+    });
+
+    test('hands over the whole list in order, a few at a time, as the ones before finish', async () => {
+        const test = setup({ list });
+        await test.keeper.run();
+        expect(test.added()).toEqual(order.slice(0, 4));
+        await test.keeper.run();
+        expect(test.added()).toHaveLength(4);
+        for (const id of order) {
+            finish(test)(id);
+            await test.keeper.run();
+        }
+        expect(test.added()).toEqual(order);
+        expect(test.state.items.every((item) => item.stream.url && !item.stream.infoHash)).toBe(true);
+        expect(test.keeper.autoStatus()).toMatchObject({ wanted: 7, noStream: 0 });
+    });
+
+    test('has more ready to finish when downloads carry on after closing', async () => {
+        const test = setup({ list, settings: { keepRunning: true } });
+        await test.keeper.run();
+        expect(test.added()).toEqual(order);
+    });
+
+    test('a show that moves to the top goes before what hasn’t started', async () => {
+        const test = setup({ list });
+        await test.keeper.run();
+        test.set('tt1:1:1', { status: 'downloading', received: GB });
+        test.calls.length = 0;
+        test.keeper.setContext({ continueWatching: [watching('tt3', 'tt3:1:1'), ...list] });
+        await test.keeper.run();
+        // The one already on its way isn't thrown away.
+        expect(test.state.items.map((item) => item.videoId)).toEqual(['tt1:1:1', 'tt3:1:1', 'tt3:1:2', 'tt3:1:3']);
+    });
+
+    test('what left the list isn’t started any more; what is on the disk stays', async () => {
+        const test = setup({ list: [film('tt5')], items: [
+            have('tt9:1:1', 'queued'), have('tt9:1:2', 'done', { received: GB }), have('tt9:1:3', 'paused', { received: GB }), have('tt9:1:4', 'queued', { auto: false }),
+        ] });
+        await test.keeper.run();
+        expect(test.calls).toEqual([['remove', 'tt9:1:1'], ['add', 'tt5']]);
+    });
+
+    test('an empty list, as when Neo has just opened, changes nothing', async () => {
+        const test = setup({ list: [], items: [have('tt9:1:1', 'queued')] });
+        await test.keeper.run();
+        expect(test.calls).toEqual([]);
+    });
+
+    test('a show whose details don’t load keeps its place in the queue', async () => {
+        answers['meta/series/tt1'] = null;
+        const test = setup({ list, items: [have('tt1:1:1', 'queued')] });
+        await test.keeper.run();
+        expect(test.calls.filter(([action]) => action === 'remove')).toEqual([]);
+        // Asked again soon, not only at the next full look.
+        answers['meta/series/tt1'] = { meta: { name: 'Show', videos: videos(3) } };
+        finish(test)('tt1:1:1');
+        test.later(6 * 60 * 1000);
+        await test.keeper.run();
+        expect(test.added()).toContain('tt1:1:2');
+    });
+
+    test('once space runs out, nothing lower in the list goes first', async () => {
+        const test = setup({ list, items: [have('tt1:1:1', 'done'), have('tt1:1:2', 'waiting', { reason: 'limit', size: 3 * GB })] });
+        await test.keeper.run();
+        expect(test.added()).toEqual([]);
+        // Ones that were already in the queue don't take its place either.
+        test.state.items = test.state.items.concat(have('tt5', 'queued'), have('tt2:1:3', 'waiting', { reason: 'limit' }), have('tt2:1:4', 'paused'));
+        await test.keeper.run();
+        expect(test.calls).toEqual([['remove', 'tt5'], ['remove', 'tt2:1:3']]);
+        test.state.items = test.state.items.filter((item) => item.videoId !== 'tt2:1:4');
+        // One bigger than the whole limit would hold up everything for good.
+        test.set('tt1:1:2', { size: 300 * GB });
+        await test.keeper.run();
+        expect(test.added()).toEqual(['tt1:1:3', 'tt5', 'tt2:1:3', 'tt2:1:4']);
+    });
+
+    test('passes over an episode without a stream, and looks again later', async () => {
+        // The first that matches counts.
+        answers = { 'stream/series/tt1:1:1': { streams: [] }, ...answers };
+        const test = setup({ list: [watching('tt1', 'tt1:1:1')] });
+        await test.keeper.run();
+        await test.keeper.run();
+        expect(test.added()).toEqual(['tt1:1:2', 'tt1:1:3']);
+        expect(asked.filter((url) => decodeURIComponent(url).includes('stream/series/tt1:1:1'))).toHaveLength(1);
+        expect(test.keeper.autoStatus()).toMatchObject({ wanted: 3, noStream: 1 });
+        delete answers['stream/series/tt1:1:1'];
+        test.later(4 * 60 * 60 * 1000);
+        await test.keeper.run();
+        expect(test.added()).toContain('tt1:1:1');
+        expect(test.keeper.autoStatus().noStream).toBe(0);
+    });
+
+    test('one that failed is tried with another stream after a while', async () => {
+        const failed = have('tt1:1:1', 'error', { reason: 'no-stream', tried: [streamKey(rd('Show.mkv'))], stream: { filename: 'Show.mkv' } });
+        const test = setup({ list: [watching('tt1', 'tt1:1:1')], items: [failed] });
+        await test.keeper.run();
+        expect(test.calls.filter(([action]) => action === 'source')).toEqual([]);
+        answers.stream = { streams: [rd('Show.mkv'), rd('Another.mkv')] };
+        test.later(7 * 60 * 60 * 1000);
+        await test.keeper.run();
+        expect(test.calls).toContainEqual(['source', 'tt1:1:1']);
+    });
+
+    test('one that was watched and then removed for its space isn’t fetched again', async () => {
+        const test = setup({ list: [watching('tt1', 'tt1:1:1')], items: [have('tt1:1:1', 'done', { watchedAt: 1 })] });
+        await test.keeper.run();
+        test.state.items = test.state.items.filter((item) => item.videoId !== 'tt1:1:1');
+        await test.keeper.run();
+        expect(test.added()).toEqual(['tt1:1:2', 'tt1:1:3']);
+    });
+
+    test('one the person deleted stays away', async () => {
+        dismiss('tt1:1:1');
+        const test = setup({ list: [watching('tt1', 'tt1:1:1')] });
+        await test.keeper.run();
+        expect(test.added()).toEqual(['tt1:1:2', 'tt1:1:3']);
     });
 });
 

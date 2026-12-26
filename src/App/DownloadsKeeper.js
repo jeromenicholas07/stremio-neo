@@ -3,7 +3,7 @@
 
 const React = require('react');
 const { useModelState, useProfile, withCoreSuspender } = require('stremio/common');
-const { downloads, useDownloads } = require('stremio/services/downloads');
+const { downloads, useDownloads, setAutoStatus } = require('stremio/services/downloads');
 const { createKeeper } = require('stremio/services/downloads/keeper');
 
 // Things put off are looked at again this often.
@@ -33,7 +33,7 @@ const DownloadsKeeper = () => {
     const { phase, state } = useDownloads();
     const continueWatching = useModelState({ model: 'continue_watching_preview' });
     const profile = useProfile();
-    const [keeper] = React.useState(() => createKeeper({ client: downloads }));
+    const [keeper] = React.useState(() => createKeeper({ client: downloads, onAutoStatus: setAutoStatus }));
     const [settled, setSettled] = React.useState(false);
 
     React.useEffect(() => {

@@ -128,8 +128,9 @@ function upTo(settings, quality) {
  *
  * @param {Array} streams - from fetchStreams
  * @param {object} settings - Auto-Pick's
- * @param {{ quality?: string, tried?: string[], torrentsOnly?: boolean,
- *   minSeeders?: number, maxBytes?: number, anySource?: boolean }} [options]
+ * @param {{ quality?: string, tried?: string[], minSeeders?: number,
+ *   maxBytes?: number, anySource?: boolean }} [options] `minSeeders`: torrents
+ *   only, a debrid service has the file whatever their number
  *   `anySource`: when Auto-Pick's sources offer nothing, look at the rest too
  */
 function rankStreams(streams, settings, options = {}) {
@@ -138,8 +139,7 @@ function rankStreams(streams, settings, options = {}) {
         if (tried.has(streamKey(stream))) return false;
         const size = sizeOf(stream);
         if (size !== null && (size < MIN_BYTES || size > (options.maxBytes || Infinity))) return false;
-        if (options.torrentsOnly && !isTorrent(stream)) return false;
-        return !(options.minSeeders && seedersOf(stream) !== null && seedersOf(stream) < options.minSeeders);
+        return !(options.minSeeders && isTorrent(stream) && seedersOf(stream) !== null && seedersOf(stream) < options.minSeeders);
     });
     const wanted = upTo(settings, options.quality);
     const ranked = getAutoPickCandidates(usable, wanted);

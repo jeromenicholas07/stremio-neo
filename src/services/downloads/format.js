@@ -90,4 +90,26 @@ function statusText(item) {
     }
 }
 
-module.exports = { GB, MB, formatBytes, formatTimeLeft, episodeLabel, yearOf, percentOf, reasonText, statusText };
+/**
+ * How far the automatic downloads are, in one line.
+ * @param {{ videoIds: string[], wanted: number, noStream: number }|null} status - from useAutoStatus
+ * @param {Array} items - every download
+ */
+function autoStatusText(status, items) {
+    if (status === null) return 'Starts about a minute after Neo opens, with whatever is in Continue Watching.';
+    const wanted = new Set(status.videoIds);
+    const here = items.filter((item) => wanted.has(item.videoId));
+    const ready = here.filter((item) => item.status === 'done' && !item.missing).length;
+    const full = here.find((item) => item.status === 'waiting' && (item.reason === 'limit' || item.reason === 'floor'));
+    const coming = here.filter((item) => ['downloading', 'queued', 'needs-stream'].includes(item.status) || (item.status === 'waiting' && item.reason === 'preparing'));
+    const held = coming.some((item) => item.reason === 'streaming');
+    const next = coming.find((item) => item.status === 'downloading') || coming[0];
+    return [
+        `${ready} of ${status.wanted} ready`,
+        next ? `${held ? 'waiting while you stream' : 'now'}: ${[next.name, episodeLabel(next)].filter(Boolean).join(' ')}` : null,
+        full ? (full.reason === 'limit' ? 'the space for downloads is used up' : 'the drive is nearly full') : null,
+        status.noStream > 0 ? `${status.noStream} without a stream that fits your settings` : null,
+    ].filter(Boolean).join(' · ');
+}
+
+module.exports = { autoStatusText, GB, MB, formatBytes, formatTimeLeft, episodeLabel, yearOf, percentOf, reasonText, statusText };

@@ -104,15 +104,15 @@ const DownloadsSettings = () => {
             {toggle('keepRunning', 'Finish After Closing', 'When you close Neo with downloads on the way, they finish from an icon next to the clock, and then Neo ends by itself.')}
 
             {toggle('autoEnabled', 'Automatic Downloads', <>
-                Downloads the next episodes of what you’re watching, so they start at once and play offline.
-                Only for shows you stream over P2P; streams from a debrid service don’t need it.
-                P2P shares the pieces you have with other people and shows them your IP address, as
-                P2P streaming already does.
+                Downloads everything in Continue Watching with the next episodes, so it starts at once and plays
+                offline. The top of the list goes first, until the space above is used up. Uses your debrid service
+                for whatever it has. Without one it uses P2P, which shares the pieces you have with other people
+                and shows them your IP address, as P2P streaming already does.
             </>)}
 
-            <Option label={'Shows and Episodes'} className={autoClass}>
+            <Option label={'Episodes Ahead'} className={autoClass}>
                 <div className={styles['input-row']}>
-                    <Select label={'Shows'} value={settings.autoShows} disabled={!auto} options={counts(1, 10, 'show')} onChange={(value) => set({ autoShows: Number(value) })} />
+                    <span className={styles['option-desc']}>Of each show, after the one you’re on.</span>
                     <Select label={'Episodes ahead'} value={settings.autoEpisodes} disabled={!auto} options={counts(1, 5, 'episode')} onChange={(value) => set({ autoEpisodes: Number(value) })} />
                 </div>
             </Option>
