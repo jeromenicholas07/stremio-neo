@@ -85,7 +85,21 @@ async function addCreditsLength(metaId, season, sample) {
 // and one that lines up confirms the end, so it can be advanced on. Only
 // search-3 results whose story end was "seen" (auto-next off) are looked at
 // again; the rest are still current.
-const CREDITS_SEARCH = 4;
+// 5: a preview of the next episode after the credits is no longer waited for,
+// and a stand-in of another length is lined up at the credits. Older results
+// are looked at again where that can change them: an end only seen, no
+// credits (lost past the end of a shorter file), or an end so close to the
+// file's own that it may be a preview's (creditsCurrent).
+const CREDITS_SEARCH = 5;
+// Closing logos after a preview, or after a real scene, take up to this long.
+const AFTER_SCENE_SECONDS = 20;
+function creditsCurrent(result) {
+    if (result.credits === CREDITS_SEARCH) return true;
+    if (result.credits !== 3 && result.credits !== 4) return false;
+    const credits = result.segments.find((segment) => segment.type === 'credits');
+    if (!credits || credits.story === 'seen') return false;
+    return credits.story !== 'heard' || credits.end - credits.start >= AFTER_SCENE_SECONDS;
+}
 // The intro search likewise: before 2, two episodes with a cut-down title
 // sequence switched the search off for the whole season, theme or not, so
 // a result without an intro from then is looked at again.
@@ -94,9 +108,7 @@ async function getResult(videoId, fileKey) {
     const result = await get(`res${ALGORITHM}|${videoId}|${fileKey}`);
     if (!result || Date.now() - result.at >= RESULT_MAX_AGE_MS) return null;
     const introStale = result.intro !== INTRO_SEARCH && !result.segments.some((segment) => segment.type === 'intro');
-    const seen = result.segments.some((segment) => segment.type === 'credits' && segment.story === 'seen');
-    const creditsCurrent = result.credits === CREDITS_SEARCH || (result.credits === 3 && !seen);
-    return creditsCurrent && !introStale ? result : { ...result, complete: false };
+    return creditsCurrent(result) && !introStale ? result : { ...result, complete: false };
 }
 const setResult = (videoId, fileKey, result) => set(`res${ALGORITHM}|${videoId}|${fileKey}`, { ...result, credits: CREDITS_SEARCH, intro: INTRO_SEARCH, at: Date.now() });
 

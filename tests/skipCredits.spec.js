@@ -102,4 +102,20 @@ describe('skip intro: credits through the analyzer', () => {
         const stored = await store.getResult('tt0000001:1:3', require('../src/services/skipSegments/neighbours').fileKeyOf(job.stream));
         expect(stored.complete).toBe(false);
     });
+
+    it('keeps a big file to look at again when its light stand-in did not answer', async () => {
+        const big = { url: 'https://example.test/big.mkv', behaviorHints: { filename: 'Show.S01E02.2160p.mkv', videoSize: 20e9 } };
+        const light = { url: 'https://example.test/light.mkv', name: 'x', behaviorHints: { filename: 'Show.S01E02.720p.mkv', videoSize: 400e6 } };
+        global.fetch = jest.fn(async (url) => {
+            const text = decodeURIComponent(String(url));
+            if (text.includes('/stream/')) return { ok: true, json: async () => ({ streams: [big, light] }) };
+            if (text.includes('/media-info') && text.includes('big.mkv')) return { ok: true, json: async () => ({ duration: DURATION, chapters: [] }) };
+            return { ok: false, json: async () => ({}) };
+        });
+        await store.setSeasonMisses(job.metaId, job.season, 5);
+        expect(await analyzer.prepare({ ...job, stream: big })).toBe(true);
+        const stored = await store.getResult(job.videoId, require('../src/services/skipSegments/neighbours').fileKeyOf(big));
+        expect(mockMemory.get(`res3|${job.videoId}|Show.S01E02.2160p.mkv|20000000000`).complete).toBe(false);
+        expect(stored.complete).toBe(false);
+    });
 });

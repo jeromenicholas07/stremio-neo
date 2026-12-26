@@ -15,6 +15,7 @@ const { lookupDatabases } = require('./databases');
 const { fetchChapters, fetchSceneCuts } = require('./chapters');
 const { findPictureCredits } = require('./creditsPicture');
 const { storyEnd, snapStoryEnd, snapWindow } = require('./storyEnd');
+const { CLIP_MATCH, previewsAmong, pickNextStreams } = require('./preview');
 const { speechInWorker } = require('./textDetector');
 const { fuse, landingAfter, STRONG_BIT_ERROR_RATE } = require('./fusion');
 const { getSkipSettings } = require('./settings');
@@ -316,23 +317,25 @@ async function offsetOnPlayedFile(mediaUrl, standIn, around, token) {
 // skipped unattended.
 function fuseForPlayback(evidence) {
     const shift = evidence.offset || 0;
-    const moved = (list) => (list || []).map((match) => ({
+    const moved = (list, by) => (list || []).map((match) => ({
         ...match,
-        start: Math.max(0, match.start + shift),
-        end: match.end + shift,
-        ...(typeof match.rawStart === 'number' ? { rawStart: Math.max(0, match.rawStart + shift) } : {}),
+        start: Math.max(0, match.start + by),
+        end: match.end + by,
+        ...(typeof match.rawStart === 'number' ? { rawStart: Math.max(0, match.rawStart + by) } : {}),
     }));
     const run = evidence.creditsPicture && evidence.creditsPicture.run;
     const story = evidence.creditsPicture && evidence.creditsPicture.story;
+    // The end has a shift of its own, when it could be measured there:
+    // releases drift apart along the episode (see findStoryEnd).
+    const endShift = story && typeof story.offset === 'number' ? story.offset : shift;
     const creditsPicture = run && (evidence.standIn || evidence.creditsStandIn)
         ? {
             ...evidence.creditsPicture,
-            run: { ...run, start: run.start + shift, end: run.end + shift },
-            // The story end moves by the offset measured at it, if any.
-            ...(story ? { story: { ...story, end: story.end + (typeof story.offset === 'number' ? story.offset : shift) } } : {}),
+            run: { ...run, start: run.start + endShift, end: run.end + endShift },
+            ...(story ? { story: { ...story, end: story.end + endShift } } : {}),
         }
         : evidence.creditsPicture;
-    const segments = fuse({ ...evidence, repetition: moved(evidence.repetition), creditsRepetition: moved(evidence.creditsRepetition), creditsPicture });
+    const segments = fuse({ ...evidence, repetition: moved(evidence.repetition, shift), creditsRepetition: moved(evidence.creditsRepetition, endShift), creditsPicture });
     if (!evidence.standIn && !evidence.creditsStandIn) return segments;
     // Credits from a stand-in never advance on their own: the offset was
     // measured at the intro, and releases can differ further in.
@@ -682,16 +685,110 @@ function alignProbes(reference, tried) {
         .slice(0, ALIGN_PROBES);
 }
 
+// Where in the played file to listen for the stand-in's `end`. Releases of
+// different lengths drift apart along the episode: a Blu-ray with 2 s more
+// black at every act break (Two and a Half Men S10, NTb) is 2 s behind at the
+// intro and 10 s at the credits, 12 s longer in all. The credits sit about as
+// far from the end of both files, so that is tried first, and a little into
+// the credits music for a quiet start; then the stand-in's own time, for a
+// file with more only after its credits.
+const FURTHER_INTO_CREDITS = 15;
+function alignPoints(end, lengthDifference) {
+    if (Math.abs(lengthDifference) <= SAME_LENGTH_SECONDS) return [end];
+    const near = Math.max(0, end + lengthDifference);
+    return [near, near + FURTHER_INTO_CREDITS, end];
+}
+
+// ── A preview after the credits ─────────────────────────────────────────────
+
+// The end of the next episode is not listened to: its own credits, preview
+// and the jingles both files close with.
+const NEXT_END_SECONDS = 120;
+
+/**
+ * Which of the scenes after the credits are a preview of the next episode, by
+ * looking for their sound there (preview.js). Reads until it is sure, so all
+ * of a next episode the scenes are not from; nothing when there is none.
+ * Anything that kept it from listening to all of it means it cannot tell.
+ *
+ * @param {Array<{ from: number, to: number }>} scenes - seconds in the file
+ * @returns {Promise<Array<{ from: number, to: number }> | null>} null when
+ *   it cannot tell
+ */
+async function findPreviews(job, mediaUrl, scenes, token) {
+    const [next] = episodesAhead(job.videos, job.videoId);
+    if (!next) return [];
+    const streams = await fetchEpisodeStreams(job.transportUrl, job.type, next.id);
+    check(token);
+    // No answer, or not out yet.
+    if (streams.length === 0) return null;
+    const files = pickNextStreams(streams, job.stream, job.duration);
+    if (files.length === 0) return [];
+    let nextUrl = null;
+    let to = 0;
+    for (const file of files) {
+        const info = await fetchChapters(file.url);
+        check(token);
+        if (!info || !info.duration || info.duration < MIN_EPISODE_SECONDS) continue;
+        nextUrl = file.url;
+        to = Math.floor(info.duration) - NEXT_END_SECONDS;
+        break;
+    }
+    if (nextUrl === null) return null;
+    const starts = [];
+    for (let start = 0; start < to; start += CHUNK_SECONDS) starts.push(start);
+    const from = Math.min(...scenes.map((scene) => scene.from));
+    const seconds = Math.floor(Math.max(...scenes.map((scene) => scene.to)) - from);
+    let clip;
+    try {
+        clip = (await readChunk(mediaUrl, from, seconds, token)).fingerprint;
+    } catch (error) {
+        if (error instanceof Cancelled) throw error;
+        return null;
+    }
+    const heard = [];
+    const previews = () => previewsAmong(heard, scenes, from);
+    let cursor = 0;
+    let failed = 0;
+    const lane = async () => {
+        while (cursor < starts.length && previews().length < scenes.length) {
+            const start = starts[cursor++];
+            const length = Math.min(CHUNK_SECONDS, to - start);
+            try {
+                const part = await readChunk(nextUrl, start, length, token);
+                if (part.fingerprint.hashes.length < (length - 3) * FRAMES_PER_SECOND) failed++;
+                (await compute.match(clip, part.fingerprint, CLIP_MATCH)).forEach((match) => heard.push({ ...match, at: start + match.startB }));
+            } catch (error) {
+                if (error instanceof Cancelled) throw error;
+                failed++;
+            }
+        }
+    };
+    await Promise.all(Array.from({ length: LANES }, lane));
+    check(token);
+    const found = previews();
+    return failed > 0 && found.length < scenes.length ? null : found;
+}
+
 /**
  * Where the story ends after credits seen in the picture (storyEnd): the
  * credits start, or the end of the scene still playing or talking under
  * them, or of a scene after the roll. Null when the picture gave no tail.
+ *
+ * @param {{ playedUrl?: string, playedDuration?: number, reference?: object, nextPreview?: Function }} options -
+ *   on a stand-in: the file played, its length, and the stand-in's end
+ *   fingerprint; `previewsOf` tells which scenes after the roll are a preview
+ *   of the next episode (findPreviews)
  */
-async function findStoryEnd(mediaUrl, duration, found, token, { playedUrl = null, reference = null, sameLength = false } = {}) {
+async function findStoryEnd(mediaUrl, duration, found, token, { playedUrl = null, playedDuration = null, reference = null, previewsOf = null } = {}) {
     if (!found || !found.run || !found.tail || found.tail.frames.length === 0) return null;
     const { run, tail } = found;
     const speech = await speechToEnd(mediaUrl, Math.max(0, Math.floor(run.start - SPEECH_BEFORE)), duration, token);
-    const story = storyEnd({ start: run.start, frames: tail.frames, framesFrom: tail.from, fps: tail.fps, speech, duration });
+    const endWithout = (previews) => storyEnd({ start: run.start, frames: tail.frames, framesFrom: tail.from, fps: tail.fps, speech, duration, previews });
+    let story = endWithout([]);
+    const previews = story.scene && previewsOf ? await previewsOf(story.scenes) : [];
+    check(token);
+    if (previews && previews.length > 0) story = endWithout(previews);
     const step = 1 / tail.fps;
     let scene = null;
     if (story.by !== 'start') {
@@ -706,6 +803,7 @@ async function findStoryEnd(mediaUrl, duration, found, token, { playedUrl = null
     // but not advanced on.
     let offset = null;
     let alignedAt = null;
+    const lengthDifference = Number.isFinite(playedDuration) ? playedDuration - duration : 0;
     if (playedUrl && reference) {
         // A failed read of the played (heavy, debrid) file is tried once more:
         // on its own it looked the same as audio that doesn't line up, and
@@ -723,9 +821,14 @@ async function findStoryEnd(mediaUrl, duration, found, token, { playedUrl = null
             }
             return null;
         };
-        offset = await tryAt(end);
-        if (offset !== null) alignedAt = end;
-        if (offset === null && sameLength) {
+        for (const at of alignPoints(end, lengthDifference)) {
+            offset = await tryAt(at);
+            if (offset !== null) {
+                alignedAt = at;
+                break;
+            }
+        }
+        if (offset === null && Number.isFinite(playedDuration) && Math.abs(lengthDifference) <= SAME_LENGTH_SECONDS) {
             for (const at of alignProbes(reference, end)) {
                 const measured = await tryAt(at);
                 if (measured !== null && Math.abs(measured) <= SAME_CUT_OFFSET) {
@@ -744,6 +847,8 @@ async function findStoryEnd(mediaUrl, duration, found, token, { playedUrl = null
         roll: story.roll,
         logos: story.logos,
         scene: story.scene,
+        preview: previews !== null && previews.length > 0,
+        previewUnknown: previews === null,
         heard: speech !== null && (!playedUrl || offset !== null),
         offset,
         alignedAt,
@@ -844,11 +949,11 @@ async function findCredits(job, mediaUrl, duration, token, evidence, refresh, op
             evidence.creditsPicture = { run: found.run, device: found.device };
             // Where the story really ends: names often run over the last
             // scene while it still plays.
-            const playedDuration = options && options.playedDuration;
             const story = await findStoryEnd(mediaUrl, duration, found, token, {
                 playedUrl: options && options.playedUrl,
+                playedDuration: options && options.playedDuration,
                 reference: played,
-                sameLength: Number.isFinite(playedDuration) && Math.abs(playedDuration - duration) <= SAME_LENGTH_SECONDS,
+                previewsOf: (scenes) => findPreviews(job, mediaUrl, scenes, token),
             });
             if (story) evidence.creditsPicture.story = story;
             // Only a look that could see credits over footage counts as a miss.
@@ -888,6 +993,8 @@ async function findCredits(job, mediaUrl, duration, token, evidence, refresh, op
         }
     }
     if (pictureFailed) throw new Error('could not read the picture for the credits');
+    const storyFound = evidence.creditsPicture && evidence.creditsPicture.story;
+    if (storyFound && storyFound.previewUnknown) throw new Error('could not read the next episode for the scene after the credits');
 }
 
 // ── The intro's last frame ──────────────────────────────────────────────────
@@ -1063,7 +1170,9 @@ async function run(job, token) {
                 evidence.creditsStandIn = true;
                 creditsSearch = async () => {
                     const info = await fetchChapters(standIn.url);
-                    if (info && info.duration) await findCredits({ ...job, stream: standIn }, standIn.url, info.duration, token, evidence, refresh, { picture: true, playedUrl, playedDuration: job.duration });
+                    // Not the same as no credits: looked at again next time.
+                    if (!info || !info.duration) throw new Error('could not read the stand-in');
+                    await findCredits({ ...job, stream: standIn }, standIn.url, info.duration, token, evidence, refresh, { picture: true, playedUrl, playedDuration: job.duration });
                 };
             }
         }
@@ -1218,4 +1327,7 @@ module.exports = {
     prepare,
     isBusy,
     _alignProbes: alignProbes,
+    _findPreviews: findPreviews,
+    _findStoryEnd: findStoryEnd,
+    _fuseForPlayback: fuseForPlayback,
 };

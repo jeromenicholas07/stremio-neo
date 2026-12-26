@@ -13,7 +13,9 @@
 // - credits over still art (The Mandalorian's concept paintings): no speech
 //   and hardly any movement.
 // A scene with talking after the roll is an extra scene (Rick and Morty),
-// and the viewer wants to see it: then the end is after it.
+// and the viewer wants to see it: then the end is after it. A preview of the
+// next episode looks the same here (Curb Your Enthusiasm) and is told apart
+// by its sound (preview.js); it is then passed in to be left out.
 
 // A roll on black: dark frames, nearly all with text, for at least this
 // long, with little talking. A single card on black before a closing scene
@@ -121,17 +123,19 @@ const isLive = (frames, i) => {
  *   frames: Array<{ dark: boolean, text: boolean, motion?: number }>, framesFrom: number, fps: number,
  *   speech: Array<{ start: number, end: number }> | null,
  *   duration: number,
+ *   previews?: Array<{ from: number, to: number }>,
  * }} options - `start` where the credits start; `frames` the picture's
  *   coarse verdicts from `framesFrom` seconds at `fps` to the end of the
- *   file; `speech` what was heard from `start` on (null when not known)
- * @returns {{ end: number, words: number | null, live: number | null, roll: number | null, logos: number | null, scene: boolean }}
+ *   file; `speech` what was heard from `start` on (null when not known);
+ *   `previews` scenes after the roll known to be previews
+ * @returns {{ end: number, words: number | null, live: number | null, roll: number | null, logos: number | null, scene: boolean, scenes: Array<{ from: number, to: number }> }}
  *   `end` where the story ends, before snapping to the picture's cuts;
  *   `words` and `live` the last words and the last moving frame that moved
  *   it; `roll` and `logos` where those start; `scene` whether an extra scene
- *   follows the roll
+ *   follows the roll, `scenes` where (a fade in the middle makes two)
  */
-function storyEnd({ start, frames, framesFrom, fps, speech, duration }) {
-    const result = { end: start, by: 'start', words: null, live: null, roll: null, logos: null, scene: false };
+function storyEnd({ start, frames, framesFrom, fps, speech, duration, previews = [] }) {
+    const result = { end: start, by: 'start', words: null, live: null, roll: null, logos: null, scene: false, scenes: [] };
     if (!frames || frames.length === 0) return result;
     const at = (i) => framesFrom + i / fps;
     const first = Math.max(0, Math.ceil((start - framesFrom) * fps - 0.01));
@@ -173,9 +177,11 @@ function storyEnd({ start, frames, framesFrom, fps, speech, duration }) {
             let k = i;
             while (k + 1 < frames.length && !frames[k + 1].dark) k++;
             const to = Math.min(at(k + 1), logos >= 0 && logos > roll.to ? at(logos) : Infinity);
-            if (i < frames.length && to - at(i) >= SCENE_SECONDS && spoken(speech, at(i), to) >= SCENE_SPEECH_SECONDS) {
+            const preview = i < frames.length && previews.some(({ from }) => from === at(i));
+            if (i < frames.length && !preview && to - at(i) >= SCENE_SECONDS && spoken(speech, at(i), to) >= SCENE_SPEECH_SECONDS) {
                 const lines = speech.filter((w) => w.end - w.start >= MIN_WORDS_SECONDS && w.end > at(i) && w.start < to);
                 result.scene = true;
+                result.scenes.push({ from: at(i), to });
                 result.words = Math.max(...lines.map((w) => Math.min(w.end, to)));
                 result.end = result.words;
                 result.by = 'words';

@@ -51,13 +51,37 @@ describe('stored results and the same-length rule', () => {
 
     it('keeps search-3 results that were heard, and current ones either way', async () => {
         mockMemory.set('res3|tt10986410:4:1|cap', stored('heard', 3));
-        mockMemory.set('res3|tt10986410:4:2|x', stored('seen', 4));
+        mockMemory.set('res3|tt10986410:4:2|x', stored('seen', 5));
         expect((await store.getResult('tt10986410:4:1', 'cap')).complete).toBe(true);
         expect((await store.getResult('tt10986410:4:2', 'x')).complete).toBe(true);
     });
 
     it('stamps new results with the current search', async () => {
         await store.setResult('tt1:1:1', 'f', { segments: [credits('heard')], complete: true });
-        expect(mockMemory.get('res3|tt1:1:1|f').credits).toBe(4);
+        expect(mockMemory.get('res3|tt1:1:1|f').credits).toBe(5);
+    });
+
+    // Before search 5 a preview of the next episode was waited for as a scene
+    // after the credits, and a stand-in of another length was not lined up.
+    const redone = async (segments, version = 4) => {
+        mockMemory.set('res3|tt1:1:1|f', { segments, complete: true, credits: version, intro: 2, at: Date.now() });
+        return !(await store.getResult('tt1:1:1', 'f')).complete;
+    };
+    const intro = { type: 'intro', start: 10, end: 40, confidence: 'high', sources: ['audio'] };
+
+    it('redoes the ones search 5 can find or place better', async () => {
+        // Curb S10E02: offered 5 s before the end, after the preview.
+        expect(await redone([{ ...credits('heard'), start: 2074.07, end: 2079 }])).toBe(true);
+        // Two and a Half Men S10E03, only seen; S10E07, lost past the end.
+        expect(await redone([credits('seen')])).toBe(true);
+        expect(await redone([intro])).toBe(true);
+    });
+
+    it('keeps the ones it would only find again', async () => {
+        expect(await redone([intro, credits('heard')])).toBe(false);
+        expect(await redone([{ type: 'credits', start: 2480, end: 2490, confidence: 'high', sources: ['chapter'] }])).toBe(false);
+        // Found by the current search: nothing there, or a scene after the credits.
+        expect(await redone([intro], 5)).toBe(false);
+        expect(await redone([{ ...credits('heard'), start: 1327.6, end: 1334.7 }], 5)).toBe(false);
     });
 });
