@@ -14,7 +14,6 @@ const DeepLinkHandler = require('./DeepLinkHandler');
 const SkipPrep = require('./SkipPrep');
 const DownloadsKeeper = require('./DownloadsKeeper');
 const SearchParamsHandler = require('./SearchParamsHandler');
-const { default: UpdaterBanner } = require('./UpdaterBanner');
 const { default: ShortcutsModal } = require('./ShortcutsModal');
 const ErrorDialog = require('./ErrorDialog');
 const useOpeningAnimation = require('./useOpeningAnimation');
@@ -235,7 +234,6 @@ const App = () => {
                                                 <SearchParamsHandler />
                                                 <SkipPrep />
                                                 <DownloadsKeeper />
-                                                <UpdaterBanner className={styles['updater-banner-container']} />
                                                 <RouterWithProtectedRoutes
                                                     className={styles['router']}
                                                     viewsConfig={routerViewsConfig}
