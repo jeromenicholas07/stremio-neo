@@ -27,6 +27,10 @@ const SYNC_STATUS = {
 // Reads of the video at once. Each is ffmpeg pulling as fast as it can beside
 // the player.
 const READ_LANES = 4;
+// A window of a file this heavy (20 Mbit/s, bytes a second) is a lot to pull
+// beside it: fewer at once.
+const HEAVY = 2.5e6;
+const HEAVY_LANES = 2;
 const MOST_FILES = 12;
 const MOST_SECONDS = 30;
 // A smaller move of the delay is not worth drawing the subtitles again.
@@ -39,10 +43,10 @@ const trackKey = (track) => track.url || track.id;
 
 // Reads windows of the video's audio: through the launcher's ffmpeg where it
 // runs, else through the streaming server's transcoder, one at a time.
-async function openAudio(streamingServerUrl, stream, audioIndex, signal) {
+async function openAudio(streamingServerUrl, stream, audioIndex, lanes, signal) {
     if (await checkExtractServer()) {
         const { url, headers } = await resolveMediaUrl(streamingServerUrl, stream);
-        return (starts, seconds) => extractEach(url, starts.map((start) => ({ start, duration: seconds })), headers, { lanes: READ_LANES, signal, audioIndex })
+        return (starts, seconds) => extractEach(url, starts.map((start) => ({ start, duration: seconds })), headers, { lanes, signal, audioIndex })
             .map((reading) => reading.then(({ startTime, audio }) => ({ start: startTime, audio })));
     }
     const session = await createAudioSession(streamingServerUrl, stream);
@@ -63,18 +67,18 @@ async function openAudio(streamingServerUrl, stream, audioIndex, signal) {
  *   tracks: Array<object>, selectedId: string | null, chosenByViewer: () => boolean,
  *   selectTrack: (id: string) => void, setDelay: (ms: number) => void,
  *   audioTracks: Array<object>, selectedAudioId: string | null,
- *   streamingServerUrl: string, stream: object | null, time: number | null, duration: number | null,
+ *   streamingServerUrl: string, stream: object | null, time: number | null, duration: number | null, delay: number | null,
  * }} props - downloaded subtitle tracks; times in ms. Another track than the
  *   selected one may be shown when it fits better, unless the viewer chose it
  */
-const useSubtitleSync = ({ tracks, selectedId, chosenByViewer, selectTrack, setDelay, audioTracks, selectedAudioId, streamingServerUrl, stream, time, duration }) => {
+const useSubtitleSync = ({ tracks, selectedId, chosenByViewer, selectTrack, setDelay, audioTracks, selectedAudioId, streamingServerUrl, stream, time, duration, delay }) => {
     const [status, setStatus] = React.useState(SYNC_STATUS.IDLE);
     const [progress, setProgress] = React.useState(0);
     const [error, setError] = React.useState(null);
     const [plan, setPlan] = React.useState(null);
 
     const latest = React.useRef(null);
-    latest.current = { tracks, chosenByViewer, selectTrack, setDelay, audioTracks, selectedAudioId, streamingServerUrl, stream, time, duration };
+    latest.current = { tracks, chosenByViewer, selectTrack, setDelay, audioTracks, selectedAudioId, streamingServerUrl, stream, time, duration, delay };
     // The viewer's own correction on top of the plan.
     const trim = React.useRef(0);
     const applied = React.useRef(null);
@@ -128,11 +132,14 @@ const useSubtitleSync = ({ tracks, selectedId, chosenByViewer, selectTrack, setD
         const { signal } = controller;
         running.current = controller;
         const live = () => running.current === controller && !signal.aborted;
+        const before = latest.current.delay || 0;
+        let moved = false;
         setStatus(SYNC_STATUS.LISTENING);
         try {
             const audio = audioForSubtitles(track, audioTracks, selectedAudioId);
             if (audio === null) throw new Error('The video isn’t spoken in the language of these subtitles');
 
+            const heavy = Boolean(hints.videoSize && duration && hints.videoSize / (duration / 1000) > HEAVY);
             const speech = {
                 language: audio.language,
                 onDownload: (percent) => {
@@ -145,7 +152,7 @@ const useSubtitleSync = ({ tracks, selectedId, chosenByViewer, selectTrack, setD
 
             const same = canSwitch ? tracks.filter((other) => other.id !== id && other.lang === track.lang && !other.local) : [];
             const [read, ...loaded] = await Promise.all([
-                openAudio(streamingServerUrl, stream, audio.index, signal),
+                openAudio(streamingServerUrl, stream, audio.index, heavy ? HEAVY_LANES : READ_LANES, signal),
                 loadCues(track, signal),
                 ...same.slice(0, MOST_FILES - 1).map((other) => Promise.race([
                     loadCues(other, signal).catch(() => []),
@@ -172,7 +179,11 @@ const useSubtitleSync = ({ tracks, selectedId, chosenByViewer, selectTrack, setD
                 read,
                 recognise: (pcm) => recognise(pcm, speech),
                 onProgress: (share) => { if (live()) setProgress(Math.round(share * 100)); },
-                onPlan: ({ file: index, plan }) => { if (live()) follow(files[index].id, plan); },
+                onPlan: ({ file: index, plan }) => {
+                    if (!live()) return;
+                    moved = true;
+                    follow(files[index].id, plan);
+                },
                 signal,
             });
             if (!live()) return;
@@ -182,6 +193,12 @@ const useSubtitleSync = ({ tracks, selectedId, chosenByViewer, selectTrack, setD
         } catch (failure) {
             if (!live()) return;
             console.warn('[SubtitleSync]', failure && failure.message);
+            // A first correction the rest of the video did not bear out.
+            if (moved) {
+                setPlan(null);
+                applied.current = null;
+                latest.current.setDelay(shown.current === id ? before : 0);
+            }
             setError((failure && failure.message) || 'Sync failed');
             setStatus(SYNC_STATUS.ERROR);
         } finally {

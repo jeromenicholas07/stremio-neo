@@ -409,6 +409,7 @@ const Player = ({ urlParams, queryParams }) => {
         stream: player.stream?.type === 'Ready' ? player.stream.content : null,
         time: video.state.time,
         duration: video.state.duration,
+        delay: video.state.extraSubtitlesDelay,
     });
 
     const onExtraSubtitlesDelayChanged = React.useCallback((delay) => {

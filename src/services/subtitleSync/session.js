@@ -9,8 +9,9 @@
 
 const { prepare, matchWindow, buildTimeline, bestTimeline, spreadWindows, playbackPlan, shiftOf } = require('./timeline');
 
-// What the speech model hears at once is 30 s.
-const WINDOW_SECONDS = 28;
+// Long enough for a run of words that fits one place only. Longer windows (up
+// to the 30 s the speech model hears at once) are no more accurate, only slower.
+const WINDOW_SECONDS = 15;
 // Windows over an episode, and one more for every ten minutes past it.
 const EPISODE_WINDOWS = 8;
 const EPISODE_SECONDS = 1800;
