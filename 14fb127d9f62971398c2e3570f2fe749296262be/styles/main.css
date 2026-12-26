@@ -5026,6 +5026,50 @@ kbd {
 .storage-ZsDkp .notice-XpwBy {
   color: #f5a623;
 }
+.automatic-DKiqw {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 1.5rem;
+  max-width: 60rem;
+  margin-bottom: 2.5rem;
+  padding: 1rem 1.25rem;
+  border-radius: 0.6rem;
+  background-color: rgba(255, 255, 255, 0.05);
+}
+.automatic-DKiqw .automatic-text-U_ytw {
+  flex: 1;
+  min-width: 0;
+}
+.automatic-DKiqw .automatic-title-j_WDn {
+  margin-bottom: 0.3rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.automatic-DKiqw .automatic-status-oprnY {
+  line-height: 1.4;
+  opacity: 0.7;
+}
+.automatic-DKiqw .switch-gCOum {
+  flex: none;
+  min-width: 3.6rem;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 0.4rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-align: center;
+  opacity: 0.8;
+}
+.automatic-DKiqw .switch-gCOum:hover,
+.automatic-DKiqw .switch-gCOum:focus {
+  opacity: 1;
+}
+.automatic-DKiqw .switch-gCOum.on-MaeRD {
+  border-color: rgba(70, 211, 105, 0.35);
+  color: #46d369;
+  background-color: rgba(70, 211, 105, 0.12);
+}
 .empty-J3hpa {
   max-width: 36rem;
   padding: 1rem 0;
