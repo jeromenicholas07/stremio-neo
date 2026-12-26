@@ -178,7 +178,7 @@ class StremioLauncher
         // Without it GitHub Pages' max-age=600 pins a stale bundle for up to 10
         // minutes after every deploy (the service worker often does not control
         // navigations inside the Stremio shell webview).
-        const string WEB_UI_CACHE_VERSION = "2026-12-26-subtitle-sync";
+        const string WEB_UI_CACHE_VERSION = "2026-12-26-quick-close";
         string webuiUrl = "https://jeromenicholas07.github.io/stremio-neo/?v="
             + Uri.EscapeDataString(WEB_UI_CACHE_VERSION)
             + "#/?streamingServerUrl=" + Uri.EscapeDataString("http://127.0.0.1:12470/");
@@ -209,17 +209,20 @@ class StremioLauncher
         // the stock UI on screen. That peer can appear after KillStremioShell()
         // has already run (a Stremio installer relaunching itself is the usual
         // cause), so clear it out and take the instance for ourselves. Once.
-        if (proc.WaitForExit(SHELL_FORWARD_GRACE_MS))
+        if (HandedOver(proc))
         {
             Console.WriteLine("[WARN] Shell exited after "
                 + (SHELL_FORWARD_GRACE_MS / 1000.0) + "s or less (code " + proc.ExitCode
                 + ") - another Stremio instance took our arguments. Retrying...");
             KillStremioShell();
+            // That ends Stremio's server too, which runs under the same name.
+            StartStreamingServer(stremioDir);
             proc = StartShell(shellStart);
         }
 
         // Maximize window + apply dark title bar once the main window appears.
         new Thread(() => ApplyWindowStyling(proc)) { IsBackground = true }.Start();
+        new Thread(() => EndIfClosedUnloaded(proc)) { IsBackground = true }.Start();
 
         proc.WaitForExit();
         Console.WriteLine("[INFO] Stremio exited with code " + proc.ExitCode);
@@ -448,6 +451,40 @@ class StremioLauncher
         }
     }
 
+    // Closing the window only hides it: Stremio's shell leaves it to the page
+    // to quit. A page that hasn't loaded can't: Neo would go on unseen until it
+    // has (src/App/App.js asks then), or, with no internet, come back seconds
+    // later to say that it couldn't.
+    const int CLOSED_UNLOADED_MS = 3000;
+    static volatile bool _pageLoaded;
+
+    static void EndIfClosedUnloaded(Process proc)
+    {
+        try
+        {
+            IntPtr window = IntPtr.Zero;
+            var closed = new Stopwatch();
+            while (!_pageLoaded && !proc.WaitForExit(500))
+            {
+                if (window == IntPtr.Zero)
+                {
+                    proc.Refresh();
+                    IntPtr main = proc.MainWindowHandle;
+                    if (main != IntPtr.Zero && IsWindowVisible(main)) window = main;
+                }
+                else if (IsWindowVisible(window)) closed.Reset();
+                else if (!closed.IsRunning) closed.Start();
+                else if (closed.ElapsedMilliseconds > CLOSED_UNLOADED_MS)
+                {
+                    Console.WriteLine("[INFO] Closed before the page loaded - quitting");
+                    proc.Kill();
+                    return;
+                }
+            }
+        }
+        catch { }
+    }
+
     static void ApplyWindowStyling(Process proc)
     {
         try
@@ -566,6 +603,26 @@ class StremioLauncher
     static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
     [DllImport("user32.dll")]
     static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+    // Whether a freshly started shell went away because another one took its
+    // arguments. That happens before it has a window: with one, it was ours, and
+    // the person has closed it again already.
+    static bool HandedOver(Process proc)
+    {
+        var running = Stopwatch.StartNew();
+        bool hadWindow = false;
+        while (running.ElapsedMilliseconds < SHELL_FORWARD_GRACE_MS)
+        {
+            if (proc.WaitForExit(50)) return !hadWindow;
+            try
+            {
+                proc.Refresh();
+                if (proc.MainWindowHandle != IntPtr.Zero) hadWindow = true;
+            }
+            catch { }
+        }
+        return false;
+    }
 
     static Process StartShell(ProcessStartInfo start)
     {
@@ -2685,7 +2742,10 @@ class StremioLauncher
                     else if (method == "OPTIONS")
                         WriteResponse(stream, 204, null, null, origin);
                     else
+                    {
+                        _pageLoaded = true;
                         HandleLauncherControl(stream, method, path, qs, reqHeaders, origin);
+                    }
                     return;
                 }
 

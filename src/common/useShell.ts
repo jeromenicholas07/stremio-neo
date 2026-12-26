@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import EventEmitter from 'eventemitter3';
 
+const { isWindowClosed } = require('./shellWindow');
+
 const SHELL_EVENT_OBJECT = 'transport';
 const transport = globalThis?.chrome?.webview;
 const events = new EventEmitter();
@@ -57,7 +59,7 @@ const useShell = () => {
 
     useEffect(() => {
         const onWindowVisibilityChanged = (data: WindowVisibility) => {
-            setWindowClosed(data.visible === false && data.visibility === 0);
+            setWindowClosed(isWindowClosed(data));
         };
 
         const onWindowStateChanged = (data: WindowState) => {

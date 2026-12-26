@@ -7,6 +7,7 @@ const { Router } = require('stremio-router');
 const { Core, Shell, Chromecast, DragAndDrop, KeyboardShortcuts, ServicesProvider } = require('stremio/services');
 const { NotFound } = require('stremio/routes');
 const { name: osName } = require('stremio/common/Platform/device');
+const { askWindowState } = require('stremio/common/shellWindow');
 const { FileDropProvider, PlatformProvider, ToastProvider, TooltipProvider, ShortcutsProvider, CONSTANTS, withCoreSuspender, useShell, useBinaryState } = require('stremio/common');
 const ServicesToaster = require('./ServicesToaster');
 const DeepLinkHandler = require('./DeepLinkHandler');
@@ -139,6 +140,11 @@ const App = () => {
             shell.off('open-media', onOpenMedia);
         };
     }, []);
+
+    // The window may have been closed before the page was there to notice.
+    React.useEffect(() => {
+        if (initialized && shell.active) askWindowState(shell.send);
+    }, [initialized]);
 
     React.useEffect(() => {
         const onCoreEvent = ({ event, args }) => {
