@@ -253,9 +253,10 @@ function breakBetween(cues, first, last, change) {
  * The shifts of a whole subtitle file from the windows lined up so far.
  *
  * @returns {{ rate: number, stretches: Array<{ cue: number, from: number, shift: number, lines: number }>,
- *   doubts: Array<{ from: number, to: number }>, windows: number, share: number, steady: number } | null}
+ *   doubts: Array<{ from: number, to: number, inwards?: number }>, windows: number, share: number, steady: number } | null}
  *   the shift of a line at `at` is its stretch's `shift` + rate * at. `doubts`
- *   are parts of the video, in seconds, to listen to for where a change falls.
+ *   are parts of the video, in seconds, to listen to for where a change falls;
+ *   at an end of the video, `inwards` is the way to go on when nothing is said there.
  */
 function buildTimeline({ cues }, matches) {
     const useful = matches.filter(({ fits, samples }) => fits && samples.length > 0).sort((a, b) => a.start - b.start);
@@ -295,8 +296,8 @@ function buildTimeline({ cues }, matches) {
     const known = samples.filter(({ at, shift }) => Math.abs(shift + rate * at - shiftOf({ rate, stretches }, at)) <= SAME_MS);
     const [first, last] = [cues[0], cues[cues.length - 1]];
     const video = (at) => (at + shiftOf({ rate, stretches }, at)) / 1000;
-    if (known.filter(({ at }) => at < first.start + edges).length < MIN_LINES) doubts.push({ from: video(first.start) - 2, to: video(first.start + edges) });
-    if (known.filter(({ at }) => at > last.start - edges).length < MIN_LINES) doubts.push({ from: video(last.start - edges), to: video(last.end) + 2 });
+    if (known.filter(({ at }) => at < first.start + edges).length < MIN_LINES) doubts.push({ from: video(first.start) - 2, to: video(first.start + edges), inwards: 1 });
+    if (known.filter(({ at }) => at > last.start - edges).length < MIN_LINES) doubts.push({ from: video(last.start - edges), to: video(last.end) + 2, inwards: -1 });
     const heard = matches.reduce((sum, match) => sum + match.heard, 0);
     const paired = matches.reduce((sum, match) => sum + (match.fits ? match.pairs : 0), 0);
     const timeline = { rate, stretches, doubts, windows: useful.length, share: heard > 0 ? paired / heard : 0 };

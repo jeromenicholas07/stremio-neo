@@ -139,6 +139,16 @@ describe('syncSubtitles', () => {
         expect(within(cues, result.plan, 300)).toBeGreaterThan(0.98);
     });
 
+    it('finds the last act when the video ends on music', async () => {
+        // Nothing to hear for the last minute: its shift comes from further in.
+        const { cues, result } = await run((cues) => ({
+            recognise: async (start) => hear(cues, stepped, start).chunks
+                .filter((chunk) => chunk.start < 1030)
+                .map((chunk) => ({ ...chunk, start: chunk.start - start, end: chunk.end - start })),
+        }));
+        expect(within(cues, result.plan, 300)).toBeGreaterThan(0.98);
+    });
+
     it('is right at the playhead after the first window', async () => {
         const { plans, starts } = await run(() => ({ position: 600 }));
         expect(starts[0]).toBe(600);

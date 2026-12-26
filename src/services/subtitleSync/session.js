@@ -59,6 +59,20 @@ const holdsAt = (position, timeline, matches) => matches.some(({ start, fits, sa
     && Math.abs(start - position) <= NEAR_SECONDS
     && samples.filter(({ at, shift }) => Math.abs(shift - shiftOf(timeline, at)) <= NEAR_MS).length >= NEAR_LINES);
 
+// At an end of the video there may be nothing but music. Its scene is then
+// known from the nearest lines further in.
+const FURTHER_SECONDS = 40;
+const FURTHER_STEPS = 3;
+function whereNext(doubt, listened, latest) {
+    let part = doubt;
+    let start = unheard(part, listened, latest);
+    for (let step = 0; start === null && doubt.inwards && step < FURTHER_STEPS; step++) {
+        part = doubt.inwards > 0 ? { from: part.to, to: part.to + FURTHER_SECONDS } : { from: part.from - FURTHER_SECONDS, to: part.from };
+        start = unheard(part, listened, latest);
+    }
+    return start;
+}
+
 const isMatch = (matches) => {
     const talk = matches.filter(({ heard }) => heard >= TALK_WORDS);
     const found = talk.filter(({ fits }) => fits);
@@ -149,7 +163,7 @@ async function syncSubtitles({ files, current, canSwitch, position, duration, re
         const starts = [];
         for (const doubt of timeline.doubts) {
             if (listened.length + starts.length >= MOST_WINDOWS) break;
-            const start = unheard(doubt, [...listened, ...starts], latest);
+            const start = whereNext(doubt, [...listened, ...starts], latest);
             if (start !== null) starts.push(start);
         }
         if (starts.length === 0) break;
