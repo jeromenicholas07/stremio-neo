@@ -233,6 +233,7 @@ function drift(matches) {
 // Where the shift changes between two lines: in the pause that can hold it.
 // Moving the later lines earlier by 4 s takes a pause of at least 4 s, and an
 // advert break is a long pause anyway.
+const CLOSE_MS = 20000;
 function breakBetween(cues, first, last, change) {
     let best = null;
     for (let i = first + 1; i <= last; i++) {
@@ -241,21 +242,25 @@ function breakBetween(cues, first, last, change) {
         if (!best || pause > best.pause) best = { cue: i, pause };
     }
     if (!best) return { cue: last, pause: 0, sure: false };
+    // Between lines this close it can only be a few lines off. Further apart,
+    // the longest pause is just the likeliest: a quiet scene has one too.
+    const close = cues[last].start - cues[first].start <= CLOSE_MS;
     let second = 0;
     for (let i = first + 1; i <= last; i++) {
         const pause = cues[i].start - cues[i - 1].end;
         if (i !== best.cue && pause + change >= -300) second = Math.max(second, pause);
     }
-    return { ...best, sure: last - first <= 1 || (best.pause >= 2500 && best.pause >= 1.7 * second) };
+    return { ...best, sure: last - first <= 1 || (close && best.pause >= 2500 && best.pause >= 1.7 * second) };
 }
 
 /**
  * The shifts of a whole subtitle file from the windows lined up so far.
  *
  * @returns {{ rate: number, stretches: Array<{ cue: number, from: number, shift: number, lines: number }>,
- *   doubts: Array<{ from: number, to: number, inwards?: number }>, windows: number, share: number, steady: number } | null}
+ *   doubts: Array<{ from: number, to: number, guess?: number, inwards?: number }>, windows: number, share: number, steady: number } | null}
  *   the shift of a line at `at` is its stretch's `shift` + rate * at. `doubts`
- *   are parts of the video, in seconds, to listen to for where a change falls;
+ *   are parts of the video, in seconds, to listen to for where a change falls,
+ *   `guess` first;
  *   at an end of the video, `inwards` is the way to go on when nothing is said there.
  */
 function buildTimeline({ cues }, matches) {
@@ -287,6 +292,8 @@ function buildTimeline({ cues }, matches) {
         if (!found.sure) doubts.push({
             from: (cues[last.cue].start + before.value + rate * cues[last.cue].start) / 1000,
             to: (cues[first.cue].start + part.value + rate * cues[first.cue].start) / 1000,
+            // Lines on both sides of the pause tell at once.
+            guess: (cues[found.cue].start - found.pause / 2 + before.value + rate * cues[found.cue].start) / 1000,
         });
         return { ...stretch, cue: found.cue, from: cues[found.cue].start };
     });

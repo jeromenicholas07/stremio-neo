@@ -15,8 +15,8 @@ const WINDOW_SECONDS = 15;
 // Windows over an episode, and one more for every ten minutes past it.
 const EPISODE_WINDOWS = 8;
 const EPISODE_SECONDS = 1800;
-const MOST_WINDOWS = 18;
-const ROUNDS = 4;
+const MOST_WINDOWS = 24;
+const ROUNDS = 6;
 // Lines needed in the first window before the subtitles are moved on it alone.
 const FIRST_LINES = 4;
 // A window with this many words has dialogue. Most of those have to be found
@@ -64,6 +64,10 @@ const holdsAt = (position, timeline, matches) => matches.some(({ start, fits, sa
 const FURTHER_SECONDS = 40;
 const FURTHER_STEPS = 3;
 function whereNext(doubt, listened, latest) {
+    if (doubt.guess !== undefined) {
+        const start = Math.max(0, Math.min(doubt.guess - WINDOW_SECONDS / 2, latest));
+        if (!listened.some((other) => Math.abs(other - start) < WINDOW_SECONDS / 2)) return start;
+    }
     let part = doubt;
     let start = unheard(part, listened, latest);
     for (let step = 0; start === null && doubt.inwards && step < FURTHER_STEPS; step++) {

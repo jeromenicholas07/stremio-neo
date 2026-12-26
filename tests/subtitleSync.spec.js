@@ -151,6 +151,20 @@ describe('syncSubtitles', () => {
         expect(within(cues, result.plan, 300)).toBeGreaterThan(0.98);
     });
 
+    it('is not fooled by a longer pause near the break', async () => {
+        // A quiet scene two thirds into the act: a longer pause than the
+        // advert break after it, with no change of shift.
+        const pauses = { 200: 5000, 258: 9500, 285: 5000 };
+        const cues = dialogue(7, 420, pauses);
+        const said = (cue) => cue.start + (cue.start >= cues[285].start ? 6000 : cue.start >= cues[200].start ? 3000 : 0);
+        const { result } = await run(() => ({
+            files: [{ id: 'a', cues }],
+            recognise: async (start) => hear(cues, said, start, 15).chunks.map((chunk) => ({ ...chunk, start: chunk.start - start, end: chunk.end - start })),
+        }));
+        const wrong = cues.filter((cue) => Math.abs(delayAt(result.plan, said(cue)) - (said(cue) - cue.start)) > 300);
+        expect(wrong.length).toBeLessThan(5);
+    });
+
     it('is right at the playhead after the first window', async () => {
         const { plans, starts } = await run(() => ({ position: 600 }));
         expect(starts[0]).toBe(600);
