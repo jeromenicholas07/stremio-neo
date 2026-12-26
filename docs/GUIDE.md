@@ -56,7 +56,8 @@ No Terminal needed, and you don't need the regular Stremio app: Stremio Neo sets
 
 **Every day**
 
-- Open **Stremio Neo** from Applications, or drag it to the Dock and open it from there. While you watch, the Dock shows Stremio's icon; that's normal.
+- Open **Stremio Neo** from Applications, or keep it in the Dock: right-click its icon while it's open, then **Options → Keep in Dock**.
+- Coming from a version before 2.4.0? Download it again and replace the old one. If you had kept Stremio's icon in the Dock, drag that one out and keep the new one.
 - You can delete the regular Stremio app from Applications. Stremio Neo keeps its own copy, with the same account, add-ons and library.
 - To remove Stremio Neo completely, delete it from Applications, then in Finder choose **Go → Go to Folder…**, enter `~/Library/Application Support` and delete the **Stremio Neo** folder.
 

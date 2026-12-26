@@ -1,19 +1,57 @@
 #!/bin/bash
 # Stremio Neo for macOS.
 #
-# Runs its own private copy of the official Stremio app with the Stremio Neo
-# interface, so the regular Stremio app isn't needed. The copy lives in
-# ~/Library/Application Support/Stremio Neo and is set up on first launch:
-# copied from an installed Stremio if there is one, otherwise downloaded from
-# Stremio's own server and checked against a known checksum. The copy is never
-# modified, so Stremio's signature and notarisation stay valid.
+# What people download is a small app around this script. On its first start it
+# gets the official Stremio (copied from an installed one if there is one,
+# otherwise downloaded from Stremio's own server and checked against a known
+# checksum) and makes the full Stremio Neo out of a copy of it: Neo's name and
+# icon, this script as the program that starts it, and a signature made on this
+# Mac in place of Stremio's, which no longer fits. The full app then takes the
+# small one's place.
+#
+# It used to open its private Stremio as it was. The Dock showed that as Stremio,
+# and an icon kept there opened Stremio without Neo. That way is still here for
+# when the full app can't be made or doesn't stay open (run_plain).
+#
+# An installed Stremio is never changed.
 
 # ?v= changes every launch so the web view never shows a cached, older
 # index.html (GitHub Pages lets browsers keep it for 10 minutes).
 WEBUI_URL="https://jeromenicholas07.github.io/stremio-neo/?v=mac-$(date +%s)"
 
+HERE="$(cd "$(dirname "$0")" && pwd)"
+NEO_APP="$(cd "$HERE/../.." && pwd)"
+
+# A running regular Stremio keeps the streaming server's port, and a second one
+# ignores its launch arguments, so close it first. Signals rather than
+# AppleScript: no permission prompt.
+stremio_running() { pgrep -f "/Stremio.app/Contents/" >/dev/null 2>&1; }
+close_stremio() {
+    stremio_running || return 0
+    pkill -TERM -f "/Stremio.app/Contents/MacOS/" 2>/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        stremio_running || return 0
+        sleep 0.5
+    done
+    pkill -KILL -f "/Stremio.app/Contents/" 2>/dev/null && sleep 1
+}
+
+# In the full app, this is all there is to do. NO_CORS=1 lets the Neo page on
+# GitHub Pages talk to Stremio's streaming server: without it the server only
+# answers Stremio's own sites. Stremio passes its environment on to the server.
+if [ -x "$HERE/Stremio" ]; then
+    close_stremio
+    export NO_CORS=1
+    exec "$HERE/Stremio" --webui-url="$WEBUI_URL"
+fi
+
 NEO_SUPPORT="$HOME/Library/Application Support/Stremio Neo"
-STREMIO_APP="$NEO_SUPPORT/Stremio.app"
+LOG="$NEO_SUPPORT/setup.log"
+# The official Stremio, untouched. Before 2.4.0 it was in OLD_STREMIO_APP.
+STREMIO_APP="$NEO_SUPPORT/engine/Stremio.app"
+OLD_STREMIO_APP="$NEO_SUPPORT/Stremio.app"
+# Where the full app goes when the small one can't be replaced.
+SPARE_APP="$NEO_SUPPORT/Stremio Neo.app"
 
 # Official Stremio for macOS, as listed by Homebrew's "stremio" cask.
 STREMIO_VERSION="5.1.26"
@@ -24,8 +62,6 @@ else
     DMG_URL="https://dl.strem.io/stremio-shell-macos/v$STREMIO_VERSION/Stremio_x64.dmg"
     DMG_SHA256="a1d5124a0f928f121d6c141540755302aa126495cdc55e767f255799d31b6e15"
 fi
-
-LOG="$NEO_SUPPORT/setup.log"
 
 alert() {
     osascript -e "display dialog \"$1\" buttons {\"OK\"} default button \"OK\" with title \"Stremio Neo\" with icon caution" >/dev/null 2>&1
@@ -74,40 +110,161 @@ setup_stremio() {
     stremio_ok "$work/Stremio.app" || return 1
     # Fetched or copied by us, so no "downloaded from the internet" prompt.
     xattr -dr com.apple.quarantine "$work/Stremio.app" 2>/dev/null
+    mkdir -p "$(dirname "$STREMIO_APP")"
     rm -rf "$STREMIO_APP"
     mv "$work/Stremio.app" "$STREMIO_APP" || return 1
     rm -rf "$work"
 }
 
-mkdir -p "$NEO_SUPPORT"
+plist_get() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null; }
 
-if ! stremio_ok "$STREMIO_APP"; then
-    show_progress
-    setup_stremio >"$LOG" 2>&1
-    ok=$?
-    hide_progress
-    if [ "$ok" -ne 0 ] || ! stremio_ok "$STREMIO_APP"; then
-        alert "Stremio Neo couldn't finish setting up.\n\nCheck your internet connection, then open Stremio Neo again."
-        exit 1
+plist_set() {
+    /usr/libexec/PlistBuddy -c "Set :$2 $3" "$1/Contents/Info.plist" 2>/dev/null \
+        || /usr/libexec/PlistBuddy -c "Add :$2 string $3" "$1/Contents/Info.plist"
+}
+
+# Instant and without extra disk space on APFS.
+copy_app() {
+    rm -rf "$2"
+    mkdir -p "$(dirname "$2")"
+    cp -cRp "$1" "$2" 2>/dev/null && return 0
+    rm -rf "$2"
+    ditto "$1" "$2"
+}
+
+# The full Stremio Neo, from the untouched Stremio, into $1.
+build_app() {
+    local app="$1" entitlements="$NEO_SUPPORT/.entitlements" icon
+    [ "$(plist_get "$STREMIO_APP" CFBundleExecutable)" = "Stremio" ] || return 1
+    copy_app "$STREMIO_APP" "$app" || return 1
+    codesign -d --entitlements :- "$app/Contents/MacOS/Stremio" >"$entitlements" 2>/dev/null
+
+    cp "$HERE/StremioNeo" "$app/Contents/MacOS/StremioNeo" || return 1
+    chmod 755 "$app/Contents/MacOS/StremioNeo"
+    icon=$(plist_get "$app" CFBundleIconFile)
+    if [ -f "$NEO_APP/Contents/Resources/StremioNeo.icns" ]; then
+        cp "$NEO_APP/Contents/Resources/StremioNeo.icns" "$app/Contents/Resources/StremioNeo.icns" || return 1
+        # Stremio may load its own by name.
+        [ -n "$icon" ] && [ -f "$app/Contents/Resources/$icon" ] \
+            && cp "$app/Contents/Resources/StremioNeo.icns" "$app/Contents/Resources/$icon"
+        plist_set "$app" CFBundleIconFile StremioNeo || return 1
+        /usr/libexec/PlistBuddy -c "Delete :CFBundleIconName" "$app/Contents/Info.plist" 2>/dev/null
     fi
-fi
+    # The identifier stays Stremio's: the sign-in and settings are kept under it.
+    plist_set "$app" CFBundleName "Stremio Neo" || return 1
+    plist_set "$app" CFBundleDisplayName "Stremio Neo" || return 1
+    plist_set "$app" CFBundleExecutable StremioNeo || return 1
+    plist_set "$app" NeoVersion "$VERSION" || return 1
 
-# A running Stremio (ours or the regular app) ignores new launch arguments, so
-# close it first. Signals rather than AppleScript: no permission prompt.
-stremio_running() { pgrep -f "/Stremio.app/Contents/" >/dev/null 2>&1; }
-if stremio_running; then
-    pkill -TERM -f "/Stremio.app/Contents/MacOS/" 2>/dev/null
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-        stremio_running || break
+    xattr -dr com.apple.quarantine "$app" 2>/dev/null
+    if [ -s "$entitlements" ]; then
+        codesign -f -s - --entitlements "$entitlements" "$app/Contents/MacOS/Stremio" || return 1
+    else
+        codesign -f -s - "$app/Contents/MacOS/Stremio" || return 1
+    fi
+    rm -f "$entitlements"
+    codesign -f -s - "$app" || return 1
+    codesign --verify --strict "$app"
+}
+
+# Has the app at $1 started, and is it still open a few seconds later?
+stays_open() {
+    local i
+    app_open() { pgrep -f "$1/Contents/MacOS/Stremio --webui-url" >/dev/null 2>&1; }
+    # The first start can take a while: macOS checks the whole app.
+    for ((i = 0; i < 120; i++)); do
+        app_open "$1" && break
         sleep 0.5
     done
-    stremio_running && pkill -KILL -f "/Stremio.app/Contents/" 2>/dev/null && sleep 1
-fi
+    for ((i = 0; i < 12; i++)); do
+        app_open "$1" || return 1
+        sleep 0.5
+    done
+}
 
-# NO_CORS=1 lets the Neo page on GitHub Pages talk to Stremio's streaming
-# server: without it the server only answers Stremio's own sites. Stremio
-# passes its environment on to the server. `open --env` needs macOS 13+.
-if open --help 2>&1 | grep -q -- "--env"; then
-    exec open -n --env NO_CORS=1 "$STREMIO_APP" --args --webui-url="$WEBUI_URL"
-fi
-exec open -n "$STREMIO_APP" --args --webui-url="$WEBUI_URL"
+# Stremio as it is, with Neo's page in it. `open --env` needs macOS 13+.
+run_plain() {
+    close_stremio
+    if open --help 2>&1 | grep -q -- "--env"; then
+        exec open -n --env NO_CORS=1 "$STREMIO_APP" --args --webui-url="$WEBUI_URL"
+    fi
+    exec open -n "$STREMIO_APP" --args --webui-url="$WEBUI_URL"
+}
+
+# A function, so that bash has read it all before this app is moved.
+main() {
+    local target="$NEO_APP" small="$NEO_SUPPORT/.small.app" new="$NEO_SUPPORT/.build/Stremio Neo.app" app ok
+
+    mkdir -p "$NEO_SUPPORT"
+    VERSION=$(plist_get "$NEO_APP" CFBundleShortVersionString)
+
+    # Opened straight from the download, macOS runs it from a read-only copy
+    # somewhere else: install to Applications.
+    case "$target" in
+        */AppTranslocation/* | /Volumes/*)
+            target="/Applications/Stremio Neo.app"
+            if [ ! -w "/Applications" ]; then
+                mkdir -p "$HOME/Applications"
+                target="$HOME/Applications/Stremio Neo.app"
+            fi
+            ;;
+    esac
+
+    # Made before, but this small app is the one being opened.
+    for app in "$target" "$SPARE_APP"; do
+        if [ "$app" != "$NEO_APP" ] && [ "$(plist_get "$app" NeoVersion)" = "$VERSION" ]; then
+            exec open "$app"
+        fi
+    done
+
+    if ! stremio_ok "$STREMIO_APP" && stremio_ok "$OLD_STREMIO_APP"; then
+        copy_app "$OLD_STREMIO_APP" "$STREMIO_APP" >"$LOG" 2>&1 || rm -rf "$STREMIO_APP"
+    fi
+    if stremio_ok "$STREMIO_APP" && [ "$(cat "$NEO_SUPPORT/.plain" 2>/dev/null)" = "$VERSION" ]; then
+        run_plain
+    fi
+
+    show_progress
+    if ! stremio_ok "$STREMIO_APP"; then
+        setup_stremio >"$LOG" 2>&1
+        ok=$?
+        if [ "$ok" -ne 0 ] || ! stremio_ok "$STREMIO_APP"; then
+            hide_progress
+            alert "Stremio Neo couldn't finish setting up.\n\nCheck your internet connection, then open Stremio Neo again."
+            exit 1
+        fi
+    fi
+    if ! build_app "$new" >>"$LOG" 2>&1; then
+        echo "the full app couldn't be made" >>"$LOG"
+        hide_progress
+        run_plain
+    fi
+
+    # Into place. The small app is kept until the full one has proved itself.
+    rm -rf "$small"
+    [ -d "$target" ] && mv "$target" "$small" 2>>"$LOG"
+    if [ -d "$target" ] || ! mv "$new" "$target" 2>>"$LOG"; then
+        [ -d "$small" ] && [ ! -d "$target" ] && mv "$small" "$target"
+        echo "couldn't replace $target" >>"$LOG"
+        target="$SPARE_APP"
+        rm -rf "$target"
+        mv "$new" "$target" || { hide_progress; run_plain; }
+    fi
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$target" 2>/dev/null
+    hide_progress
+
+    close_stremio
+    open -n "$target" 2>>"$LOG"
+    if stays_open "$target"; then
+        rm -rf "$small" "$NEO_SUPPORT/.build" "$OLD_STREMIO_APP" "$NEO_SUPPORT/.plain"
+        exit 0
+    fi
+
+    echo "the full app didn't stay open" >>"$LOG"
+    echo "$VERSION" >"$NEO_SUPPORT/.plain"
+    rm -rf "$target"
+    [ -d "$small" ] && mv "$small" "$target"
+    run_plain
+}
+
+main
