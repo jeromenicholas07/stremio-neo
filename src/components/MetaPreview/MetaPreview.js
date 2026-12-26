@@ -27,7 +27,7 @@ const ALLOWED_LINK_REDIRECTS = [
     routesRegexp.incognito.regexp
 ];
 
-const MetaPreview = React.forwardRef(({ className, compact, name, logo, background, runtime, releaseInfo, released, description, deepLinks, links, trailerStreams, inLibrary, toggleInLibrary, libraryLabels, ratingInfo }, ref) => {
+const MetaPreview = React.forwardRef(({ className, compact, name, logo, background, runtime, releaseInfo, released, description, deepLinks, links, trailerStreams, inLibrary, toggleInLibrary, libraryLabels, ratingInfo, extraAction }, ref) => {
     const { t } = useTranslation();
     const [shareModalOpen, openShareModal, closeShareModal] = useBinaryState(false);
     const linksGroups = React.useMemo(() => {
@@ -270,6 +270,7 @@ const MetaPreview = React.forwardRef(({ className, compact, name, logo, backgrou
                         :
                         null
                 }
+                {extraAction}
             </div>
         </div>
     );
@@ -303,6 +304,8 @@ MetaPreview.propTypes = {
     // Replaces the Library wording (the Incognito tab uses Favorites instead).
     libraryLabels: PropTypes.shape({ add: PropTypes.string, remove: PropTypes.string }),
     ratingInfo: PropTypes.object,
+    // One more button at the end of the row.
+    extraAction: PropTypes.node,
 };
 
 module.exports = MetaPreview;

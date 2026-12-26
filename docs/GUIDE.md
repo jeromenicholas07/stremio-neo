@@ -89,6 +89,15 @@ Before a flight, let the downloads finish, then open Neo once with Wi-Fi off to 
 
 Under **Settings → Modern UI → Downloads** you can also let downloads finish after Neo is closed, and switch on **automatic downloads** (also on the Downloads page). They fetch what you're watching and the next episodes of each show, from the top of Continue Watching down, until the space you set is used up. Titles you haven't watched for a month or only opened are left out until you watch them again. Which files they pick follows your Auto-Pick settings. They are off by default. Without a service like Real-Debrid, downloads are peer-to-peer, so others sharing the same file can see your IP address.
 
+## 4K Enhance
+
+On Windows, the colorful **4K Enhance** button at the bottom left of a title's page makes a poor copy look better while it plays: less noise, corrected colors, sharper, scaled to 4K. Turn it on, then pick a stream as usual. It stays on for that title.
+
+- The picture is cleaned and scaled from the first frame. The color correction follows a little later, once Neo has looked at 24 moments across the whole film; the next time you play the same file it is there from the start.
+- Compare while you watch: **⋯ > 4K Enhance** turns it off and on.
+- It runs on the graphics card (about 15% of an RTX 5070 Ti) and needs a reasonably fast one.
+- It can't bring back detail a copy never had, and it leaves HDR video as it is.
+
 ## Optional extras
 
 Off by default, under **Settings → Modern UI**: torrent search results in Search, and a PIN-locked private section. Windows only; they download extra components when switched on.

@@ -5,12 +5,13 @@ const { useTranslation } = require('react-i18next');
 const PropTypes = require('prop-types');
 const classnames = require('classnames');
 const { useServices } = require('stremio/services');
-const { withCoreSuspender } = require('stremio/common');
+const { withCoreSuspender, usePlatform } = require('stremio/common');
 const { HorizontalNavBar, DelayedRenderer, Image, MetaPreview } = require('stremio/components');
 // Mobile: the back button on the details page goes straight Home instead of
 // history.back(), which is unreliable here (auto-pick redirects via replace()).
 const { isMobile } = require('stremio/common/Platform/device');
 const StreamsList = require('./StreamsList');
+const EnhanceButton = require('./EnhanceButton');
 const VideosList = require('./VideosList');
 const useMetaDetails = require('./useMetaDetails');
 const useSeason = require('./useSeason');
@@ -18,7 +19,8 @@ const styles = require('./styles');
 
 const MetaDetails = ({ urlParams, queryParams }) => {
     const { t } = useTranslation();
-    const { core } = useServices();
+    const { core, shell } = useServices();
+    const platform = usePlatform();
     const metaDetails = useMetaDetails(urlParams);
     const [season, setSeason] = useSeason(urlParams, queryParams);
     const [metaPath, streamPath] = React.useMemo(() => {
@@ -166,6 +168,13 @@ const MetaDetails = ({ urlParams, queryParams }) => {
                                             toggleInLibrary={metaDetails.metaItem.content.content.inLibrary ? removeFromLibrary : addToLibrary}
                                             metaId={metaDetails.metaItem.content.content.id}
                                             ratingInfo={metaDetails.ratingInfo}
+                                            // The desktop app's player on Windows can do it.
+                                            extraAction={
+                                                streamPath !== null && shell.active && platform.name === 'windows' ?
+                                                    <EnhanceButton titleId={metaDetails.metaItem.content.content.id} />
+                                                    :
+                                                    null
+                                            }
                                         />
                                     </React.Fragment>
                 }

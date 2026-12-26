@@ -539,6 +539,7 @@ module.exports = {
     extractChunkDirect,
     extractEach,
     resolveMediaUrl,
+    getFetchBase,
     // HLS extraction (fallback)
     createAudioSession,
     TARGET_SAMPLE_RATE,

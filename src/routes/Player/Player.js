@@ -29,6 +29,7 @@ const useAudioTrackRecovery = require('./useAudioTrackRecovery');
 const useSubtitleSync = require('./useSubtitleSync');
 const { chooseSubtitles, hasOpened } = require('./subtitleChoice');
 const useSkipSegments = require('./useSkipSegments');
+const useEnhance = require('./useEnhance');
 const useDownloadsReport = require('./useDownloadsReport');
 const createPlayerShellTransport = require('stremio/services/Shell/playerShellTransport');
 const SkipButton = require('./SkipButton');
@@ -449,6 +450,17 @@ const Player = ({ urlParams, queryParams }) => {
         streamingServerUrl: streamingServer.baseUrl || CONSTANTS.DEFAULT_STREAMING_SERVER_URL,
         onSeek: onSeekRequested,
         onSpeed: onPlaybackSpeedChanged,
+    });
+
+    const enhance = useEnhance({
+        shell: services.shell,
+        windows: platform.name === 'windows',
+        titleId: player.metaItem?.type === 'Ready' ? player.metaItem.content.id : (player.selected?.metaRequest?.path?.id || null),
+        stream: player.stream?.type === 'Ready' ? player.stream.content : null,
+        streamingServerUrl: streamingServer.baseUrl || CONSTANTS.DEFAULT_STREAMING_SERVER_URL,
+        time: video.state.time,
+        duration: video.state.duration,
+        onReady: () => toast.show({ type: 'success', title: '4K Enhance', message: 'Colors corrected for this copy.', timeout: 4000 }),
     });
 
     const onSubtitlesSizeChanged = React.useCallback((size) => {
@@ -1119,6 +1131,7 @@ const Player = ({ urlParams, queryParams }) => {
                 <OptionsMenu
                     className={classnames(styles['layer'], styles['menu-layer'])}
                     stream={player?.selected?.stream}
+                    enhance={enhance}
                     playbackDevices={playbackDevices}
                     extraSubtitlesTracks={video.state.extraSubtitlesTracks}
                     selectedExtraSubtitlesTrackId={video.state.selectedExtraSubtitlesTrackId}
@@ -1281,6 +1294,7 @@ const Player = ({ urlParams, queryParams }) => {
                     <OptionsMenu
                         className={classnames(styles['layer'], styles['menu-layer'])}
                         stream={player.selected.stream}
+                        enhance={enhance}
                         playbackDevices={playbackDevices}
                         extraSubtitlesTracks={video.state.extraSubtitlesTracks}
                         selectedExtraSubtitlesTrackId={video.state.selectedExtraSubtitlesTrackId}

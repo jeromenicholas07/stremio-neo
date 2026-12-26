@@ -1,0 +1,69 @@
+// Colorful on purpose: it has to be noticed next to the plain round buttons.
+.enhance-button {
+    position: relative;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    height: 4rem;
+    margin-bottom: 1rem;
+    padding: 0 1.1rem 0 1.4rem;
+    border-radius: 4rem;
+    color: #fff;
+    background: linear-gradient(100deg, #ff3d81 0%, #ff8a3d 24%, #8b5cf6 58%, #22d3ee 88%, #ff3d81 100%);
+    background-size: 260% 100%;
+    box-shadow: 0 0.3rem 1.1rem rgba(139, 92, 246, 0.35);
+    animation: enhance-colors 9s linear infinite;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+
+    &:hover, &:focus {
+        transform: translateY(-1px);
+        box-shadow: 0 0.4rem 1.6rem rgba(139, 92, 246, 0.6);
+    }
+
+    .icon {
+        flex: none;
+        width: 1.7rem;
+        height: 1.7rem;
+        fill: currentColor;
+    }
+
+    .label {
+        position: static;
+        opacity: 1;
+        font-size: 1.05rem;
+        font-weight: 700;
+        white-space: nowrap;
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    }
+
+    .state {
+        flex: none;
+        padding: 0.25rem 0.6rem;
+        border-radius: 1rem;
+        background-color: rgba(0, 0, 0, 0.42);
+        font-size: 0.75rem;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+    }
+
+    &:global(.on) {
+        box-shadow: 0 0 0 2px #fff, 0 0 1.8rem rgba(34, 211, 238, 0.75);
+
+        .state {
+            background-color: #fff;
+            color: #6d28d9;
+        }
+    }
+}
+
+@keyframes enhance-colors {
+    from { background-position: 0% 50%; }
+    to { background-position: 260% 50%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .enhance-button {
+        animation: none;
+    }
+}

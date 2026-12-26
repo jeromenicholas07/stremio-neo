@@ -11,7 +11,7 @@ const magnetLink = require('stremio/common/magnetLink');
 const Option = require('./Option');
 const styles = require('./styles');
 
-const OptionsMenu = ({ className, stream, playbackDevices, extraSubtitlesTracks, selectedExtraSubtitlesTrackId }) => {
+const OptionsMenu = ({ className, stream, playbackDevices, extraSubtitlesTracks, selectedExtraSubtitlesTrackId, enhance }) => {
     const { t } = useTranslation();
     const { core } = useServices();
     const platform = usePlatform();
@@ -125,6 +125,17 @@ const OptionsMenu = ({ className, stream, playbackDevices, extraSubtitlesTracks,
     return (
         <div className={classnames(className, styles['options-menu-container'])} onMouseDown={onMouseDown}>
             {
+                enhance && enhance.supported ?
+                    <Option
+                        icon={'star-outline'}
+                        label={enhance.enabled ? '4K Enhance: on' : '4K Enhance: off'}
+                        disabled={stream === null}
+                        onClick={enhance.toggle}
+                    />
+                    :
+                    null
+            }
+            {
                 streamingUrl || downloadUrl ?
                     <Option
                         icon={'link'}
@@ -204,6 +215,7 @@ OptionsMenu.propTypes = {
     playbackDevices: PropTypes.array,
     extraSubtitlesTracks: PropTypes.array,
     selectedExtraSubtitlesTrackId: PropTypes.string,
+    enhance: PropTypes.shape({ supported: PropTypes.bool, enabled: PropTypes.bool, toggle: PropTypes.func }),
 };
 
 module.exports = OptionsMenu;
