@@ -104,9 +104,9 @@ const DownloadsSettings = () => {
             {toggle('keepRunning', 'Finish After Closing', 'When you close Neo with downloads on the way, they finish from an icon next to the clock, and then Neo ends by itself.')}
 
             {toggle('autoEnabled', 'Automatic Downloads', <>
-                Downloads everything in Continue Watching with the next episodes, so it starts at once and plays
-                offline. The top of the list goes first, until the space above is used up. Uses your debrid service
-                for whatever it has. Without one it uses P2P, which shares the pieces you have with other people
+                Downloads what you’re watching with the next episodes, so it starts at once and plays offline.
+                The top of Continue Watching goes first, until the space above is used up. Leaves out what you
+                haven’t watched for a month or only opened. Uses your debrid service for whatever it has. Without one it uses P2P, which shares the pieces you have with other people
                 and shows them your IP address, as P2P streaming already does.
             </>)}
 

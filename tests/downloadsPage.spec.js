@@ -4,7 +4,8 @@ const { createClient } = require('../src/services/downloads/client');
 const { fetchStreams, rankStreams, isDownloadable, isTorrent, torrentOf, forEngine, streamKey, serves } = require('../src/services/downloads/streams');
 const { findSeason, planSeason } = require('../src/services/downloads/season');
 const { fetchSubtitles, languageCode } = require('../src/services/downloads/details');
-const { listWanted, allowedStreams, dismiss } = require('../src/services/downloads/auto');
+const { listWanted, allowedStreams, dismiss, readHistory } = require('../src/services/downloads/auto');
+const { doubtsAbout, MAX_DOUBTS } = require('../src/services/downloads/rightFile');
 const { createKeeper, chooseReplacement } = require('../src/services/downloads/keeper');
 const { playerLink, isDownloadedCopy, neighboursUrl } = require('../src/services/downloads/play');
 const { formatBytes, statusText } = require('../src/services/downloads/format');
@@ -202,6 +203,105 @@ describe('what automatic downloads should have', () => {
     });
 });
 
+describe('what the person is really watching', () => {
+    const now = Date.parse('2026-12-26T12:00:00Z');
+    const settings = { ...DEFAULT_SETTINGS, autoEpisodes: 2 };
+    const fetchMeta = async (type, id) => ({ name: id, videos: Array.from({ length: 5 }, (_, index) => ({ id: `${id}:1:${index + 1}`, season: 1, episode: index + 1 })) });
+    // Watched `days` ago, `minutes` in all, as Stremio's core saves it.
+    const saved = (days, minutes, state) => ({ state: {
+        lastWatched: new Date(now - days * 24 * 60 * 60 * 1000).toISOString(), overallTimeWatched: minutes * 60000, duration: 24 * 60000, timesWatched: 0, ...state,
+    } });
+    const list = async (items, library) => {
+        localStorage.setItem('library_recent', JSON.stringify({ uid: null, items: library }));
+        const { wanted, leftOut } = await listWanted({ items, settings, fetchMeta, history: readHistory(), now });
+        return { ids: wanted.map(({ videoId }) => videoId), leftOut };
+    };
+    beforeEach(() => localStorage.clear());
+
+    test('not what was only opened, or not watched for a month', async () => {
+        const found = await list([watching('tt1', 'tt1:1:3'), film('tt2'), watching('tt3', 'tt3:1:4'), film('tt5')], {
+            tt1: saved(3, 177), tt2: saved(4, 2), tt3: saved(134, 1453), tt5: saved(2, 50),
+        });
+        expect(found).toEqual({ ids: ['tt1:1:3', 'tt1:1:4', 'tt1:1:5', 'tt5'], leftOut: 2 });
+    });
+
+    test('only the episode they are on while trying a show, more once they finished one', async () => {
+        expect((await list([watching('tt1', 'tt1:1:1')], { tt1: saved(5, 8) })).ids).toEqual(['tt1:1:1']);
+        expect((await list([watching('tt1', 'tt1:1:2')], { tt1: saved(5, 25) })).ids).toEqual(['tt1:1:2', 'tt1:1:3', 'tt1:1:4']);
+        expect((await list([watching('tt1', 'tt1:1:2')], { tt1: saved(5, 8, { timesWatched: 1 }) })).ids).toHaveLength(3);
+    });
+
+    test('a new episode of a show they were up to date with counts, however long ago that was', async () => {
+        const upToDate = { ...watching('tt1', 'tt1:1:5', 0), notifications: 1 };
+        const behind = { ...watching('tt3', 'tt3:1:2', 40), notifications: 1 };
+        expect((await list([upToDate, behind], { tt1: saved(200, 900), tt3: saved(200, 900) })).ids).toEqual(['tt1:1:5']);
+    });
+
+    test('a title nothing is saved about counts, and so does everything when the library can’t be read', async () => {
+        expect((await list([film('tt2')], {})).ids).toEqual(['tt2']);
+        localStorage.setItem('library_recent', '{damaged');
+        expect(readHistory().size).toBe(0);
+    });
+
+    test('the rest of the library is read too', () => {
+        localStorage.setItem('library', JSON.stringify({ items: { tt7: saved(1, 60) } }));
+        localStorage.setItem('library_recent', JSON.stringify({ items: { tt8: saved(1, 60) } }));
+        expect(Array.from(readHistory().keys())).toEqual(['tt7', 'tt8']);
+    });
+});
+
+describe('whether a file is the right one', () => {
+    const ghosts = { type: 'series', name: 'Ghosts', year: '2021', season: 1, episode: 1, runtime: 21 };
+    const men = { type: 'series', name: 'Two and a Half Men', year: '2003', season: 10, episode: 16, runtime: 25 };
+    const watchmen = { type: 'movie', name: 'Watchmen', year: '2009', runtime: 163 };
+    const named = (filename, title, size) => ({ name: '[RD+] Torrentio\n1080p', description: title || filename, behaviorHints: { filename, videoSize: size } });
+    const doubts = (want, ...file) => doubtsAbout(named(...file), want);
+
+    test('names from Torrentio for the right episode', () => {
+        expect(doubts(men, 'Two.and.a.Half.Men.S10E16.1080p.WEBRip.x265-RARBG.mp4')).toBe(0);
+        expect(doubts(men, 'Two and a Half Men - 10x16 - Advantage.mkv')).toBe(0);
+        expect(doubts(men, 'Dos.Hombres.S010E16.mkv', 'Two and a Half Men')).toBe(0);
+        expect(doubts({ ...men, season: 4, episode: 22 }, 'Two and a Half Men. Season 04. Episode 22. Full HD.mkv')).toBe(0);
+        expect(doubts(ghosts, 'S01E01 Pilot.mkv', 'Ghosts (2021) Season 1')).toBe(0);
+        expect(doubts({ ...men, name: 'Hannibal', season: 1, episode: 5 }, '', 'Hannibal season 1 ep 1 to 11')).toBeLessThanOrEqual(MAX_DOUBTS);
+    });
+
+    test('never one that says it is another episode, show or film', () => {
+        expect(doubts(ghosts, 'Ghosts.S02E01.WEB.avi')).toBeNull();
+        expect(doubts(ghosts, 'Power.Book.Ii.Ghost.S02E01.720p.WEB-DL.DUAL.mkv')).toBeNull();
+        expect(doubts(ghosts, 'Ghosts.UK.2019.S01E01.1080p.mkv')).toBeGreaterThan(MAX_DOUBTS);
+        expect(doubts({ ...watchmen, name: 'Before Sunset', year: '2004' }, 'After.the.Sunset.2004.1080p.mkv')).toBeGreaterThan(MAX_DOUBTS);
+        expect(doubts(men, 'Two.and.a.Half.Men.S10E15.mkv')).toBeNull();
+        expect(doubts(watchmen, 'Watchmen.S01E01.1080p.mkv')).toBeNull();
+        expect(doubts(watchmen, 'Watchmen.2019.1080p.mkv')).toBeNull();
+        expect(doubts(watchmen, 'Watchmen.Ultimate.Cut.2009.1080p.BrRip.x264.YIFY.mp4')).toBe(0);
+        expect(doubts(watchmen, 'Watchmen.2009.TC.Hybrid.1080p.mkv')).toBe(1);
+    });
+
+    test('a year in a title isn’t the year of the film, and a show’s episodes come out later than it started', () => {
+        expect(doubts({ type: 'movie', name: 'Blade Runner 2049', year: '2017' }, 'Blade.Runner.2049.1080p.mkv')).toBe(0);
+        expect(doubts({ type: 'movie', name: '1917', year: '2019' }, '1917.2019.1080p.mkv')).toBe(0);
+        expect(doubts({ ...men }, 'Two.and.a.Half.Men.2013.S10E16.mkv')).toBe(0);
+    });
+
+    test('never a cinema recording or a 3D version, unless that is the title', () => {
+        ['Film.2026.HDCAM.x264.mkv', 'Film.2026.HDTS.1080p.mkv', 'Film 2026 TELESYNC.mkv', 'Film.2026.3D.HSBS.mkv'].forEach((name) => {
+            expect(doubts({ type: 'movie', name: 'Film', year: '2026' }, name)).toBeNull();
+        });
+        expect(doubts({ type: 'movie', name: 'Cam', year: '2018' }, 'Cam.2018.1080p.mkv')).toBe(0);
+        expect(doubts({ type: 'movie', name: 'Film', year: '2026' }, 'Film.2026.DTS.1080p.ts')).toBe(0);
+    });
+
+    test('has doubts about other languages, no episode number, another name, double episodes and huge files', () => {
+        const right = 'Two.and.a.Half.Men.S10E16.1080p';
+        [
+            [`${right}.Rus.Eng.mkv`], [`${right}.mkv`, `${right}\n👤 5\n🇬🇧 / 🇷🇺`], ['1016 - Advantage.mkv', 'Two and a Half Men Season 10'], ['Dos.Hombres.S10E16.mkv'],
+            ['Two.and.a.Half.Men.S10E15-E16.mkv'], [`${right}.mkv`, undefined, 4 * GB], ['Two.and.a.Half.Men.S10E16.sample.mkv'],
+        ].forEach((file) => expect(doubts(men, ...file)).toBeGreaterThan(0));
+        expect(doubts(men, `${right}.mkv`, undefined, 1.2 * GB)).toBe(0);
+    });
+});
+
 describe('which stream an automatic download uses', () => {
     const choose = async (streams, { settings, tried } = {}) => {
         answers.stream = { streams };
@@ -230,6 +330,19 @@ describe('which stream an automatic download uses', () => {
     test('few seeders don’t matter for a file the debrid service has', async () => {
         const quiet = { ...rd('Good.mkv'), title: 'Good.mkv\n👤 0 💾 2 GB' };
         expect(await choose([quiet])).toEqual(['Good.mkv']);
+    });
+
+    test('the surest file of the best picture, but not a worse picture for it', async () => {
+        const show = { type: 'series', metaId: 'tt1', name: 'Show', season: 1, episode: 1, runtime: 24 };
+        const pick = async (names) => {
+            answers.stream = { streams: names.map(([name, options]) => rd(name, options)) };
+            return allowedStreams((await fetchStreams([torrentio], 'series', 'tt1:1:1')).streams, show, DEFAULT_SETTINGS).map((stream) => stream.behaviorHints.filename);
+        };
+        expect(await pick([
+            ['Show.S01E02.mkv'], ['Show.S01E01.Rus.Eng.mkv', { size: 1 }], ['Show.S01E01.REMUX.mkv', { size: 4.5 }], ['Show.S01E01.WEB.mkv', { size: 1 }], ['Show.S01E01.720p.mkv', { quality: '720p', size: 0.5 }],
+        ])).toEqual(['Show.S01E01.WEB.mkv', 'Show.S01E01.REMUX.mkv', 'Show.S01E01.Rus.Eng.mkv', 'Show.S01E01.720p.mkv']);
+        expect(await pick([['Another.Thing.Dual.S01E01.mkv']])).toEqual([]);
+        expect(await pick([['Show - 01.mkv', { size: 1 }], ['Show.S01E01.480p.mkv', { quality: '480p', size: 0.3 }]])).toEqual(['Show - 01.mkv', 'Show.S01E01.480p.mkv']);
     });
 
     test('films have a limit of their own', () => {
@@ -351,7 +464,7 @@ describe('the keeper and automatic downloads', () => {
         const keeper = createKeeper({ client, now: () => time });
         keeper.setContext({ addons: [torrentio, cinemeta], subtitleLanguages: ['eng'], continueWatching: list || [] });
         const set = (videoId, patch) => { state.items = state.items.map((item) => (item.videoId === videoId ? { ...item, ...patch } : item)); };
-        return { calls, keeper, state, set, later: (ms) => { time += ms; }, added: () => calls.filter(([action]) => action === 'add').map(([, id]) => id) };
+        return { calls, client, keeper, state, set, later: (ms) => { time += ms; }, added: () => calls.filter(([action]) => action === 'add').map(([, id]) => id) };
     }
     const have = (videoId, status, patch) => ({
         id: `id-${videoId}`, type: 'series', metaId: videoId.split(':')[0], videoId, status, reason: null, auto: true, batch: null, received: 0, tried: [], hasDetails: true,
@@ -361,9 +474,9 @@ describe('the keeper and automatic downloads', () => {
     beforeEach(() => {
         localStorage.clear();
         ['tt1', 'tt2', 'tt3'].forEach((id) => {
-            answers[`meta/series/${id}`] = { meta: { name: `Show ${id}`, videos: Array.from({ length: 6 }, (_, index) => ({ id: `${id}:1:${index + 1}`, season: 1, episode: index + 1 })) } };
+            answers[`meta/series/${id}`] = { meta: { name: 'Show', videos: Array.from({ length: 6 }, (_, index) => ({ id: `${id}:1:${index + 1}`, season: 1, episode: index + 1 })) } };
         });
-        answers['meta/movie/tt5'] = { meta: { name: 'Film', releaseInfo: '2010' } };
+        answers['meta/movie/tt5'] = { meta: { name: 'Show', releaseInfo: '2010' } };
         answers.stream = { streams: [p2p('a'), rd('Show.mkv')] };
     });
     const list = [watching('tt1', 'tt1:1:1'), film('tt5'), watching('tt2', 'tt2:1:3')];
@@ -471,7 +584,7 @@ describe('the keeper and automatic downloads', () => {
         const test = setup({ list: [watching('tt1', 'tt1:1:1')], items: [failed] });
         await test.keeper.run();
         expect(test.calls.filter(([action]) => action === 'source')).toEqual([]);
-        answers.stream = { streams: [rd('Show.mkv'), rd('Another.mkv')] };
+        answers.stream = { streams: [rd('Show.mkv'), rd('Show.Another.mkv')] };
         test.later(7 * 60 * 60 * 1000);
         await test.keeper.run();
         expect(test.calls).toContainEqual(['source', 'tt1:1:1']);
@@ -483,6 +596,28 @@ describe('the keeper and automatic downloads', () => {
         test.state.items = test.state.items.filter((item) => item.videoId !== 'tt1:1:1');
         await test.keeper.run();
         expect(test.added()).toEqual(['tt1:1:2', 'tt1:1:3']);
+    });
+
+    test('a source that turns out to send another episode is swapped for the next', async () => {
+        answers.stream = { streams: [rd('Show.S01E01.WEB.mkv'), rd('Show.S01E01.BluRay.mkv')] };
+        const wrong = have('tt1:1:1', 'downloading', { name: 'Show', season: 1, episode: 1, received: 5, sourceName: 'Show.S01E07.mkv', stream: { filename: 'Show.S01E01.WEB.mkv', videoSize: 2 * GB } });
+        const test = setup({ list: [watching('tt1', 'tt1:1:1')], items: [wrong], settings: { autoEpisodes: 1 } });
+        const given = [];
+        const { act } = test.client;
+        test.client.act = async (id, action, body) => { given.push(body.stream.behaviorHints.filename); await act(id, action); };
+        await test.keeper.run();
+        expect(given).toEqual(['Show.S01E01.BluRay.mkv']);
+        test.set('tt1:1:1', { sourceName: 'Show.S01E01.BluRay.mkv' });
+        await test.keeper.run();
+        expect(given).toHaveLength(1);
+    });
+
+    test('says how many titles it leaves out', async () => {
+        localStorage.setItem('library_recent', JSON.stringify({ items: { tt5: { state: { lastWatched: '2026-08-01T00:00:00Z', overallTimeWatched: 1e7, duration: 1e6 } } } }));
+        const test = setup({ list });
+        await test.keeper.run();
+        expect(test.added()).not.toContain('tt5');
+        expect(test.keeper.autoStatus()).toMatchObject({ wanted: 6, leftOut: 1 });
     });
 
     test('one the person deleted stays away', async () => {

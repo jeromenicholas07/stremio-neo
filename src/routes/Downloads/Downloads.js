@@ -190,8 +190,16 @@ const Automatic = ({ state, attempt }) => {
             <div className={styles['automatic-text']}>
                 <div className={styles['automatic-title']}>Automatic Downloads</div>
                 <div className={styles['automatic-status']}>
-                    {on ? autoStatusText(status, state.items) : 'Off. Turned on, Neo keeps everything in Continue Watching on this PC, with the next episodes, starting at the top of the list.'}
+                    {on ? autoStatusText(status, state.items) : 'Off. Turned on, Neo keeps what you’re watching on this PC, with the next episodes, starting at the top of Continue Watching.'}
                 </div>
+                {
+                    on && status !== null && status.leftOut > 0 ?
+                        <div className={styles['automatic-status']}>
+                            {`Left out: ${status.leftOut} title${status.leftOut === 1 ? '' : 's'} you haven’t watched for a month or only opened. Watch one and it’s included again.`}
+                        </div>
+                        :
+                        null
+                }
             </div>
             <Button className={classnames(styles['switch'], { [styles['on']]: on })} title={on ? 'Turn automatic downloads off' : 'Turn automatic downloads on'} aria-pressed={on} onClick={toggle}>
                 {on ? 'ON' : 'OFF'}

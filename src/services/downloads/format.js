@@ -92,7 +92,7 @@ function statusText(item) {
 
 /**
  * How far the automatic downloads are, in one line.
- * @param {{ videoIds: string[], wanted: number, noStream: number }|null} status - from useAutoStatus
+ * @param {{ videoIds: string[], wanted: number, noStream: number, leftOut: number }|null} status - from useAutoStatus
  * @param {Array} items - every download
  */
 function autoStatusText(status, items) {
@@ -108,7 +108,7 @@ function autoStatusText(status, items) {
         `${ready} of ${status.wanted} ready`,
         next ? `${held ? 'waiting while you stream' : 'now'}: ${[next.name, episodeLabel(next)].filter(Boolean).join(' ')}` : null,
         full ? (full.reason === 'limit' ? 'the space for downloads is used up' : 'the drive is nearly full') : null,
-        status.noStream > 0 ? `${status.noStream} without a stream that fits your settings` : null,
+        status.noStream > 0 ? `${status.noStream} without a stream that fits` : null,
     ].filter(Boolean).join(' · ');
 }
 

@@ -7,7 +7,8 @@
 const { getPlayableAutoPickSettings, getDefaultAutoPickSettings } = require('../../common/autoPick');
 const { fetchStreams, rankStreams, streamKey, forEngine } = require('./streams');
 const { fetchMeta, fetchSubtitles } = require('./details');
-const { listWanted, allowedStreams, readDismissed } = require('./auto');
+const { listWanted, allowedStreams, readHistory, readDismissed } = require('./auto');
+const { doubtsAbout } = require('./rightFile');
 
 const MINUTE = 60 * 1000;
 const RETRY_MS = 2 * MINUTE;
@@ -78,6 +79,7 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
     const links = new Map();
     let autoSignature = null;
     let wanted = [];
+    let leftOut = 0;
     const metas = new Map();
     const withoutStream = new Set();
     // Watched here. Continue Watching may not have moved on yet when the engine
@@ -115,6 +117,28 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
         }
     }
 
+    // A debrid service can send another file than the add-on named. The name it
+    // comes under is known as soon as it starts.
+    async function swapWrongFiles() {
+        for (const item of client.get().state.items) {
+            if (!item.auto || !item.sourceName || !TO_DO.includes(item.status)) continue;
+            const { type, season, episode } = item;
+            if (doubtsAbout({ behaviorHints: { filename: item.sourceName } }, { type, season, episode }) !== null) continue;
+            const key = `wrong:${item.id}:${item.sourceName}`;
+            if (!due(key)) continue;
+            wait(key, FAILED_RETRY_MS);
+            const { streams } = await fetchStreams(context.addons, item.type, item.videoId);
+            const stream = chooseReplacement({ ...item, reason: 'removed' }, streams, { settings: client.get().state.settings, linkFails: false });
+            if (stream) {
+                await client.act(item.id, 'source', forEngine(stream));
+            } else {
+                await client.remove(item.id);
+                withoutStream.add(item.videoId);
+                wait(`none:${item.videoId}`, NO_STREAM_RETRY_MS);
+            }
+        }
+    }
+
     async function saveDetails() {
         const titles = new Map(client.get().state.items.filter((item) => !item.hasDetails).map((item) => [`meta:${item.type}:${item.metaId}`, item]));
         for (const [key, { type, metaId }] of titles) {
@@ -143,15 +167,16 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
         const kept = metas.get(key);
         if (kept && now() - kept.at < META_KEPT_MS) return kept.meta;
         const meta = await fetchMeta(context.addons, type, id);
-        if (meta) metas.set(key, { at: now(), meta: { name: meta.name, releaseInfo: meta.releaseInfo, videos: meta.videos } });
+        if (meta) metas.set(key, { at: now(), meta: { name: meta.name, releaseInfo: meta.releaseInfo, runtime: meta.runtime, videos: meta.videos } });
         return meta;
     }
 
     const isOn = () => client.get().state.settings.autoEnabled;
 
     function reportAutomatic() {
-        const next = !isOn() || wanted.length === 0 ? null : {
+        const next = !isOn() || (wanted.length === 0 && leftOut === 0) ? null : {
             wanted: wanted.length,
+            leftOut,
             videoIds: wanted.map(({ videoId }) => videoId),
             noStream: wanted.filter(({ videoId }) => withoutStream.has(videoId)).length,
         };
@@ -170,7 +195,10 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
         ]);
         if (signature === autoSignature && !due('auto')) return;
         const dismissed = new Set(readDismissed());
-        const { wanted: found, unknown } = await listWanted({ items: context.continueWatching, settings, fetchMeta: cachedMeta, now: now() });
+        const { wanted: found, unknown, leftOut: others } = await listWanted({
+            items: context.continueWatching, settings, history: readHistory(), fetchMeta: cachedMeta, now: now(),
+        });
+        leftOut = others;
         // Other settings may allow a stream the last ones didn't.
         if (autoSignature !== null && signature !== autoSignature) withoutStream.forEach((videoId) => notBefore.delete(`none:${videoId}`));
         autoSignature = signature;
@@ -185,9 +213,10 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
     }
 
     // One lookup for an automatic download. null: none it may use, for now.
-    async function findStream({ type, metaId, videoId }, tried) {
-        const { streams, failed } = await fetchStreams(context.addons, type, videoId);
-        const [stream] = allowedStreams(streams, { type, metaId }, client.get().state.settings, tried);
+    async function findStream(want, tried) {
+        const { videoId } = want;
+        const { streams, failed } = await fetchStreams(context.addons, want.type, videoId);
+        const [stream] = allowedStreams(streams, want, client.get().state.settings, tried);
         if (stream) {
             withoutStream.delete(videoId);
             return stream;
@@ -247,6 +276,7 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
         if (!isOn() || context.addons.length === 0 || context.continueWatching.length === 0) {
             autoSignature = null;
             wanted = [];
+            leftOut = 0;
             reportAutomatic();
             return;
         }
@@ -266,7 +296,7 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
         }
         running = true;
         try {
-            for (const step of [replaceStreams, saveDetails, saveSubtitles, queueAutomatic]) {
+            for (const step of [replaceStreams, swapWrongFiles, saveDetails, saveSubtitles, queueAutomatic]) {
                 // One that fails (the launcher went away, say) is due again on
                 // the next change; it mustn't hold up the others.
                 await step().catch(() => { /* next time */ });

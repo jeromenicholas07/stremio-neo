@@ -19,7 +19,7 @@ function useDownload(type, videoId) {
 }
 
 // How far the automatic downloads are, from the keeper: { wanted, videoIds,
-// noStream }, or null while they are off or there is nothing to download.
+// noStream, leftOut }, or null while they are off or there is nothing to download.
 let automatic = null;
 const automaticListeners = new Set();
 
