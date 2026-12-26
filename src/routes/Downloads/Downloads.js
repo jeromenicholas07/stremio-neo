@@ -203,7 +203,7 @@ const Automatic = ({ state, attempt }) => {
                         null
                 }
             </div>
-            <Button className={classnames(styles['switch'], { [styles['on']]: on })} title={on ? 'Turn automatic downloads off' : 'Turn automatic downloads on'} aria-pressed={on} onClick={toggle}>
+            <Button className={classnames(styles['switch'], { [styles['on']]: on })} title={on ? 'Stop automatic downloads. What’s already here stays.' : 'Turn automatic downloads on'} aria-pressed={on} onClick={toggle}>
                 {on ? 'ON' : 'OFF'}
             </Button>
         </div>

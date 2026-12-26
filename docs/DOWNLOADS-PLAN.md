@@ -176,6 +176,8 @@ only: anyone with one was skipped, and so were films and all but 3 shows.
   is streaming from the internet, and carries on while a downloaded file is
   playing. Stremio's server goes on fetching a torrent nobody reads, so a held
   torrent is also dropped there, unless it is the one being watched.
+- **Turning it off** stops them at once: what hadn't started is taken out, what
+  had is paused with what it has, and goes on when it is turned on again.
 - **Off by default.** The switch explains that P2P shares pieces with other
   people and shows your IP address to them, as P2P streaming already does.
 

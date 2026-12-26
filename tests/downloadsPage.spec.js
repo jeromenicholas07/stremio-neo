@@ -712,6 +712,54 @@ describe('the keeper and automatic downloads', () => {
         expect(given).toEqual(['Show.S01E01.B.mkv']);
     });
 
+    describe('turning the switch off', () => {
+        const busy = () => [
+            have('tt1:1:1', 'done', { received: GB }), have('tt1:1:2', 'downloading', { received: GB }), have('tt1:1:3', 'queued'), have('tt5', 'needs-stream', { type: 'movie', received: 5 }),
+            have('tt7:1:1', 'downloading', { auto: false, received: 5 }), have('tt7:1:2', 'queued', { auto: false }),
+        ];
+        const start = async () => {
+            const test = setup({ list, items: busy() });
+            const { act } = test.client;
+            // As the engine does it.
+            test.client.act = async (id, action, body) => {
+                await act(id, action, body);
+                if (action === 'pause' || action === 'resume') test.state.items = test.state.items.map((item) => (item.id === id ? { ...item, status: action === 'pause' ? 'paused' : 'queued' } : item));
+            };
+            await test.keeper.run();
+            test.calls.length = 0;
+            return test;
+        };
+        const turn = async (test, on) => {
+            test.state.settings = { ...test.state.settings, autoEnabled: on };
+            await test.keeper.run();
+        };
+
+        test('stops the automatic ones at once, keeps what they have, and leaves the person’s own alone', async () => {
+            const test = await start();
+            await turn(test, false);
+            const statuses = Object.fromEntries(test.state.items.map((item) => [item.videoId, item.status]));
+            expect(statuses).toEqual({ 'tt1:1:1': 'done', 'tt1:1:2': 'paused', tt5: 'paused', 'tt7:1:1': 'downloading', 'tt7:1:2': 'queued' });
+            // One the person then starts again themselves isn't stopped again.
+            test.set('tt1:1:2', { status: 'queued' });
+            await test.keeper.run();
+            expect(test.state.items.find(({ videoId }) => videoId === 'tt1:1:2').status).toBe('queued');
+        });
+
+        test('turned on again, also after a restart, they carry on; one paused by hand stays paused', async () => {
+            const test = await start();
+            test.set('tt1:1:2', { status: 'paused' });
+            await turn(test, false);
+            const later = setup({ list, items: test.state.items, settings: { autoEnabled: false } });
+            await later.keeper.run();
+            expect(later.calls).toEqual([]);
+            later.calls.length = 0;
+            await turn(later, true);
+            expect(later.calls.filter(([action]) => action === 'resume')).toEqual([['resume', 'tt5']]);
+            await later.keeper.run();
+            expect(later.calls.filter(([action]) => action === 'resume')).toHaveLength(1);
+        });
+    });
+
     describe('a torrent that hardly moves', () => {
         const MINUTE = 60 * 1000;
         const torrent = (patch) => have('tt1:1:1', 'downloading', {

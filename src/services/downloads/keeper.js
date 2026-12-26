@@ -69,6 +69,26 @@ function chooseReplacement(item, streams, { settings, linkFails }) {
     return (group && ranked.find((stream) => stream.behaviorHints && stream.behaviorHints.bingeGroup === group)) || ranked[0] || null;
 }
 
+// The automatic downloads that turning the switch off paused, for when it is
+// turned on again.
+const PAUSED_KEY = 'neo_downloads_paused';
+
+function readPaused() {
+    try {
+        const list = JSON.parse(localStorage.getItem(PAUSED_KEY) || '[]');
+        return Array.isArray(list) ? list : [];
+    } catch {
+        return [];
+    }
+}
+
+function savePaused(ids) {
+    try {
+        if (ids.length > 0) localStorage.setItem(PAUSED_KEY, JSON.stringify(ids));
+        else localStorage.removeItem(PAUSED_KEY);
+    } catch { /* they stay paused, with a button to resume */ }
+}
+
 const TO_DO = ['queued', 'downloading', 'waiting', 'needs-stream'];
 const waitsForRoom = (item) => item.status === 'waiting' && (item.reason === 'limit' || item.reason === 'floor');
 // Only in the list so far: nothing is lost by taking it out.
@@ -87,6 +107,7 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
     const links = new Map();
     let autoSignature = null;
     let autoPickUsed = null;
+    let wasOn = null;
     let wanted = [];
     let leftOut = 0;
     const metas = new Map();
@@ -322,6 +343,27 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
         return false;
     }
 
+    // Off means nothing more is downloaded: what was only in the list goes, and
+    // what had started waits, with what it has. Only when it is turned off, so
+    // one the person then resumes themselves runs.
+    async function followSwitch() {
+        const on = isOn();
+        const before = wasOn;
+        wasOn = on;
+        if (before === true && !on) {
+            const automatic = client.get().state.items.filter((item) => item.auto && TO_DO.includes(item.status));
+            savePaused(readPaused().concat(automatic.filter((item) => !notStarted(item)).map(({ id }) => id)));
+            for (const item of automatic) {
+                if (notStarted(item)) await client.remove(item.id);
+                else await client.act(item.id, 'pause');
+            }
+        } else if (on && before !== true) {
+            const paused = readPaused();
+            savePaused([]);
+            for (const { id } of client.get().state.items.filter((item) => paused.includes(item.id) && item.status === 'paused')) await client.act(id, 'resume');
+        }
+    }
+
     async function queueAutomatic() {
         client.get().state.items.filter((item) => item.watchedAt).forEach((item) => watched.add(item.videoId));
         // An empty list says nothing: it is also what there is just after Neo
@@ -349,7 +391,7 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
         }
         running = true;
         try {
-            for (const step of [replaceStreams, swapWrongFiles, swapSlowTorrents, saveDetails, saveSubtitles, queueAutomatic]) {
+            for (const step of [followSwitch, replaceStreams, swapWrongFiles, swapSlowTorrents, saveDetails, saveSubtitles, queueAutomatic]) {
                 // One that fails (the launcher went away, say) is due again on
                 // the next change; it mustn't hold up the others.
                 await step().catch(() => { /* next time */ });
