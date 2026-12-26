@@ -12,7 +12,7 @@ About ten minutes on a Windows PC (on a Mac, see [Mac](#mac)). You don't need to
 4. **Sign in, or create a Stremio account.** It stores your library, add-ons and settings.
 5. **Add your add-ons.** Stremio has nothing to play on its own. Open **Add-ons**, install the ones you trust, and click **Configure** on any that need a key. Add-ons are saved to your account, so you only do this once.
 
-Open Neo from the **Stremio Neo** entry in the Start Menu. Keep it running while you watch; closing it closes Stremio. Neo keeps itself and its copy of Stremio up to date.
+Open Neo from the **Stremio Neo** entry in the Start Menu. You can pin it to Start or the taskbar like any app; if you pinned it with an older version and the pin opens the regular Stremio, open Neo once from the Start Menu and the pin is corrected. Keep it running while you watch; closing it closes Stremio. Neo keeps itself and its copy of Stremio up to date.
 
 **Had the regular Stremio app?** Once Neo has opened, you can uninstall Stremio (**Settings → Apps → Installed apps → Stremio → Uninstall**). Neo keeps its own copy, and your sign-in. When the uninstaller asks about Stremio's data folder, either answer is fine.
 

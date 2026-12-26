@@ -48,7 +48,7 @@ class StremioLauncherFULL
     // with the freshly-downloaded exe and relaunches. Bump this whenever you
     // ship a new StremioLauncherFULL.exe — and update the same value in the
     // version file deployed to gh-pages (the deploy script handles this).
-    const string LAUNCHER_VERSION = "2026-12-26-subtitle-sync";
+    const string LAUNCHER_VERSION = "2026-12-26-taskbar-pinning";
 
     // Bump BASE_LAUNCHER_VERSION whenever StremioLauncher.exe changes. We
     // write this string into <rootDir>\StremioLauncher.version on a fresh
@@ -56,7 +56,7 @@ class StremioLauncherFULL
     // on disk differs we re-download just the base launcher. This is the
     // same pattern as ADDON_VERSION below — small targeted update, no
     // full re-install.
-    const string BASE_LAUNCHER_VERSION = "2026-12-26-subtitle-sync";
+    const string BASE_LAUNCHER_VERSION = "2026-12-26-taskbar-pinning";
 
     // Bump ADDON_VERSION on every addon code change. The launcher checks
     // <rootDir>\stremio-adult-addon\.addon-version against this on every
@@ -401,6 +401,8 @@ class StremioLauncherFULL
                 CreateNoWindow = false,
                 WorkingDirectory = rootDir
             };
+            // The app Stremio's window counts as on the taskbar.
+            psi.EnvironmentVariables["STREMIO_NEO_EXE"] = home ?? "";
             _baseProc = Process.Start(psi);
             AddToJob(_baseProc);
             Console.WriteLine("[OK] Launched StremioLauncher (PID " + _baseProc.Id + ")");
@@ -1333,6 +1335,13 @@ class StremioLauncherFULL
         // Pre-rename installs created this alias; "Stremio Neo" replaces it.
         try { File.Delete(Path.Combine(programs, "Stremio Custom.lnk")); } catch { }
         WriteShortcut(Path.Combine(programs, "Startup", "Stremio.lnk"), exe, true);
+        // Pins made from Stremio's window while that still counted as
+        // stremio-shell-ng.exe (see "Taskbar identity" in StremioLauncher.cs)
+        // open the stock Stremio: point them here.
+        string shell = Path.Combine(PrivateStremioDir(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "StremioLauncherFULL")), "stremio-shell-ng.exe");
+        RepointShortcuts(shell, exe);
     }
 
     /// <summary>

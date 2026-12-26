@@ -202,7 +202,7 @@ class StremioLauncher
         if (profile != null) shellStart.EnvironmentVariables["WEBVIEW2_USER_DATA_FOLDER"] = profile;
         Console.WriteLine("[INFO] Shell: " + shell);
         Console.WriteLine("[INFO] Profile: " + (profile ?? "(Stremio's own, next to the shell)"));
-        var proc = Process.Start(shellStart);
+        var proc = StartShell(shellStart);
 
         // A shell that exits straight away hasn't failed -- it found a peer on
         // the single-instance pipe, handed our arguments over and quit, leaving
@@ -215,7 +215,7 @@ class StremioLauncher
                 + (SHELL_FORWARD_GRACE_MS / 1000.0) + "s or less (code " + proc.ExitCode
                 + ") - another Stremio instance took our arguments. Retrying...");
             KillStremioShell();
-            proc = Process.Start(shellStart);
+            proc = StartShell(shellStart);
         }
 
         // Maximize window + apply dark title bar once the main window appears.
@@ -518,6 +518,132 @@ class StremioLauncher
         catch (Exception ex)
         {
             Console.WriteLine("[WindowStyle] Error: " + ex.Message);
+        }
+    }
+
+    // ── Taskbar identity ─────────────────────────────────────
+    //
+    // The window belongs to stremio-shell-ng.exe, so Windows takes that for the
+    // app: Neo's pin and its window get separate taskbar buttons, and "Pin to
+    // taskbar" on the window pins the bare shell, which opens the stock Stremio.
+    // An app ID on the window says which app it is instead. The one used is the
+    // ID Windows gives a program that sets none, its path: StremioNeo.exe's
+    // shortcuts and pins have it already, so none of them need changing.
+
+    // The shell's window class (the native-windows-gui library's name for it).
+    const string SHELL_WINDOW_CLASS = "NativeWindowsGuiWindow";
+
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    struct PropertyKey
+    {
+        public Guid Format;
+        public uint Id;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct PropVariant
+    {
+        public ushort Type;
+        public ushort Reserved1, Reserved2, Reserved3;
+        public IntPtr Value;
+        public IntPtr Value2;
+    }
+
+    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IPropertyStore
+    {
+        void GetCount(out uint count);
+        void GetAt(uint index, out PropertyKey key);
+        void GetValue(ref PropertyKey key, out PropVariant value);
+        void SetValue(ref PropertyKey key, ref PropVariant value);
+        void Commit();
+    }
+
+    [DllImport("shell32.dll", PreserveSig = false)]
+    static extern void SHGetPropertyStoreForWindow(IntPtr hWnd, ref Guid iid,
+        [MarshalAs(UnmanagedType.Interface)] out IPropertyStore store);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
+    [DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+    static Process StartShell(ProcessStartInfo start)
+    {
+        Process proc = Process.Start(start);
+        new Thread(() => ClaimTaskbarButton(proc)) { IsBackground = true }.Start();
+        return proc;
+    }
+
+    // StremioNeo.exe, wherever the person keeps it: it passes its path on when
+    // it starts us.
+    static string NeoExe()
+    {
+        string exe = Environment.GetEnvironmentVariable("STREMIO_NEO_EXE");
+        return !string.IsNullOrEmpty(exe) && File.Exists(exe) ? exe : null;
+    }
+
+    // Before the window is first shown, if possible: a button that appears as
+    // the shell's own jumps to Neo's place on the taskbar a moment later.
+    static void ClaimTaskbarButton(Process proc)
+    {
+        try
+        {
+            string neo = NeoExe();
+            if (neo == null)
+            {
+                Console.WriteLine("[taskbar] skipped: not started by StremioNeo.exe");
+                return;
+            }
+            uint pid = (uint)proc.Id;
+            var claimed = new HashSet<IntPtr>();
+            string error = null;
+            var waited = Stopwatch.StartNew();
+            while (waited.ElapsedMilliseconds < 60000 && !proc.HasExited)
+            {
+                IntPtr hWnd = IntPtr.Zero;
+                while ((hWnd = FindWindowEx(IntPtr.Zero, hWnd, SHELL_WINDOW_CLASS, null)) != IntPtr.Zero)
+                {
+                    uint owner;
+                    GetWindowThreadProcessId(hWnd, out owner);
+                    if (owner != pid) continue;
+                    if (!claimed.Contains(hWnd))
+                    {
+                        // Not ready yet, or gone again: the next round retries.
+                        try { SetWindowAppId(hWnd, neo); }
+                        catch (Exception ex) { error = ex.Message; continue; }
+                        claimed.Add(hWnd);
+                        Console.WriteLine("[taskbar] the window counts as " + neo);
+                    }
+                    if (IsWindowVisible(hWnd)) return;
+                }
+                Thread.Sleep(15);
+            }
+            if (claimed.Count == 0) Console.WriteLine("[taskbar] WARN: " + (error ?? "Stremio's window never came"));
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("[taskbar] WARN: " + ex.Message);
+        }
+    }
+
+    static void SetWindowAppId(IntPtr hWnd, string id)
+    {
+        const ushort VT_LPWSTR = 31;
+        Guid iid = typeof(IPropertyStore).GUID;
+        IPropertyStore store;
+        SHGetPropertyStoreForWindow(hWnd, ref iid, out store);
+        // PKEY_AppUserModel_ID
+        var key = new PropertyKey { Format = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Id = 5 };
+        var value = new PropVariant { Type = VT_LPWSTR, Value = Marshal.StringToCoTaskMemUni(id) };
+        try
+        {
+            store.SetValue(ref key, ref value);
+            store.Commit();
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(value.Value);
+            Marshal.ReleaseComObject(store);
         }
     }
 

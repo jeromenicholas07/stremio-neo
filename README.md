@@ -36,7 +36,7 @@ Stremio Neo is a free, unofficial upgrade for the Stremio app: a new look, trail
 2. Double-click it. On the blue Windows warning, click **More info → Run anyway**.
 3. Sign in with your Stremio account.
 
-That's it. You don't need to install Stremio: the first time, Neo sets up its own copy (copying the Stremio you have, or downloading it from Stremio). Neo updates itself, and adds a **Stremio Neo** entry to your Start Menu.
+That's it. You don't need to install Stremio: the first time, Neo sets up its own copy (copying the Stremio you have, or downloading it from Stremio). Neo updates itself, and adds a **Stremio Neo** entry to your Start Menu. To keep it on the taskbar, right-click its icon while it's open and choose **Pin to taskbar**.
 
 ## Platforms
 
