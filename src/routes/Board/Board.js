@@ -6,7 +6,7 @@ const debounce = require('lodash.debounce');
 const useTranslate = require('stremio/common/useTranslate');
 const { isMobile } = require('stremio/common/Platform/device');
 const { useStreamingServer, useNotifications, withCoreSuspender } = require('stremio/common');
-const { ContinueWatchingItem, EventModal, IosInstallBanner, MainNavBars, MetaItem, MetaRow } = require('stremio/components');
+const { ContinueWatchingItem, IosInstallBanner, MainNavBars, MetaItem, MetaRow } = require('stremio/components');
 const HeroBanner = require('stremio/components/HeroBanner');
 const { TrailerProvider, TrailerContext } = require('stremio/common/TrailerContext');
 const useBoard = require('./useBoard');
@@ -530,7 +530,6 @@ const BoardContent = () => {
 
     return (
         <div className={styles['board-container']}>
-            <EventModal />
             <MainNavBars className={styles['board-content-container']} route={'board'}>
                 <div ref={scrollContainerRef} className={styles['board-content']} data-scroll-container onScroll={onScroll}>
                     <IosInstallBanner />

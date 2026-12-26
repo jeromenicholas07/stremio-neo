@@ -8,7 +8,6 @@ import ColorInput from './ColorInput';
 import ContextMenu from './ContextMenu';
 import ContinueWatchingItem from './ContinueWatchingItem';
 import DelayedRenderer from './DelayedRenderer';
-import EventModal from './EventModal';
 import HorizontalScroll from './HorizontalScroll';
 import Image from './Image';
 import IosInstallBanner from './IosInstallBanner';
@@ -44,7 +43,6 @@ export {
     ContextMenu,
     ContinueWatchingItem,
     DelayedRenderer,
-    EventModal,
     HorizontalScroll,
     Image,
     IosInstallBanner,
