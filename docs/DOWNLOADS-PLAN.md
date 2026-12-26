@@ -152,13 +152,17 @@ only: anyone with one was skipped, and so were films and all but 3 shows.
   the title below it. The page (`keeper.js`) gives the engine a few at a time,
   so a title that moves to the top goes before whatever hasn't started. Ones the
   person asked for themselves always go first.
-- **Which file:** Auto-Pick's order, limited to 1080p and the size limits above.
-  A title that has a debrid stream is only downloaded from there, never over
-  P2P; what the service still has to fetch comes last. P2P needs 5 seeders.
+- **Which file:** the person's Auto-Pick settings decide: sources, qualities,
+  their order, the language, and the choices made for one show. They also count
+  while Auto-Pick is off. Changing them looks up again whatever hasn't started.
+  Downloads add the size limits above, and P2P needs 5 seeders. Two differences
+  on purpose: a title that has a debrid stream is never downloaded over P2P, and
+  a debrid source that is switched off stays off, where Auto-Pick lets it in as
+  part of its add-on.
 - **The right file** (`rightFile.js`): never one whose name says it is another
   episode, year or film, or a cinema recording. Of the same quality the surest
   goes first: the show's name and episode number in it, English only, at most
-  60 MB a minute. Too many doubts and it isn't downloaded. If the service sends
+  60 MB a minute (150 in 4K). Too many doubts and it isn't downloaded. If the service sends
   another episode than the add-on named, the next stream is used.
 - **Space:** once the next one in the order doesn't fit, nothing below it starts.
   Unwatched downloads are never removed for it.

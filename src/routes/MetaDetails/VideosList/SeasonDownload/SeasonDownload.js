@@ -5,7 +5,7 @@ const React = require('react');
 const PropTypes = require('prop-types');
 const { useProfile, useToast, languageNames } = require('stremio/common');
 const { ModalDialog, Toggle } = require('stremio/components');
-const { getPlayableAutoPickSettings, getDefaultAutoPickSettings } = require('stremio/common/autoPick');
+const { getEffectiveAutoPickSettings } = require('stremio/common/autoPick');
 const { downloads, useDownloads, findSeason, planSeason, forEngine, formatBytes, reasonText, yearOf, GB } = require('stremio/services/downloads');
 const styles = require('./styles');
 
@@ -55,7 +55,7 @@ const SeasonDownload = ({ type, metaId, name, releaseInfo, season, videos, onClo
     const watchedCount = wanted.filter((video) => video.watched).length;
     const plan = React.useMemo(() => {
         if (found === null) return null;
-        const settings = getPlayableAutoPickSettings(type, metaId) || getDefaultAutoPickSettings();
+        const settings = getEffectiveAutoPickSettings(type, metaId);
         return planSeason(found.filter(({ video }) => !(skipWatched && video.watched)), settings, { quality });
     }, [found, quality, skipWatched]);
 

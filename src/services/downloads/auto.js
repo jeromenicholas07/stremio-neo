@@ -9,7 +9,7 @@
 // P2P shows the person's IP address to others, so it is left to people who
 // stream that way.
 
-const { getPlayableAutoPickSettings, getDefaultAutoPickSettings, detectQuality } = require('../../common/autoPick');
+const { getEffectiveAutoPickSettings, streamSourceKeys, detectQuality } = require('../../common/autoPick');
 const { WATCHED_PERCENT, videoIdOf, sortEpisodes, upNext } = require('../../common/nextEpisodes');
 const { rankStreams, isTorrent } = require('./streams');
 const { yearOf } = require('./format');
@@ -87,33 +87,63 @@ function minutesOf(runtime) {
     return Number(hours || 0) * 60 + Number(minutes || 0) || null;
 }
 
+// Auto-Pick's sources by debrid service.
+const SERVICES = [['rd_plus', 'rd_download'], ['debridlink'], ['alldebrid'], ['premiumize']];
+
+const isOn = (autoPick, key) => autoPick.sources.some((source) => source.key === key && source.enabled);
+
+// A stream of a debrid source that is switched off. It also counts as one of
+// the add-on it comes from, and would get in as that.
+const isSwitchedOff = (stream, autoPick) => {
+    const own = streamSourceKeys(stream).filter((key) => SERVICES.some((service) => service.includes(key)));
+    return own.length > 0 && !own.some((key) => isOn(autoPick, key));
+};
+
+// A stream from a debrid service the person uses.
+const isDebrid = (stream, autoPick) => {
+    if (isTorrent(stream) || !DEBRID_NAME.test(stream.name || '')) return false;
+    const service = SERVICES.find((keys) => keys.some((key) => streamSourceKeys(stream).includes(key)));
+    return !service || service.some((key) => isOn(autoPick, key));
+};
+
+// The one of the person's sources a stream counts as, like Auto-Pick has it.
+const sourceOf = (stream, autoPick) => {
+    const keys = streamSourceKeys(stream);
+    const source = autoPick.sources.find(({ key, enabled }) => enabled && (key === 'other' || keys.includes(key)));
+    return source ? source.key : null;
+};
+
 /**
- * The streams an automatic download may use, best first: none that is, or may
- * well be, another film or episode, and of the same quality the surest one.
- * `want` is one of listWanted's, or a download.
+ * The streams an automatic download may use, best first: the person's
+ * Auto-Pick settings for this title decide on sources, qualities, their order
+ * and the language, also while Auto-Pick itself is off. On top of that, none
+ * that is, or may well be, another film or episode, and among equals (the same
+ * source and quality) the surest one instead of the one with most seeders.
+ * `want` is one of listWanted's, or a download; `settings` the engine's, for
+ * the sizes and seeders.
  */
 function allowedStreams(streams, want, settings, tried) {
     const { type, metaId } = want;
-    const autoPick = getPlayableAutoPickSettings(type, metaId) || getDefaultAutoPickSettings();
-    const debrid = rankStreams(streams, autoPick).some((stream) => !isTorrent(stream))
-        || streams.some((stream) => !isTorrent(stream) && DEBRID_NAME.test(stream.name || ''));
-    const allowed = rankStreams(debrid ? streams.filter((stream) => !isTorrent(stream)) : streams, autoPick, {
+    const autoPick = getEffectiveAutoPickSettings(type, metaId);
+    const usable = streams.filter((stream) => !isSwitchedOff(stream, autoPick));
+    const debrid = streams.some((stream) => isDebrid(stream, autoPick)) || rankStreams(usable, autoPick).some((stream) => !isTorrent(stream));
+    const allowed = rankStreams(debrid ? usable.filter((stream) => !isTorrent(stream)) : usable, autoPick, {
         tried,
-        quality: settings.autoMaxQuality,
         minSeeders: settings.autoMinSeeders,
         maxBytes: type === 'series' ? settings.autoMaxEpisodeBytes : settings.autoMaxMovieBytes,
     });
+    const kindOf = (stream) => `${sourceOf(stream, autoPick)} ${detectQuality(stream)}`;
     // Best first, so this is their order of preference.
-    const qualities = Array.from(new Set(allowed.map(detectQuality)));
+    const kinds = Array.from(new Set(allowed.map(kindOf)));
     return allowed
         .map((stream) => ({
             stream,
+            kind: kinds.indexOf(kindOf(stream)),
             uncached: Number(UNCACHED_NAME.test(stream.name || '')),
-            quality: qualities.indexOf(detectQuality(stream)),
             doubts: doubtsAbout(stream, want, { englishOnly: autoPick.englishOnly }),
         }))
         .filter(({ doubts }) => doubts !== null && doubts <= MAX_DOUBTS)
-        .sort((a, b) => a.uncached - b.uncached || a.quality - b.quality || a.doubts - b.doubts)
+        .sort((a, b) => a.kind - b.kind || a.uncached - b.uncached || a.doubts - b.doubts)
         .map(({ stream }) => stream);
 }
 

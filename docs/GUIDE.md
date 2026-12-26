@@ -86,7 +86,7 @@ Windows only. Save things to watch later without internet:
 
 Before a flight, let the downloads finish, then open Neo once with Wi-Fi off to check.
 
-Under **Settings → Modern UI → Downloads** you can also let downloads finish after Neo is closed, and switch on **automatic downloads** (also on the Downloads page). They fetch what you're watching and the next episodes of each show, from the top of Continue Watching down, until the space you set is used up. Titles you haven't watched for a month or only opened are left out until you watch them again. They are off by default. Without a service like Real-Debrid, downloads are peer-to-peer, so others sharing the same file can see your IP address.
+Under **Settings → Modern UI → Downloads** you can also let downloads finish after Neo is closed, and switch on **automatic downloads** (also on the Downloads page). They fetch what you're watching and the next episodes of each show, from the top of Continue Watching down, until the space you set is used up. Titles you haven't watched for a month or only opened are left out until you watch them again. Which files they pick follows your Auto-Pick settings. They are off by default. Without a service like Real-Debrid, downloads are peer-to-peer, so others sharing the same file can see your IP address.
 
 ## Optional extras
 

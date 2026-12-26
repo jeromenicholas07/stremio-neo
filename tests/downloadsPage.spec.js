@@ -9,7 +9,7 @@ const { doubtsAbout, MAX_DOUBTS } = require('../src/services/downloads/rightFile
 const { createKeeper, chooseReplacement } = require('../src/services/downloads/keeper');
 const { playerLink, isDownloadedCopy, neighboursUrl } = require('../src/services/downloads/play');
 const { formatBytes, statusText } = require('../src/services/downloads/format');
-const { getDefaultAutoPickSettings } = require('../src/common/autoPick');
+const { getDefaultAutoPickSettings, setGlobalAutoPickSettings, setAutoPickOverride, pickBestStream } = require('../src/common/autoPick');
 const { DEFAULT_SETTINGS } = require('../downloads/policy');
 const { readStream } = require('../downloads/engine');
 
@@ -38,6 +38,7 @@ const rd = (name, { quality = '1080p', size = 2, group = `rd|${quality}` } = {})
 });
 
 const stored = new Map();
+global.window = global;
 global.localStorage = { getItem: (key) => (stored.has(key) ? stored.get(key) : null), setItem: (key, value) => { stored.set(key, value); }, removeItem: (key) => { stored.delete(key); }, clear: () => stored.clear() };
 
 let answers;
@@ -309,22 +310,70 @@ describe('which stream an automatic download uses', () => {
         return allowedStreams(found.streams, { type: 'series', metaId: 'tt1' }, { ...DEFAULT_SETTINGS, ...settings }, tried).map((stream) => stream.behaviorHints.filename);
     };
 
-    test('a debrid one, as Auto-Pick ranks them, inside the quality and size chosen', async () => {
-        expect(await choose([rd('Huge.4K.mkv', { quality: '4k', size: 4 }), rd('Big.mkv', { size: 9 }), rd('Good.mkv'), rd('Small.mkv', { quality: '720p', size: 1 })])).toEqual(['Good.mkv', 'Small.mkv']);
+    beforeEach(() => localStorage.clear());
+    const only = (list, all) => all.map((key) => ({ key, enabled: list.includes(key) })).sort((a, b) => list.indexOf(a.key) - list.indexOf(b.key));
+    const qualities = (...list) => only(list, ['4k', '4k_hdr', '1080p', '720p', '480p', 'other']);
+    const sources = (...list) => only(list, ['rd_plus', 'rd_download', 'debridlink', 'alldebrid', 'premiumize', 'torrentio', 'other']);
+
+    test('a debrid one, as Auto-Pick ranks them, inside the size allowed', async () => {
+        expect(await choose([rd('Huge.4K.mkv', { quality: '4k', size: 14 }), rd('Fine.4K.mkv', { quality: '4k', size: 4 }), rd('Big.mkv', { size: 9 }), rd('Good.mkv'), rd('Small.mkv', { quality: '720p', size: 1 })]))
+            .toEqual(['Fine.4K.mkv', 'Good.mkv', 'Small.mkv']);
+    });
+
+    test('in the order of the person’s own qualities, and none they switched off', async () => {
+        setGlobalAutoPickSettings({ qualities: qualities('720p', '1080p') });
+        const streams = [rd('A.4K.mkv', { quality: '4k' }), rd('A.1080.mkv'), rd('A.480.mkv', { quality: '480p' }), rd('A.720.mkv', { quality: '720p' })];
+        expect(await choose(streams)).toEqual(['A.720.mkv', 'A.1080.mkv']);
+    });
+
+    test('from the sources they chose, in their order', async () => {
+        const streams = [rd('Ready.720.mkv', { quality: '720p' }), uncached('Fetch.1080.mkv')];
+        setGlobalAutoPickSettings({ sources: sources('rd_plus', 'torrentio'), qualities: qualities('1080p', '720p') });
+        expect(await choose(streams)).toEqual(['Ready.720.mkv']);
+        // With the debrid service itself off, it is P2P they want.
+        setGlobalAutoPickSettings({ sources: sources('torrentio') });
+        expect(await choose(streams.concat(p2p('a')))).toEqual(['Show.a.0.1080p.mkv']);
+        // Nothing ready there and the rest switched off: no way around it.
+        setGlobalAutoPickSettings({ sources: sources('rd_plus', 'torrentio') });
+        expect(await choose([uncached('Fetch.1080.mkv'), p2p('a')])).toEqual([]);
+        setGlobalAutoPickSettings({ sources: sources('rd_download', 'rd_plus') });
+        expect(await choose(streams)).toEqual(['Fetch.1080.mkv', 'Ready.720.mkv']);
+    });
+
+    test('with the choices for one show, and with their own while Auto-Pick is off', async () => {
+        const streams = [rd('A.1080.mkv'), rd('A.720.mkv', { quality: '720p' })];
+        setAutoPickOverride('series', 'tt1', { ...getDefaultAutoPickSettings(), qualities: qualities('720p') });
+        expect(await choose(streams)).toEqual(['A.720.mkv']);
+        setAutoPickOverride('series', 'tt1', null);
+        setGlobalAutoPickSettings({ enabled: false, qualities: qualities('720p', '1080p') });
+        expect(await choose(streams)).toEqual(['A.720.mkv', 'A.1080.mkv']);
+    });
+
+    test('other languages only when they allow them', async () => {
+        const streams = [rd('Show.ITA.mkv')];
+        expect(await choose(streams)).toEqual([]);
+        setGlobalAutoPickSettings({ englishOnly: false });
+        expect(await choose(streams)).toEqual(['Show.ITA.mkv']);
+    });
+
+    test('the very stream Auto-Pick would play, when nothing speaks against it', async () => {
+        const list = [rd('Show.S01E01.WEB.mkv', { size: 1 }), rd('Show.S01E01.720.mkv', { quality: '720p', size: 1 }), rd('Show.S01E01.4K.mkv', { quality: '4k', size: 3 })];
+        for (const order of [['4k', '1080p', '720p'], ['1080p', '4k', '720p'], ['720p', '4k']]) {
+            setGlobalAutoPickSettings({ qualities: qualities(...order) });
+            answers.stream = { streams: list };
+            const { streams } = await fetchStreams([torrentio], 'series', 'tt1:1:1');
+            const [mine] = allowedStreams(streams, { type: 'series', metaId: 'tt1', name: 'Show', season: 1, episode: 1, runtime: 24 }, DEFAULT_SETTINGS);
+            expect(mine.behaviorHints.filename).toBe(pickBestStream(streams, setGlobalAutoPickSettings({})).behaviorHints.filename);
+        }
     });
 
     test('never P2P for a title that has a debrid stream, even when none of those is allowed', async () => {
         expect(await choose([p2p('a'), rd('Good.mkv')])).toEqual(['Good.mkv']);
         expect(await choose([p2p('a'), rd('Big.mkv', { size: 30 })])).toEqual([]);
-        expect(await choose([p2p('a'), rd('Only.4K.mkv', { quality: '4k' })])).toEqual([]);
-    });
-
-    test('what the debrid service still has to fetch comes after everything it has', async () => {
-        expect(await choose([uncached('New.mkv'), rd('Small.mkv', { quality: '480p', size: 1 })])).toEqual(['Small.mkv', 'New.mkv']);
     });
 
     test('P2P for people who stream over P2P, with enough seeders', async () => {
-        expect(await choose([p2p('a', { quality: '4k', size: 4 }), p2p('b', { seeders: 2 }), p2p('c', { size: 9 }), p2p('d', { size: 3 })])).toEqual(['Show.d.0.1080p.mkv']);
+        expect(await choose([p2p('a', { quality: '4k', size: 14 }), p2p('b', { seeders: 2 }), p2p('c', { size: 9 }), p2p('d', { size: 3 })])).toEqual(['Show.d.0.1080p.mkv']);
     });
 
     test('few seeders don’t matter for a file the debrid service has', async () => {
@@ -642,6 +691,18 @@ describe('the keeper and automatic downloads', () => {
         test.client.act = async (id, action, body) => { given.push(body.stream.behaviorHints.filename); await act(id, action); };
         await test.keeper.run();
         expect(given).toEqual(['Show.S01E01.B.mkv']);
+    });
+
+    test('what hasn’t started is chosen again when the Auto-Pick settings change', async () => {
+        answers.stream = { streams: [rd('Show.1080.mkv'), rd('Show.720.mkv', { quality: '720p' })] };
+        const test = setup({ list: [watching('tt1', 'tt1:1:1')] });
+        await test.keeper.run();
+        test.set('tt1:1:1', { status: 'downloading', received: GB });
+        const files = () => test.state.items.map((item) => (item.stream.behaviorHints || item.stream).filename);
+        expect(files()).toEqual(['Show.1080.mkv', 'Show.1080.mkv', 'Show.1080.mkv']);
+        setGlobalAutoPickSettings({ qualities: [{ key: '720p', enabled: true }, { key: '1080p', enabled: true }] });
+        await test.keeper.run();
+        expect(files()).toEqual(['Show.1080.mkv', 'Show.720.mkv', 'Show.720.mkv']);
     });
 
     test('one the person deleted stays away', async () => {

@@ -2,7 +2,7 @@
 
 const React = require('react');
 const { useProfile, useToast } = require('stremio/common');
-const { getPlayableAutoPickSettings, getDefaultAutoPickSettings } = require('stremio/common/autoPick');
+const { getEffectiveAutoPickSettings } = require('stremio/common/autoPick');
 const { downloads, fetchStreams, rankStreams, forEngine, reasonText, episodeLabel, formatBytes, sizeOf, yearOf, streamKey } = require('stremio/services/downloads');
 
 /**
@@ -61,7 +61,7 @@ function useStartDownload({ type, metaId, name, releaseInfo }) {
     // The stream Auto-Pick would choose.
     const startBest = React.useCallback(async (video) => {
         const { streams, failed } = await fetchStreams(addons, type, video.id);
-        const settings = getPlayableAutoPickSettings(type, metaId) || getDefaultAutoPickSettings();
+        const settings = getEffectiveAutoPickSettings(type, metaId);
         const [best] = rankStreams(streams, settings, { anySource: true });
         if (best) await start(video, best);
         else fail(failed > 0 ? 'An add-on didn’t answer. Try again in a moment.' : 'No stream found that can be downloaded.');

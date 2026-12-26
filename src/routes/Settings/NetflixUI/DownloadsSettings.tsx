@@ -8,11 +8,6 @@ const { downloads, useDownloads, formatBytes, reasonText, GB } = require('stremi
 const LIMITS = [10, 25, 50, 100, 200, 500, 1000, 2000].map((size) => size * GB);
 const FLOORS = [5, 10, 20, 50, 100].map((size) => size * GB);
 const EPISODE_SIZES = [1, 2, 3, 5, 10, 20].map((size) => size * GB);
-const QUALITIES = [
-    { value: '720p', label: 'Up to 720p' },
-    { value: '1080p', label: 'Up to 1080p' },
-    { value: '2160p', label: 'Any, 4K included' },
-];
 
 // The choices plus the current value, which can come from elsewhere.
 const withCurrent = (values: number[], current: number) => Array.from(new Set([...values, current])).sort((a, b) => a - b);
@@ -106,7 +101,8 @@ const DownloadsSettings = () => {
             {toggle('autoEnabled', 'Automatic Downloads', <>
                 Downloads what you’re watching with the next episodes, so it starts at once and plays offline.
                 The top of Continue Watching goes first, until the space above is used up. Leaves out what you
-                haven’t watched for a month or only opened. Uses your debrid service for whatever it has. Without one it uses P2P, which shares the pieces you have with other people
+                haven’t watched for a month or only opened. Sources, quality
+                and language follow your Auto-Pick settings. Uses your debrid service for whatever it has. Without one it uses P2P, which shares the pieces you have with other people
                 and shows them your IP address, as P2P streaming already does.
             </>)}
 
@@ -117,9 +113,9 @@ const DownloadsSettings = () => {
                 </div>
             </Option>
 
-            <Option label={'Quality and Size'} className={autoClass}>
+            <Option label={'Largest Episode'} className={autoClass}>
                 <div className={styles['input-row']}>
-                    <Select label={'Quality'} value={settings.autoMaxQuality} disabled={!auto} options={QUALITIES} onChange={(value) => set({ autoMaxQuality: value })} />
+                    <span className={styles['option-desc']}>One bigger than this isn’t downloaded; a smaller one is looked for.</span>
                     <Select
                         label={'Largest episode'}
                         value={settings.autoMaxEpisodeBytes}

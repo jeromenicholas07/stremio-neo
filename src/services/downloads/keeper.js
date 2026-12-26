@@ -4,7 +4,7 @@
 //   - the details and subtitles for watching with no internet,
 //   - the automatic downloads, in the order of Continue Watching.
 
-const { getPlayableAutoPickSettings, getDefaultAutoPickSettings } = require('../../common/autoPick');
+const { getEffectiveAutoPickSettings } = require('../../common/autoPick');
 const { fetchStreams, rankStreams, streamKey, forEngine } = require('./streams');
 const { fetchMeta, fetchSubtitles } = require('./details');
 const { listWanted, allowedStreams, readHistory, readDismissed } = require('./auto');
@@ -54,7 +54,7 @@ function chooseReplacement(item, streams, { settings, linkFails }) {
     const tried = item.tried.concat(current);
     if (item.auto) return allowedStreams(streams, item, settings, tried)[0] || null;
     const quality = /^season:(720p|1080p):/.exec(item.batch);
-    const ranked = rankStreams(streams, getPlayableAutoPickSettings(item.type, item.metaId) || getDefaultAutoPickSettings(), {
+    const ranked = rankStreams(streams, getEffectiveAutoPickSettings(item.type, item.metaId), {
         tried, anySource: true, quality: quality ? quality[1] : undefined,
     });
     const group = item.stream.bingeGroup;
@@ -78,6 +78,7 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
     const notBefore = new Map();
     const links = new Map();
     let autoSignature = null;
+    let autoPickUsed = null;
     let wanted = [];
     let leftOut = 0;
     const metas = new Map();
@@ -190,9 +191,10 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
     // change, and now and then for new episodes.
     async function updateWanted() {
         const { settings } = client.get().state;
+        const autoPick = JSON.stringify(context.continueWatching.map((item) => getEffectiveAutoPickSettings(item.type, item._id)));
         const signature = JSON.stringify([
             context.continueWatching.map((item) => [item._id, item.deepLinks && item.deepLinks.metaDetailsStreams, item.progress >= 90]),
-            settings.autoEpisodes, settings.autoMaxQuality, settings.autoMinSeeders, settings.autoMaxEpisodeBytes, settings.autoMaxMovieBytes,
+            settings.autoEpisodes, settings.autoMinSeeders, settings.autoMaxEpisodeBytes, settings.autoMaxMovieBytes, autoPick,
         ]);
         if (signature === autoSignature && !due('auto')) return;
         const dismissed = new Set(readDismissed());
@@ -206,10 +208,13 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
         wait('auto', unknown.size > 0 ? NO_ANSWER_RETRY_MS : AUTO_EVERY_MS);
         wanted = found.filter(({ videoId }) => !dismissed.has(videoId));
 
+        // Chosen by other Auto-Pick settings: these are looked up again.
+        const chooseAgain = autoPickUsed !== null && autoPick !== autoPickUsed;
+        autoPickUsed = autoPick;
         // Watched elsewhere, or no longer in the list. What is on the disk stays.
         const videoIds = new Set(wanted.map(({ videoId }) => videoId));
         for (const item of client.get().state.items.filter(notStarted)) {
-            if (!videoIds.has(item.videoId) && !unknown.has(item.metaId)) await client.remove(item.id);
+            if (chooseAgain || (!videoIds.has(item.videoId) && !unknown.has(item.metaId))) await client.remove(item.id);
         }
     }
 

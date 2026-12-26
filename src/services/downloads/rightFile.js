@@ -2,11 +2,13 @@
 // Nobody looks at the list before an automatic download, and add-ons do mix in
 // other episodes, shows with a similar name and recordings from a cinema.
 
-const { detectIsForeign } = require('../../common/autoPick');
+const { detectIsForeign, detectQuality } = require('../../common/autoPick');
 const { sizeOf } = require('../skipSegments/neighbours');
 
-// Above 8 Mbit/s an episode takes several times the space for little gain.
+// Above 8 Mbit/s, or 20 in 4K, an episode takes several times the space for
+// little gain.
 const MAX_BYTES_PER_MINUTE = 60 * 1024 * 1024;
+const MAX_BYTES_PER_MINUTE_4K = 150 * 1024 * 1024;
 
 const FLAGS = /[\u{1F1E6}-\u{1F1FF}]{2}/gu;
 // Several languages in one file: often not English first.
@@ -86,7 +88,8 @@ function doubtsAbout(stream, want, { englishOnly = true } = {}) {
         if (others) doubts += 2;
     }
     const size = sizeOf(stream);
-    if (size !== null && want.runtime > 0 && size > want.runtime * MAX_BYTES_PER_MINUTE) doubts += 1;
+    const most = detectQuality(stream).startsWith('4k') ? MAX_BYTES_PER_MINUTE_4K : MAX_BYTES_PER_MINUTE;
+    if (size !== null && want.runtime > 0 && size > want.runtime * most) doubts += 1;
     return doubts;
 }
 
