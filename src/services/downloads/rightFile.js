@@ -79,7 +79,9 @@ function doubtsAbout(stream, want, { englishOnly = true } = {}) {
     // nothing else.
     if (name !== null && !plain(file).includes(name) && !plain(torrent).includes(name)) doubts += want.type === 'series' ? 2 : 3;
     if (NOT_THE_VIDEO.test(rest)) doubts += 3;
-    if (/\bupscaled?\b/.test(rest)) doubts += 1;
+    // "4K" that a computer made up from a lower quality.
+    const both = `${rest} ${without(torrent)}`;
+    if (/upscal(?:e|ed|er|ing)\b/.test(both) || (detectQuality(stream).startsWith('4k') && /\bai\b/.test(both))) doubts += 3;
     if (englishOnly) {
         const text = `${without(stream.name)} ${without(description)} ${without(file)}`;
         const flags = `${stream.name || ''} ${description}`.match(FLAGS) || [];

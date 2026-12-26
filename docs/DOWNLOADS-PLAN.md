@@ -164,6 +164,12 @@ only: anyone with one was skipped, and so were films and all but 3 shows.
   goes first: the show's name and episode number in it, English only, at most
   60 MB a minute (150 in 4K). Too many doubts and it isn't downloaded. If the service sends
   another episode than the add-on named, the next stream is used.
+- **P2P**, which this is mainly for (people with a debrid service only ever get
+  its files): a torrent with fewer than 20 seeders goes after healthy ones of the
+  next lower quality, and "4K" upscaled from less is never used. Torrents run one
+  at a time, so one that would need more than 12 hours at its speed after 10
+  minutes is swapped for another, twice at most. One that would need more than a
+  day, with no other left, makes way and is tried again after 3 hours.
 - **Space:** once the next one in the order doesn't fit, nothing below it starts.
   Unwatched downloads are never removed for it.
 - **Bandwidth:** every download, not only automatic ones, pauses while anything

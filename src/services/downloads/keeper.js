@@ -24,6 +24,14 @@ const FAILED_RETRY_MS = 6 * 60 * MINUTE;
 // More when they carry on after Neo closes: nobody adds any then.
 const QUEUED_AHEAD = 4;
 const QUEUED_AHEAD_CLOSING = 20;
+// An automatic torrent is given this long to get going. At the speed it has
+// then, one that needs more than SLOW_MS is swapped for another, a few times;
+// one that needs more than HOPELESS_MS makes way, as torrents are downloaded
+// one at a time.
+const PACE_MS = 10 * MINUTE;
+const SLOW_MS = 12 * 60 * MINUTE;
+const HOPELESS_MS = 24 * 60 * MINUTE;
+const MAX_SWAPS = 2;
 // Between these, whatever else needs the add-ons gets a turn.
 const LOOKUPS_IN_A_ROW = 8;
 // The same file under a fresh link this often without a byte more: it is the
@@ -83,6 +91,7 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
     let leftOut = 0;
     const metas = new Map();
     const withoutStream = new Set();
+    const pace = new Map();
     // Watched here. Continue Watching may not have moved on yet when the engine
     // removes one of these to make room.
     const watched = new Set();
@@ -134,6 +143,42 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
             if (stream) {
                 await client.act(item.id, 'source', forEngine(stream));
             } else {
+                await client.remove(item.id);
+                withoutStream.add(item.videoId);
+                wait(`none:${item.videoId}`, NO_STREAM_RETRY_MS);
+            }
+        }
+    }
+
+    async function swapSlowTorrents() {
+        for (const item of client.get().state.items) {
+            // Between two tries it is 'queued' with a reason. Waiting for a
+            // stream or the internet isn't the torrent's doing.
+            const trying = item.status === 'downloading' || (item.status === 'queued' && item.reason && !['streaming', 'offline'].includes(item.reason));
+            if (!item.auto || item.kind !== 'torrent' || !trying) {
+                pace.delete(item.id);
+                continue;
+            }
+            const file = streamKey(item.stream);
+            const since = pace.get(item.id);
+            if (!since || since.file !== file || item.received < since.received) {
+                pace.set(item.id, { file, at: now(), received: item.received });
+                continue;
+            }
+            const passed = now() - since.at;
+            if (passed < PACE_MS) continue;
+            pace.set(item.id, { file, at: now(), received: item.received });
+            const left = item.size > 0 && item.received > since.received ? (item.size - item.received) / (item.received - since.received) * passed : Infinity;
+            if (left <= SLOW_MS) continue;
+
+            let stream = null;
+            if (item.tried.length < MAX_SWAPS) {
+                const { streams } = await fetchStreams(context.addons, item.type, item.videoId);
+                stream = chooseReplacement({ ...item, reason: 'stalled' }, streams, { settings: client.get().state.settings, linkFails: false });
+            }
+            if (stream) {
+                await client.act(item.id, 'source', forEngine(stream));
+            } else if (left > HOPELESS_MS) {
                 await client.remove(item.id);
                 withoutStream.add(item.videoId);
                 wait(`none:${item.videoId}`, NO_STREAM_RETRY_MS);
@@ -304,7 +349,7 @@ function createKeeper({ client, now = Date.now, isOnline = () => typeof navigato
         }
         running = true;
         try {
-            for (const step of [replaceStreams, swapWrongFiles, saveDetails, saveSubtitles, queueAutomatic]) {
+            for (const step of [replaceStreams, swapWrongFiles, swapSlowTorrents, saveDetails, saveSubtitles, queueAutomatic]) {
                 // One that fails (the launcher went away, say) is due again on
                 // the next change; it mustn't hold up the others.
                 await step().catch(() => { /* next time */ });

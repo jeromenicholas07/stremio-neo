@@ -376,6 +376,25 @@ describe('which stream an automatic download uses', () => {
         expect(await choose([p2p('a', { quality: '4k', size: 14 }), p2p('b', { seeders: 2 }), p2p('c', { size: 9 }), p2p('d', { size: 3 })])).toEqual(['Show.d.0.1080p.mkv']);
     });
 
+    test('a torrent with few seeders gives way to a healthy one, but only one step of quality down', async () => {
+        const names = async (streams) => (await choose(streams)).map((name) => name.split('.')[1]);
+        const [weak4k, good4k] = [p2p('a', { quality: '4k', seeders: 11 }), p2p('b', { quality: '4k', seeders: 60 })];
+        const [weak1080, good1080] = [p2p('c', { seeders: 8 }), p2p('d', { seeders: 700 })];
+        const [good720, good480] = [p2p('e', { quality: '720p', seeders: 90 }), p2p('f', { quality: '480p', seeders: 900 })];
+        expect(await names([weak4k, good1080, good720])).toEqual(['d', 'a', 'e']);
+        expect(await names([weak4k, good4k, good1080])).toEqual(['b', 'd', 'a']);
+        expect(await names([weak1080, good480])).toEqual(['f', 'c']);
+        expect(await names([weak4k, weak1080])).toEqual(['a', 'c']);
+        // HDR isn’t a step down.
+        expect(await names([weak4k, p2p('e', { quality: '4k', tags: '.HDR', seeders: 50 }), good1080])).toEqual(['d', 'a', 'e']);
+    });
+
+    test('never a “4K” that a computer made up from less', async () => {
+        const made = ['.2160p.AI.AV1', '.4K.Upscale', '.TheUpscaler'].map((tags, index) => p2p('abc'[index], { quality: '4k', tags, seeders: 300 }));
+        expect(await choose([...made, p2p('d')])).toEqual(['Show.d.0.1080p.mkv']);
+        expect(doubtsAbout({ name: 'x 1080p', description: 'Show S01E01 The AI 1080p' }, { type: 'series', name: 'Show', season: 1, episode: 1 })).toBe(0);
+    });
+
     test('few seeders don’t matter for a file the debrid service has', async () => {
         const quiet = { ...rd('Good.mkv'), title: 'Good.mkv\n👤 0 💾 2 GB' };
         expect(await choose([quiet])).toEqual(['Good.mkv']);
@@ -691,6 +710,69 @@ describe('the keeper and automatic downloads', () => {
         test.client.act = async (id, action, body) => { given.push(body.stream.behaviorHints.filename); await act(id, action); };
         await test.keeper.run();
         expect(given).toEqual(['Show.S01E01.B.mkv']);
+    });
+
+    describe('a torrent that hardly moves', () => {
+        const MINUTE = 60 * 1000;
+        const torrent = (patch) => have('tt1:1:1', 'downloading', {
+            kind: 'torrent', name: 'Show', season: 1, episode: 1, size: 2 * GB, received: 100, stream: { infoHash: hash('a'), fileIdx: 0 }, ...patch,
+        });
+        const start = (patch) => {
+            answers.stream = { streams: [p2p('a'), p2p('b'), p2p('c')] };
+            const test = setup({ list: [watching('tt1', 'tt1:1:1')], items: [torrent(patch)], settings: { autoEpisodes: 1 } });
+            const given = [];
+            const { act } = test.client;
+            test.client.act = async (id, action, body) => { given.push(body.stream.infoHash[0]); await act(id, action); };
+            // `rate`: bytes a second for the next minutes
+            const run = async (minutes, rate) => {
+                for (let i = 0; i < minutes; i++) {
+                    test.later(MINUTE);
+                    const item = test.state.items.find(({ videoId }) => videoId === 'tt1:1:1');
+                    if (item) test.set('tt1:1:1', { received: item.received + rate * 60 });
+                    await test.keeper.run();
+                }
+            };
+            return { ...test, given, run };
+        };
+
+        test('gets another one after ten minutes', async () => {
+            const { given, run, keeper } = start();
+            await keeper.run();
+            await run(9, 5000);
+            expect(given).toEqual([]);
+            await run(2, 5000);
+            expect(given).toEqual(['b']);
+        });
+
+        test('stays when it is merely slow, or while downloads wait for a stream', async () => {
+            const slow = start();
+            await slow.keeper.run();
+            await slow.run(40, 150 * 1024);
+            expect(slow.given).toEqual([]);
+            const held = start({ status: 'queued', reason: 'streaming' });
+            await held.keeper.run();
+            await held.run(40, 0);
+            expect(held.given).toEqual([]);
+        });
+
+        test('makes way for the others when there is no better one', async () => {
+            const { given, run, keeper, state } = start({ tried: [`${hash('b')}:0`, `${hash('c')}:0`] });
+            await keeper.run();
+            await run(11, 1000);
+            expect(given).toEqual([]);
+            expect(state.items.map(({ videoId }) => videoId)).not.toContain('tt1:1:1');
+            expect(state.items.map(({ videoId }) => videoId)).toContain('tt1:1:2');
+        });
+
+        test('one the person asked for is left alone, and so is a direct link', async () => {
+            for (const patch of [{ auto: false }, { kind: 'direct' }]) {
+                const { given, run, keeper, state } = start(patch);
+                await keeper.run();
+                await run(30, 1000);
+                expect(given).toEqual([]);
+                expect(state.items.map(({ videoId }) => videoId)).toContain('tt1:1:1');
+            }
+        });
     });
 
     test('what hasn’t started is chosen again when the Auto-Pick settings change', async () => {

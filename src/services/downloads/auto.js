@@ -11,7 +11,7 @@
 
 const { getEffectiveAutoPickSettings, streamSourceKeys, detectQuality } = require('../../common/autoPick');
 const { WATCHED_PERCENT, videoIdOf, sortEpisodes, upNext } = require('../../common/nextEpisodes');
-const { rankStreams, isTorrent } = require('./streams');
+const { rankStreams, isTorrent, seedersOf } = require('./streams');
 const { yearOf } = require('./format');
 const { doubtsAbout, MAX_DOUBTS } = require('./rightFile');
 
@@ -21,6 +21,8 @@ const RECENT_DAYS = 30;
 const BRIEF_MINUTES = 5;
 // This much of an episode watched in all: they have seen one.
 const ONE_EPISODE = 0.7;
+// Below this many, a torrent is often slow or never finishes.
+const HEALTHY_SEEDERS = 20;
 // Titles whose details are looked up at the same time.
 const AT_ONCE = 5;
 
@@ -118,7 +120,9 @@ const sourceOf = (stream, autoPick) => {
  * Auto-Pick settings for this title decide on sources, qualities, their order
  * and the language, also while Auto-Pick itself is off. On top of that, none
  * that is, or may well be, another film or episode, and among equals (the same
- * source and quality) the surest one instead of the one with most seeders.
+ * source and quality) the surest one instead of the one with most seeders. A
+ * torrent with few seeders goes after healthy ones of the next lower quality:
+ * nobody is there to pick another when it doesn't get anywhere.
  * `want` is one of listWanted's, or a download; `settings` the engine's, for
  * the sizes and seeders.
  */
@@ -135,15 +139,25 @@ function allowedStreams(streams, want, settings, tried) {
     const kindOf = (stream) => `${sourceOf(stream, autoPick)} ${detectQuality(stream)}`;
     // Best first, so this is their order of preference.
     const kinds = Array.from(new Set(allowed.map(kindOf)));
+    const resolutionOf = (kind) => kind.replace('_hdr', '');
+    const placeOf = (stream) => {
+        const kind = kinds.indexOf(kindOf(stream));
+        const seeders = isTorrent(stream) ? seedersOf(stream) : null;
+        if (seeders === null || seeders >= HEALTHY_SEEDERS) return kind;
+        const [source] = kinds[kind].split(' ');
+        const next = kinds.findIndex((other, index) => index > kind && other.startsWith(`${source} `) && resolutionOf(other) !== resolutionOf(kinds[kind]));
+        return (next === -1 ? kinds.length - 1 : next) + 0.5;
+    };
     return allowed
         .map((stream) => ({
             stream,
+            place: placeOf(stream),
             kind: kinds.indexOf(kindOf(stream)),
             uncached: Number(UNCACHED_NAME.test(stream.name || '')),
             doubts: doubtsAbout(stream, want, { englishOnly: autoPick.englishOnly }),
         }))
         .filter(({ doubts }) => doubts !== null && doubts <= MAX_DOUBTS)
-        .sort((a, b) => a.kind - b.kind || a.uncached - b.uncached || a.doubts - b.doubts)
+        .sort((a, b) => a.place - b.place || a.kind - b.kind || a.uncached - b.uncached || a.doubts - b.doubts)
         .map(({ stream }) => stream);
 }
 
