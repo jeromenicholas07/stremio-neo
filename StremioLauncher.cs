@@ -178,7 +178,7 @@ class StremioLauncher
         // Without it GitHub Pages' max-age=600 pins a stale bundle for up to 10
         // minutes after every deploy (the service worker often does not control
         // navigations inside the Stremio shell webview).
-        const string WEB_UI_CACHE_VERSION = "2026-12-22-downloads";
+        const string WEB_UI_CACHE_VERSION = "2026-12-26-subtitle-sync";
         string webuiUrl = "https://jeromenicholas07.github.io/stremio-neo/?v="
             + Uri.EscapeDataString(WEB_UI_CACHE_VERSION)
             + "#/?streamingServerUrl=" + Uri.EscapeDataString("http://127.0.0.1:12470/");
@@ -970,6 +970,9 @@ class StremioLauncher
         }
         string headers = GetQueryParam(qs, "headers");
         if (headers != null && (headers.IndexOf('"') >= 0 || headers.IndexOf('\\') >= 0)) return false;
+        // Which audio track: a plain number.
+        string audio = GetQueryParam(qs, "audio");
+        if (audio != null && !Regex.IsMatch(audio, "^[0-9]{1,3}\\z")) return false;
         foreach (string name in new[] { "start", "duration", "fps", "width", "height" })
         {
             string value = GetQueryParam(qs, name);
@@ -1719,11 +1722,16 @@ class StremioLauncher
                 // -seekable 1 + -ss before -i: fast seek via HTTP range requests.
                 // -reconnect flags: retry on transient 5xx or dropped connections.
                 // -analyzeduration/probesize: don't read huge amounts before seeking.
+                // -map: the audio track asked for. Left to itself ffmpeg takes the
+                // one with most channels, in a file with dubs often another
+                // language than the one playing.
+                string audioTrack = GetQueryParam(qs, "audio");
+                string map = string.IsNullOrEmpty(audioTrack) ? "" : "-map 0:a:" + audioTrack + " ";
                 string ffArgs = string.Format(
                     "-seekable 1 -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -rw_timeout 15000000 " +
                     "-analyzeduration 2000000 -probesize 1000000 " +
-                    "-ss {0} -i \"{1}\" -t {2} -vn -ac 1 -ar 16000 -f f32le -y pipe:1",
-                    start, mediaURL, duration);
+                    "-ss {0} -i \"{1}\" -t {2} {3}-vn -ac 1 -ar 16000 -f f32le -y pipe:1",
+                    start, mediaURL, duration, map);
 
                 string customHeaders = GetQueryParam(qs, "headers");
                 if (!string.IsNullOrEmpty(customHeaders))

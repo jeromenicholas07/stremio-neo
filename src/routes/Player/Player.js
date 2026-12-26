@@ -26,7 +26,8 @@ const usePlayer = require('./usePlayer');
 const useStatistics = require('./useStatistics');
 const useVideo = require('./useVideo');
 const useAudioTrackRecovery = require('./useAudioTrackRecovery');
-const useWhisperSync = require('./useWhisperSync');
+const useSubtitleSync = require('./useSubtitleSync');
+const { chooseSubtitles, hasOpened } = require('./subtitleChoice');
 const useSkipSegments = require('./useSkipSegments');
 const useDownloadsReport = require('./useDownloadsReport');
 const createPlayerShellTransport = require('stremio/services/Shell/playerShellTransport');
@@ -109,8 +110,11 @@ const Player = ({ urlParams, queryParams }) => {
     }, [immersed, casting, video.state.paused, menusOpen, nextVideoPopupOpen]);
 
     const nextVideoPopupDismissed = React.useRef(false);
-    const defaultSubtitlesSelected = React.useRef(false);
-    const subtitlesEnabled = React.useRef(true);
+    // The subtitles the player started with: which, and whether that is final.
+    const subtitlesChoice = React.useRef({ id: null, settled: false });
+    // Picked in the menu, now or last time: the sync doesn't turn to others.
+    const subtitlesPicked = React.useRef(false);
+    const subtitlesHidden = React.useRef(null);
     const defaultAudioTrackSelected = React.useRef(false);
     const [error, setError] = React.useState(null);
 
@@ -316,6 +320,8 @@ const Player = ({ urlParams, queryParams }) => {
 
     const onExtraSubtitlesTrackAdded = React.useCallback((track) => {
         if (track.local) {
+            subtitlesChoice.current = { id: track.id, settled: true };
+            subtitlesPicked.current = true;
             video.setExtraSubtitlesTrack(track.id);
         }
     }, []);
@@ -354,22 +360,31 @@ const Player = ({ urlParams, queryParams }) => {
     }, []);
 
     const onSubtitlesTrackSelected = React.useCallback((id) => {
+        subtitlesChoice.current = { id, settled: true };
+        subtitlesPicked.current = true;
         video.setSubtitlesTrack(id);
+        const track = findTrackById(video.state.subtitlesTracks, id);
         streamStateChanged({
             subtitleTrack: {
                 id,
                 embedded: true,
+                // For the next episode, where the number can be another language
+                ...(track ? { language: track.lang } : {}),
             },
         });
-    }, [streamStateChanged]);
+    }, [video.state.subtitlesTracks, streamStateChanged]);
 
     const onExtraSubtitlesTrackSelected = React.useCallback((id) => {
+        subtitlesChoice.current = { id, settled: true };
+        subtitlesPicked.current = true;
         video.setExtraSubtitlesTrack(id);
         streamStateChanged({
             subtitleTrack: {
                 id,
                 embedded: false,
             },
+            // The delay was for the other track
+            subtitleDelay: 0,
         });
     }, [streamStateChanged]);
 
@@ -382,10 +397,26 @@ const Player = ({ urlParams, queryParams }) => {
         });
     }, [streamStateChanged]);
 
+    const subtitleSync = useSubtitleSync({
+        tracks: video.state.extraSubtitlesTracks,
+        selectedId: video.state.selectedExtraSubtitlesTrackId,
+        chosenByViewer: React.useCallback(() => subtitlesPicked.current, []),
+        selectTrack: video.setExtraSubtitlesTrack,
+        setDelay: video.setSubtitlesDelay,
+        audioTracks: video.state.audioTracks,
+        selectedAudioId: video.state.selectedAudioTrackId,
+        streamingServerUrl: streamingServer.baseUrl || CONSTANTS.DEFAULT_STREAMING_SERVER_URL,
+        stream: player.stream?.type === 'Ready' ? player.stream.content : null,
+        time: video.state.time,
+        duration: video.state.duration,
+    });
+
     const onExtraSubtitlesDelayChanged = React.useCallback((delay) => {
+        // In sync, the viewer's step is a correction on top of it
+        if (subtitleSync.adjust(delay)) return;
         video.setSubtitlesDelay(delay);
         streamStateChanged({ subtitleDelay: delay });
-    }, [streamStateChanged]);
+    }, [subtitleSync.adjust, streamStateChanged]);
 
     const onIncreaseSubtitlesDelay = React.useCallback(() => {
         const delay = video.state.extraSubtitlesDelay + 250;
@@ -396,16 +427,6 @@ const Player = ({ urlParams, queryParams }) => {
         const delay = video.state.extraSubtitlesDelay - 250;
         onExtraSubtitlesDelayChanged(delay);
     }, [video.state.extraSubtitlesDelay, onExtraSubtitlesDelayChanged]);
-
-    const whisperSync = useWhisperSync(
-        video.state.extraSubtitlesTracks,
-        video.state.selectedExtraSubtitlesTrackId,
-        onExtraSubtitlesDelayChanged,
-        streamingServer.baseUrl || CONSTANTS.DEFAULT_STREAMING_SERVER_URL,
-        player.stream?.type === 'Ready' ? player.stream.content : null,
-        video.state.time,
-        video.state.duration,
-    );
 
     useDownloadsReport({ urlParams, stream: player.selected?.stream, time: video.state.time, duration: video.state.duration, paused: video.state.paused });
 
@@ -631,34 +652,46 @@ const Player = ({ urlParams, queryParams }) => {
         }
     }, [autoNextCountdown, onNextVideoRequested]);
 
-    // Auto subtitles track selection
+    // A new video starts afresh; before the effects below, which choose for it
     React.useEffect(() => {
-        if (!defaultSubtitlesSelected.current) {
-            if (settings.subtitlesLanguage === null) {
-                video.setSubtitlesTrack(null);
-                video.setExtraSubtitlesTrack(null);
-                defaultSubtitlesSelected.current = true;
-                return;
-            }
+        subtitlesChoice.current = { id: null, settled: false };
+        subtitlesPicked.current = false;
+        subtitlesHidden.current = null;
+        defaultAudioTrackSelected.current = false;
+        nextVideoPopupDismissed.current = false;
+        // we need a timeout here to make sure that previous page unloads and the new one loads
+        // avoiding race conditions and flickering
+        setTimeout(() => isNavigating.current = false, 1000);
+    }, [video.state.stream]);
 
-            const savedTrackId = player.streamState?.subtitleTrack?.id;
-            const subtitlesTrack = savedTrackId ?
-                findTrackById(video.state.subtitlesTracks, savedTrackId) :
-                findTrackByLang(video.state.subtitlesTracks, settings.subtitlesLanguage);
-
-            const extraSubtitlesTrack = savedTrackId ?
-                findTrackById(video.state.extraSubtitlesTracks, savedTrackId) :
-                findTrackByLang(video.state.extraSubtitlesTracks, settings.subtitlesLanguage);
-
-            if (subtitlesTrack && subtitlesTrack.id) {
-                video.setSubtitlesTrack(subtitlesTrack.id);
-                defaultSubtitlesSelected.current = true;
-            } else if (extraSubtitlesTrack && extraSubtitlesTrack.id) {
-                video.setExtraSubtitlesTrack(extraSubtitlesTrack.id);
-                defaultSubtitlesSelected.current = true;
-            }
+    // Auto subtitles track selection. The file's own win over downloaded ones,
+    // in whichever order the two arrive (see subtitleChoice).
+    React.useEffect(() => {
+        if (subtitlesChoice.current.settled || video.state.stream === null) return;
+        const saved = player.streamState?.subtitleTrack || null;
+        if (settings.subtitlesLanguage === null && saved === null) {
+            video.setSubtitlesTrack(null);
+            video.setExtraSubtitlesTrack(null);
+            subtitlesChoice.current = { id: null, settled: true };
+            return;
         }
-    }, [video.state.subtitlesTracks, video.state.extraSubtitlesTracks, player.streamState]);
+
+        const choice = chooseSubtitles({
+            saved,
+            language: settings.subtitlesLanguage,
+            opened: hasOpened(video.state),
+            embedded: video.state.subtitlesTracks,
+            extra: video.state.extraSubtitlesTracks,
+        });
+        if (choice === null) return;
+        // The sync may have moved on to a better downloaded file meanwhile
+        const showing = !choice.embedded && video.state.selectedExtraSubtitlesTrackId !== null && !choice.settled;
+        if (choice.id !== subtitlesChoice.current.id && !showing) {
+            subtitlesPicked.current = saved !== null && choice.id === saved.id;
+            choice.embedded ? video.setSubtitlesTrack(choice.id) : video.setExtraSubtitlesTrack(choice.id);
+        }
+        subtitlesChoice.current = { id: choice.id, settled: choice.settled };
+    }, [video.state.stream, video.state.audioTracks, video.state.duration, video.state.subtitlesTracks, video.state.extraSubtitlesTracks, player.streamState]);
 
     // Auto audio track selection
     React.useEffect(() => {
@@ -675,14 +708,19 @@ const Player = ({ urlParams, queryParams }) => {
         }
     }, [video.state.audioTracks, player.streamState]);
 
+    // The delay the viewer set last time, until a sync takes over. The viewer
+    // moves it in steps of 250 ms; other values were saved by the sync of
+    // earlier versions, and are no good to start from.
+    React.useEffect(() => {
+        const delay = player.streamState?.subtitleDelay;
+        if (video.state.selectedExtraSubtitlesTrackId !== null && !subtitleSync.active && typeof delay === 'number' && delay % 250 === 0) {
+            video.setSubtitlesDelay(delay);
+        }
+    }, [video.state.selectedExtraSubtitlesTrackId, player.streamState]);
+
     // Saved subtitles settings
     React.useEffect(() => {
         if (video.state.stream !== null) {
-            const delay = player.streamState?.subtitleDelay;
-            if (typeof delay === 'number') {
-                video.setSubtitlesDelay(delay);
-            }
-
             const size = player.streamState?.subtitleSize;
             if (typeof size === 'number') {
                 video.setSubtitlesSize(size);
@@ -694,15 +732,6 @@ const Player = ({ urlParams, queryParams }) => {
             }
         }
     }, [video.state.stream, player.streamState]);
-
-    React.useEffect(() => {
-        defaultSubtitlesSelected.current = false;
-        defaultAudioTrackSelected.current = false;
-        nextVideoPopupDismissed.current = false;
-        // we need a timeout here to make sure that previous page unloads and the new one loads
-        // avoiding race conditions and flickering
-        setTimeout(() => isNavigating.current = false, 1000);
-    }, [video.state.stream]);
 
     React.useEffect(() => {
         if ((!Array.isArray(video.state.subtitlesTracks) || video.state.subtitlesTracks.length === 0) &&
@@ -864,17 +893,18 @@ const Player = ({ urlParams, queryParams }) => {
     }, [onUpdateSubtitlesSize, onUpdateSubtitlesSize]);
 
     onShortcut('toggleSubtitles', () => {
-        const savedTrack = player.streamState?.subtitleTrack;
-
-        if (subtitlesEnabled.current) {
+        const { selectedSubtitlesTrackId: embedded, selectedExtraSubtitlesTrackId: extra } = video.state;
+        const hidden = subtitlesHidden.current;
+        subtitlesChoice.current = { ...subtitlesChoice.current, settled: true };
+        if (embedded !== null || extra !== null) {
+            subtitlesHidden.current = { embedded, extra };
             video.setSubtitlesTrack(null);
             video.setExtraSubtitlesTrack(null);
-        } else if (savedTrack?.id) {
-            savedTrack.embedded ? video.setSubtitlesTrack(savedTrack.id) : video.setExtraSubtitlesTrack(savedTrack.id);
+        } else if (hidden !== null) {
+            subtitlesHidden.current = null;
+            hidden.extra !== null ? video.setExtraSubtitlesTrack(hidden.extra) : video.setSubtitlesTrack(hidden.embedded);
         }
-
-        subtitlesEnabled.current = !subtitlesEnabled.current;
-    }, [player.streamState]);
+    }, [video.state.selectedSubtitlesTrackId, video.state.selectedExtraSubtitlesTrackId]);
 
     onShortcut('subtitlesMenu', () => {
         closeMenus();
@@ -1134,7 +1164,7 @@ const Player = ({ urlParams, queryParams }) => {
                 onSeekRequested={onSeekRequested}
                 onToggleOptionsMenu={toggleOptionsMenu}
                 onToggleSubtitlesMenu={toggleSubtitlesMenu}
-                subtitlesSyncing={whisperSync.syncStatus !== whisperSync.SYNC_STATUS.IDLE && whisperSync.syncStatus !== whisperSync.SYNC_STATUS.DONE && whisperSync.syncStatus !== whisperSync.SYNC_STATUS.ERROR}
+                subtitlesSyncing={subtitleSync.status === useSubtitleSync.SYNC_STATUS.DOWNLOADING || subtitleSync.status === useSubtitleSync.SYNC_STATUS.LISTENING}
                 onToggleAudioMenu={toggleAudioMenu}
                 onToggleSpeedMenu={toggleSpeedMenu}
                 onToggleStatisticsMenu={toggleStatisticsMenu}
@@ -1215,12 +1245,11 @@ const Player = ({ urlParams, queryParams }) => {
                         onExtraSubtitlesOffsetChanged={onSubtitlesOffsetChanged}
                         onExtraSubtitlesDelayChanged={onExtraSubtitlesDelayChanged}
                         onExtraSubtitlesSizeChanged={onSubtitlesSizeChanged}
-                        syncStatus={whisperSync.syncStatus}
-                        syncProgress={whisperSync.syncProgress}
-                        syncError={whisperSync.syncError}
-                        syncResult={whisperSync.syncResult}
-                        onStartSync={whisperSync.startSync}
-                        onCancelSync={whisperSync.cancelSync}
+                        syncStatus={subtitleSync.status}
+                        syncProgress={subtitleSync.progress}
+                        syncError={subtitleSync.error}
+                        onStartSync={subtitleSync.startSync}
+                        onCancelSync={subtitleSync.cancelSync}
                     />
                     :
                     null

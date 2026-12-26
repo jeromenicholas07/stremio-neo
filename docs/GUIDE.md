@@ -111,4 +111,5 @@ Off by default, under **Settings → Modern UI**: torrent search results in Sear
 - Neo talks to the same services Stremio does, plus Trakt and TMDB if you use those features.
 - Page views are counted anonymously with [GoatCounter](https://www.goatcounter.com): no cookies, no personal data.
 - Shared Trakt and TMDB app keys are included so things work out of the box; you can enter your own. Connecting Trakt signs in to your own account.
-- Subtitle sync runs entirely on your device. The speech model (about 75 MB) downloads once.
+- A file's own subtitles are used when it has them in your language. Downloaded ones are synced to what is said, scene by scene.
+- Subtitle sync runs entirely on your device. The speech model (about 200 MB, or 40 MB without a graphics card) downloads once.

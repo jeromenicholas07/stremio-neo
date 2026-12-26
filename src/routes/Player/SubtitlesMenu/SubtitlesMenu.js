@@ -10,31 +10,17 @@ const styles = require('./styles');
 const { t } = require('i18next');
 const { default: Stepper } = require('./Stepper');
 
-const SYNC_STATUS = {
-    IDLE: 'idle',
-    DOWNLOADING: 'downloading',
-    EXTRACTING: 'extracting',
-    TRANSCRIBING: 'transcribing',
-    ALIGNING: 'aligning',
-    DONE: 'done',
-    ERROR: 'error',
-};
+const { SYNC_STATUS } = require('../useSubtitleSync');
 
-const getSyncLabel = (syncStatus, syncProgress, syncError, syncResult) => {
+const getSyncLabel = (syncStatus, syncProgress, syncError) => {
+    const percent = syncProgress > 0 ? ` ${syncProgress}%` : '...';
     switch (syncStatus) {
         case SYNC_STATUS.DOWNLOADING:
-            return `Downloading model${syncProgress > 0 ? ` ${syncProgress}%` : '...'}`;
-        case SYNC_STATUS.EXTRACTING:
-            return 'Extracting audio...';
-        case SYNC_STATUS.TRANSCRIBING:
-            return 'Transcribing...';
-        case SYNC_STATUS.ALIGNING:
-            return 'Aligning...';
-        case SYNC_STATUS.DONE: {
-            const delay = syncResult?.offset || 0;
-            const sign = delay >= 0 ? '+' : '';
-            return `Subtitles synced (${sign}${(delay / 1000).toFixed(1)}s offset applied)`;
-        }
+            return `Downloading speech model${percent}`;
+        case SYNC_STATUS.LISTENING:
+            return `Syncing to the audio${percent}`;
+        case SYNC_STATUS.DONE:
+            return 'In sync with the audio';
         case SYNC_STATUS.ERROR:
             return syncError || 'Sync failed';
         default:
@@ -278,7 +264,7 @@ const SubtitlesMenu = React.memo((props) => {
                                     disabled={!props.selectedExtraSubtitlesTrackId}
                                 >
                                     <div className={styles['sync-label']}>
-                                        {getSyncLabel(props.syncStatus, props.syncProgress, props.syncError, props.syncResult)}
+                                        {getSyncLabel(props.syncStatus, props.syncProgress, props.syncError)}
                                     </div>
                                     <div className={styles['sync-cancel-label']}>{t('BUTTON_CANCEL')}</div>
                                 </Button>
@@ -292,7 +278,7 @@ const SubtitlesMenu = React.memo((props) => {
                                     disabled={!props.selectedExtraSubtitlesTrackId}
                                 >
                                     <div className={styles['sync-label']}>
-                                        {getSyncLabel(props.syncStatus, props.syncProgress, props.syncError, props.syncResult)}
+                                        {getSyncLabel(props.syncStatus, props.syncProgress, props.syncError)}
                                     </div>
                                 </Button>
                         }
@@ -335,7 +321,6 @@ SubtitlesMenu.propTypes = {
     syncStatus: PropTypes.string,
     syncProgress: PropTypes.number,
     syncError: PropTypes.string,
-    syncResult: PropTypes.object,
     onStartSync: PropTypes.func,
     onCancelSync: PropTypes.func
 };

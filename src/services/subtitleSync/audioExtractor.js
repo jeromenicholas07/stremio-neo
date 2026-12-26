@@ -52,8 +52,11 @@ async function checkExtractServer() {
  * @param {string|null} headers — optional HTTP headers for FFmpeg (debrid auth etc.)
  * @param {string} [mix] — 'full' for a plain all-channel downmix
  * @param {AbortSignal} [signal] — cancels the request
+ * @param {number|null} [audioIndex] — which of the file's audio tracks, from 0.
+ *   Without it ffmpeg takes the one with most channels, in a file with dubs
+ *   often another language than the one playing.
  */
-async function extractChunkDirect(mediaUrl, startSec, durationSec, headers, mix, signal) {
+async function extractChunkDirect(mediaUrl, startSec, durationSec, headers, mix, signal, audioIndex) {
     const params = new URLSearchParams({
         mediaURL: mediaUrl,
         start: String(startSec),
@@ -66,6 +69,9 @@ async function extractChunkDirect(mediaUrl, startSec, durationSec, headers, mix,
     // Only the dev sidecar distinguishes; the launcher always returns the plain mix.
     if (mix) {
         params.set('mix', mix);
+    }
+    if (Number.isInteger(audioIndex)) {
+        params.set('audio', String(audioIndex));
     }
     const url = `${EXTRACT_SERVER_URL}/audio-extract?${params}`;
 
@@ -137,7 +143,7 @@ function extractEach(mediaUrl, chunks, headers, options) {
         await slot();
         try {
             if (signal && signal.aborted) throw abortError();
-            return await extractChunkDirect(mediaUrl, c.start, c.duration, headers, null, signal);
+            return await extractChunkDirect(mediaUrl, c.start, c.duration, headers, null, signal, options && options.audioIndex);
         } finally {
             release();
         }
@@ -240,13 +246,9 @@ async function createAudioSession(streamingServerUrl, streamContent) {
     const masterUrl = `${fetchBase}/hlsv2/${id}/master.m3u8?${qp}`;
 
     // ── Master playlist ──
-    // eslint-disable-next-line no-console
-    console.log('[WhisperSync] HLS master:', masterUrl, '| mediaURL:', mediaUrl);
     const masterResp = await fetchWithTimeout(masterUrl, {}, 60000);
     if (!masterResp.ok) {
         const body = await masterResp.text().catch(function () { return ''; });
-        // eslint-disable-next-line no-console
-        console.error('[WhisperSync] Transcode failed:', masterResp.status, body.substring(0, 200));
         throw new Error(`Transcode failed (${masterResp.status}): ${body.substring(0, 100)}`);
     }
     const masterText = await masterResp.text();

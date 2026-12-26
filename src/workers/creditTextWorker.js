@@ -1,7 +1,7 @@
 // Finds lines of text in grey video frames for Skip Intro's credits, on the
 // GPU through WebGPU where the browser has it, else on the CPU (WASM). The
 // model is PaddleOCR's PP-OCRv4 mobile text detector (4.7 MB, Apache-2.0),
-// downloaded once and kept in the Cache API like WhisperSync's model.
+// downloaded once and kept in the Cache API like the subtitle sync model.
 
 import * as ort from 'onnxruntime-web/webgpu';
 import { boxesFromMap, linesFromBoxes, textFrame } from '../services/skipSegments/creditText';

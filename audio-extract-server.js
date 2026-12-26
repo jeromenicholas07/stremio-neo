@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ============================================================
-//  Audio Extraction Sidecar for WhisperSync
+//  Audio Extraction Sidecar for subtitle sync and Skip Intro
 //  Provides fast, seekable audio extraction via FFmpeg.
 //  Run: node audio-extract-server.js
 //
@@ -390,10 +390,16 @@ http.createServer((req, res) => {
         const mediaURL = url.searchParams.get('mediaURL');
         const start = url.searchParams.get('start') || '0';
         const duration = url.searchParams.get('duration') || '5';
+        // Which of the file's audio tracks, from 0; without it ffmpeg chooses.
+        const audio = url.searchParams.get('audio');
 
         if (!mediaURL) {
             res.writeHead(400, { ...CORS, 'Content-Type': 'text/plain' });
             return res.end('Missing mediaURL parameter');
+        }
+        if (audio !== null && !/^[0-9]{1,3}$/.test(audio)) {
+            res.writeHead(400, { ...CORS, 'Content-Type': 'text/plain' });
+            return res.end('Bad audio parameter');
         }
 
         // Optional custom headers (for debrid auth tokens etc.)
@@ -410,6 +416,7 @@ http.createServer((req, res) => {
                 '-ss', start,
                 '-i', mediaURL,
                 '-t', duration,
+                ...(audio !== null ? ['-map', `0:a:${audio}`] : []),
                 '-vn',                          // no video
                 '-af', AUDIO_FILTERS[variant],  // dialogue-focused mono downmix
                 '-ac', '1',                     // mono

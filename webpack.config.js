@@ -299,7 +299,7 @@ module.exports = (env, argv) => ({
                 { from: 'manifest.json', to: 'manifest.json' },
                 // onnxruntime's WebGPU glue script for the credits text worker
                 // (creditTextWorker), next to its binary, which the wasm rule
-                // already puts in binaries/ for WhisperSync (one onnxruntime-web
+                // already puts in binaries/ for subtitle sync (one onnxruntime-web
                 // version in the tree, so the two match).
                 { from: 'node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.mjs', to: `${COMMIT_HASH}/binaries/[name][ext]` },
             ]
