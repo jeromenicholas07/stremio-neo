@@ -133,17 +133,23 @@ describe('listening for the scene in the next episode', () => {
             return { ok: true, json: async () => ({ duration: file ? lengths[file] : NEXT_SECONDS, chapters: [] }) };
         });
     });
-    const cutFromNext = (n) => {
-        const cuts = [[800, 90], [810, 200], [820, 400]];
+    const cutFrom = (cuts) => (n) => {
         const [from, there] = cuts.filter(([start]) => n >= at(start)).pop() || cuts[0];
         return noise(2, n - at(from) + at(there));
     };
+    const cutFromNext = cutFrom([[800, 200], [810, 250], [820, 330]]);
 
     it('finds a preview cut from three places in it, and stops reading once sure', async () => {
         mockSounds.played = cutFromNext;
         expect(await listen()).toEqual(scenes);
         // The last stretch of the next episode, 720 to 780 s, was not needed.
         expect(mockReads.filter((read) => read.url === next.url).every((read) => read.start < 720)).toBe(true);
+    });
+
+    it('leaves a scene the next episode only replays in its recap alone', async () => {
+        // "Previously on" cuts it apart, as a preview would be.
+        mockSounds.played = cutFrom([[800, 20], [810, 60], [820, 100]]);
+        expect(await listen()).toEqual([]);
     });
 
     it('leaves a scene that is not in it alone', async () => {

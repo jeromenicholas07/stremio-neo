@@ -704,6 +704,9 @@ function alignPoints(end, lengthDifference) {
 // The end of the next episode is not listened to: its own credits, preview
 // and the jingles both files close with.
 const NEXT_END_SECONDS = 120;
+// Nor its opening: a "previously on" can replay a scene after these credits,
+// cut apart like a preview.
+const NEXT_START_SECONDS = 180;
 
 /**
  * Which of the scenes after the credits are a preview of the next episode, by
@@ -736,7 +739,7 @@ async function findPreviews(job, mediaUrl, scenes, token) {
     }
     if (nextUrl === null) return null;
     const starts = [];
-    for (let start = 0; start < to; start += CHUNK_SECONDS) starts.push(start);
+    for (let start = NEXT_START_SECONDS; start < to; start += CHUNK_SECONDS) starts.push(start);
     const from = Math.min(...scenes.map((scene) => scene.from));
     const seconds = Math.floor(Math.max(...scenes.map((scene) => scene.to)) - from);
     let clip;
@@ -1216,6 +1219,10 @@ async function run(job, token) {
             }
             check(token);
             ({ segments, endCut } = await settle(endCut));
+            // Credits seen on a stand-in but not placed in this file (they
+            // fall past its end): not the same as none either.
+            const seen = evidence.creditsStandIn && evidence.creditsPicture && evidence.creditsPicture.run;
+            if (seen && !segments.some((segment) => segment.type === 'credits')) creditsDone = false;
             await store.setResult(job.videoId, fileKey, { segments, complete: audioDone && creditsDone, endCut });
         }
         publish(key, { status: 'done', segments, debug: debugOf(endCut) });

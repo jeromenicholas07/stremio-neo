@@ -118,4 +118,20 @@ describe('skip intro: credits through the analyzer', () => {
         expect(mockMemory.get(`res3|${job.videoId}|Show.S01E02.2160p.mkv|20000000000`).complete).toBe(false);
         expect(stored.complete).toBe(false);
     });
+
+    it('keeps a big file to look at again when its credits could not be placed in it', async () => {
+        // The stand-in is a minute longer and their sound does not line up: the
+        // credits it shows would start after the big file is over.
+        const big = { url: 'https://example.test/big.mkv', behaviorHints: { filename: 'Show.S01E02.2160p.mkv', videoSize: 20e9 } };
+        const light = { url: 'https://example.test/light.mkv', name: 'x', behaviorHints: { filename: 'Show.S01E02.720p.mkv', videoSize: 400e6 } };
+        const answer = global.fetch;
+        global.fetch = jest.fn(async (url) => (decodeURIComponent(String(url)).includes('/stream/')
+            ? { ok: true, json: async () => ({ streams: [big, light] }) }
+            : answer(url)));
+        await store.setSeasonMisses(job.metaId, job.season, 5);
+        expect(await analyzer.prepare({ ...job, stream: big, duration: DURATION - 60 })).toBe(true);
+        const stored = mockMemory.get(`res3|${job.videoId}|Show.S01E02.2160p.mkv|20000000000`);
+        expect(stored.segments).toEqual([]);
+        expect(stored.complete).toBe(false);
+    });
 });
