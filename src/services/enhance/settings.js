@@ -85,9 +85,17 @@ function loadStudy(fileKey) {
     return entry ? entry[1] : null;
 }
 
+// Asked for by every row of a long list of streams, so not read each time.
+let studied = null;
+function isStudied(fileKey) {
+    if (studied === null) studied = new Set(read(FILES_KEY).map(([key]) => key));
+    return studied.has(fileKey);
+}
+
 function saveStudy(fileKey, study) {
+    studied = null;
     write(FILES_KEY, read(FILES_KEY).filter(([key]) => key !== fileKey).concat([[fileKey, study]]).slice(-KEEP_FILES));
     if (typeof window !== 'undefined') window.dispatchEvent(new Event(STUDY_EVENT));
 }
 
-module.exports = { CHANGE_EVENT, STUDY_EVENT, read, write, isEnhanced, setEnhanced, studyKeyOf, loadChoice, saveChoice, loadStudy, saveStudy };
+module.exports = { CHANGE_EVENT, STUDY_EVENT, read, write, isEnhanced, setEnhanced, studyKeyOf, loadChoice, saveChoice, loadStudy, isStudied, saveStudy };

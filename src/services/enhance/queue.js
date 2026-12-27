@@ -164,7 +164,7 @@ function createQueue({ find, lengthOf, studyCopy, now = Date.now }) {
             // Its link may have run out: a new one next time.
             if (!controller.signal.aborted) picked.delete(next.id);
             if (controller.signal.aborted || isStopped(error)) {
-                if (item) patch(next.id, { status: 'waiting' });
+                if (item && (item.status === 'finding' || item.status === 'reading')) patch(next.id, { status: 'waiting' });
             } else if (item) {
                 const tries = (item.tries || 0) + 1;
                 patch(next.id, tries < MAX_TRIES ?
@@ -192,6 +192,13 @@ function createQueue({ find, lengthOf, studyCopy, now = Date.now }) {
         save();
     }
     const again = { status: 'waiting', reason: null, tries: 0, notBefore: 0 };
+    const readyWith = (copy, chosen) => ({ status: 'ready', chosen, list: [{ ...copy, ready: true }], reason: null, tries: 0, checkedAt: now() });
+    // A title that is new here. The copy picked for it before may be ready.
+    function begin(title) {
+        const choice = loadChoice(idOf(title));
+        if (choice === null) return again;
+        return loadStudy(choice.key) !== null ? readyWith(choice, true) : { ...again, chosen: true, list: [{ ...choice, ready: false }] };
+    }
     // From the start, and first: another copy than the one being read.
     function restart(title, change) {
         interrupt(null);
@@ -218,10 +225,12 @@ function createQueue({ find, lengthOf, studyCopy, now = Date.now }) {
         /** A title 4K Enhance is on for was opened: it is next. */
         want(title) {
             const item = items.find(({ id }) => id === idOf(title));
-            const busy = job !== null && job.id === idOf(title);
+            // Turned off and on again, the work on it may still be stopping.
+            const busy = Boolean(item) && job !== null && job.id === item.id && !job.controller.signal.aborted;
             const fresh = item && Array.isArray(item.list) && ['ready', 'later', 'failed'].includes(item.status) && now() - (item.checkedAt || 0) < STALE_MS;
-            put(title, busy || fresh ? {} : again);
-            if (!busy && !fresh) interrupt(null);
+            const change = busy || fresh ? {} : item ? again : begin(title);
+            put(title, change);
+            if (change.status === 'waiting') interrupt(null);
             asked = context === null;
             run();
         },
@@ -234,7 +243,8 @@ function createQueue({ find, lengthOf, studyCopy, now = Date.now }) {
             restart(title, { chosen: true, list: [{ ...choice, ready: loadStudy(choice.key) !== null }], done: 0, total: 0 });
         },
         /** Back to Auto-Pick's order. */
-        unchoose(id) {
+        unchoose(title) {
+            const id = idOf(title);
             const item = items.find((entry) => entry.id === id);
             saveChoice(id, null);
             picked.delete(id);
@@ -246,11 +256,12 @@ function createQueue({ find, lengthOf, studyCopy, now = Date.now }) {
             if (loadStudy(key) !== null) {
                 const item = items.find(({ id }) => id === idOf(title));
                 if (!item) {
-                    put(title, again);
+                    const start = begin(title);
+                    put(title, start.chosen ? start : readyWith({ key, ...describeCopy(stream) }, false));
                     return;
                 }
                 const { list = [], status } = item;
-                const idle = status === 'later' || status === 'failed';
+                const idle = status === 'later' || status === 'failed' || (status === 'waiting' && list.length === 0);
                 const listed = list.some((copy) => copy.key === key);
                 if (!listed && (item.chosen || !idle)) return;
                 patch(item.id, {
@@ -269,12 +280,12 @@ function createQueue({ find, lengthOf, studyCopy, now = Date.now }) {
             if (item) put(item, again);
             run();
         },
-        /** 4K Enhance was turned off for a title. */
+        /** 4K Enhance was turned off for a title. The copy picked for it is still
+         *  that when it is turned on again, as for comparing in the player. */
         remove(metaId) {
             items.filter((item) => item.metaId === metaId).forEach(({ id }) => {
                 played.delete(id);
                 picked.delete(id);
-                saveChoice(id, null);
                 if (job !== null && job.id === id) job.controller.abort();
             });
             items = items.filter((item) => item.metaId !== metaId);

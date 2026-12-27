@@ -224,8 +224,9 @@ const Enhance = () => {
     return (
         <div className={styles['enhance']}>
             <div className={styles['enhance-header']}>
+                <EnhanceIcon className={styles['enhance-wand']} />
                 <span className={styles['enhance-title']}>4K Enhance</span>
-                <span className={styles['enhance-info']}>Gets copies ready in the background, so they play enhanced from the start.</span>
+                <span className={styles['enhance-info']}>Prepared in the background, one title at a time</span>
             </div>
             {items.map((item) => <EnhanceRow key={item.id} item={item} held={held} />)}
         </div>
@@ -244,13 +245,19 @@ const EnhanceRow = ({ item, held }) => {
     };
     return (
         <div className={styles['row']}>
-            <Button className={classnames(styles['row-main'], styles['playable'])} title={ready ? `Play ${name} in 4K Enhance` : `Open ${name}`} href={ready ? undefined : page} onClick={ready ? play : undefined}>
+            <Image
+                className={styles['enhance-poster']}
+                src={item.poster || ''}
+                alt={' '}
+                renderFallback={() => <div className={styles['enhance-poster']}><EnhanceIcon className={styles['enhance-poster-wand']} /></div>}
+            />
+            <Button className={classnames(styles['row-main'], styles['playable'])} title={ready ? `Play ${name} enhanced` : `Open ${name}`} href={ready ? undefined : page} onClick={ready ? play : undefined}>
                 <div className={styles['row-title']}>
                     <span className={styles['row-name']}>{name}</span>
                 </div>
                 {
                     copy !== null ?
-                        <div className={styles['enhance-copy']} title={copy.detail}>{[item.chosen ? 'Your pick' : null, copy.name, copy.detail].filter(Boolean).join(' · ')}</div>
+                        <div className={styles['enhance-copy']} title={`${copy.name}\n${copy.detail}`}>{copy.detail || copy.name}</div>
                         :
                         null
                 }
@@ -267,11 +274,11 @@ const EnhanceRow = ({ item, held }) => {
                 }
             </Button>
             <div className={styles['actions']}>
-                <Button className={classnames(styles['enhance-play'], { [styles['ready']]: ready })} title={ready ? 'Play this copy in 4K Enhance' : 'Play it now. It adjusts while it plays.'} onClick={play}>
+                <Button className={classnames(styles['enhance-play'], { [styles['ready']]: ready })} title={ready ? 'Play this copy enhanced' : 'Play it now. It adjusts in the first minutes.'} onClick={play}>
                     <Icon className={styles['icon']} name={'play'} />
                     <span>{ready ? 'Play' : 'Play now'}</span>
                 </Button>
-                <Action title={'Choose another copy'} onClick={() => { window.location = page; }}><EnhanceIcon className={styles['icon']} /></Action>
+                <Button className={styles['link']} title={'Choose another copy of it'} href={page}>Change copy</Button>
                 {item.status === 'failed' || item.status === 'later' ? <Action title={'Look again'} icon={'reset'} onClick={() => enhanceQueue.retry(item.id)} /> : null}
                 <Action title={`Turn 4K Enhance off for ${item.name || 'this title'}`} icon={'close'} onClick={() => setEnhanced(item.metaId, false)} />
             </div>

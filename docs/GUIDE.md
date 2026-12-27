@@ -91,15 +91,15 @@ Under **Settings → Modern UI → Downloads** you can also let downloads finish
 
 ## 4K Enhance
 
-On Windows, the colorful **4K Enhance** button at the bottom left of a title's page makes a poor copy look better while it plays: less noise, corrected colors, no rainbow stripes, the camera's blur taken out, steady light, scaled to 4K. A screen filmed at an angle is cut out and straightened. Turn it on, and a card above the streams shows which copy it's about, how far that is, and **Play**. It stays on for that title until you press the **✕** next to it.
+On Windows, the blue **4K Enhance** button at the bottom left of a title's page makes a poor copy look better while it plays: less noise, corrected colors, no rainbow stripes, the camera's blur taken out, steady light, scaled to 4K. A screen filmed at an angle is cut out and straightened. Press it, and a card above the streams shows which copy is used, how far it is, and **Play**. It stays on for that title until you press **Turn off** in the card.
 
-- **Which copy:** by itself Neo takes a downloaded copy first, then the best three in Auto-Pick's order. Labels are often wrong, so you can choose yourself: press **✦** next to any stream, whatever it's called. That one is prepared alone, Play and Auto-Pick start it, and it stays your pick for that film or episode. **Pick for me** goes back.
-- **Playing it:** press **Play** on the card, **Play in 4K** at the bottom left, or **Play** next to the title in **Downloads**. Clicking a stream works as always and is enhanced too; the ones marked **Ready** are fitted from their first second.
+- **Which copy:** by itself Neo takes a downloaded copy first, then the best three in Auto-Pick's order. Labels are often wrong, so you can choose yourself: press the **wand** next to any stream, whatever it's called, or right-click it and choose **Use for 4K Enhance**. That one is prepared alone, Play and Auto-Pick start it, and it stays your choice for that film or episode. **Choose automatically** goes back.
+- **Playing it:** press **Play** in the card, **Play enhanced** at the bottom left, or **Play** next to the title in **Downloads**. Clicking a stream works as always and is enhanced too; the ones marked **Ready to play enhanced** are adjusted from their first second.
 - Preparing runs in the background, about a minute per copy from a debrid link, and pauses while you watch. You don't have to wait: **Play now** starts with average settings and adjusts in the first minutes.
 - Torrents, files your debrid service doesn't have yet, and other copies you pick by hand are looked at while they play instead, in the first minutes.
 - Neo looks at 24 moments across the whole film and fits all of it to that copy: very soft ones get the most help, a good copy is only enlarged. A copy that isn't ready yet starts with average settings.
 - Only a tint that every scene has is taken out, so a film that is meant to be golden or cold stays that way.
-- Compare while you watch: **⋯ > 4K Enhance** turns it off and on.
+- Compare while you watch: the **wand** in the player turns it off and on.
 - It runs on the graphics card (about 15% of an RTX 5070 Ti) and needs a reasonably fast one. With only the graphics built into the processor the video can stutter: leave it off there. Without one that can do it, the video plays as it is.
 - It can't bring back detail a copy never had, and it leaves HDR video as it is.
 

@@ -23,8 +23,8 @@ function copyState(item, key) {
 const LATER = {
     hdr: 'Only HDR copies so far, and HDR is left as it is.',
     none: 'No copies found yet.',
-    gone: 'The copy you picked isn’t offered any more. Pick another one.',
-    'not-ahead': 'Can’t be prepared before it plays. Press Play: it adjusts in the first minutes.',
+    gone: 'This copy isn’t offered any more. Choose another one.',
+    'not-ahead': 'This one adjusts while it plays, in the first minutes.',
 };
 
 /**
@@ -44,8 +44,8 @@ function statusText(item, held) {
         case 'finding':
             return isReady(item) ? 'Ready to play' : 'Looking for copies';
         case 'reading':
-            if (isReady(item)) return `Ready to play. Preparing another copy too, in case you want it (${percentOf(item)}%).`;
-            return item.total > 0 ? `Preparing: ${item.done} of ${item.total} scenes checked` : 'Preparing: opening the file';
+            if (isReady(item)) return `Ready to play. Preparing copy ${item.copy} of ${item.list.length} too.`;
+            return item.total > 0 ? `Preparing, ${percentOf(item)}%` : 'Preparing';
         case 'ready':
             return 'Ready to play';
         case 'later':
@@ -55,11 +55,4 @@ function statusText(item, held) {
     }
 }
 
-/** The same in a word or two, for a title 4K Enhance is on for. */
-function shortStatus(item) {
-    if (isReady(item)) return 'READY';
-    if (item && item.status === 'reading') return `${percentOf(item)}%`;
-    return item && (item.status === 'later' || item.status === 'failed') ? '' : 'PREPARING';
-}
-
-module.exports = { statusText, shortStatus, percentOf, currentCopy, copyState, isReady };
+module.exports = { statusText, percentOf, currentCopy, copyState, isReady };

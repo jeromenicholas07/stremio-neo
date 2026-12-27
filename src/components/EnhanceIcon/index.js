@@ -1,12 +1,14 @@
-// The sparkle that stands for "4K Enhance" everywhere.
+// The wand that stands for "4K Enhance" everywhere, drawn in the line style of
+// the app's own icons.
 
 const React = require('react');
 const PropTypes = require('prop-types');
 
 const EnhanceIcon = ({ className }) => (
-    <svg className={className} viewBox={'0 0 24 24'} aria-hidden={true}>
-        <path fill={'currentColor'} d={'M10 2.5l1.9 5.6 5.6 1.9-5.6 1.9L10 17.5l-1.9-5.6L2.5 10l5.6-1.9z'} />
-        <path fill={'currentColor'} d={'M18.5 13l.95 2.55L22 16.5l-2.55.95L18.5 20l-.95-2.55L15 16.5l2.55-.95z'} />
+    <svg className={className} viewBox={'0 0 24 24'} fill={'none'} stroke={'currentColor'} strokeWidth={1.8} strokeLinecap={'round'} strokeLinejoin={'round'} aria-hidden={true}>
+        <path d={'M3.6 17.9 14 7.5a1.7 1.7 0 0 1 2.5 2.5L6.1 20.4a1.75 1.75 0 0 1-2.5-2.5z'} />
+        <path d={'M11.7 9.8l2.5 2.5'} />
+        <path d={'M19.6 2.7v3.4M17.9 4.4h3.4M20.3 12.6v2.8M18.9 14h2.8M9.3 3v2.8M7.9 4.4h2.8'} />
     </svg>
 );
 

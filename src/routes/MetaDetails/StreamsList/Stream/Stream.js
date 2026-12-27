@@ -9,10 +9,14 @@ const { useProfile, usePlatform, useToast, useBinaryState } = require('stremio/c
 const { Button, Image, Popup } = require('stremio/components');
 const { useServices } = require('stremio/services');
 const { useRouteFocused } = require('stremio-router');
+const EnhanceIcon = require('stremio/components/EnhanceIcon');
 const StreamPlaceholder = require('./StreamPlaceholder');
 const StreamDownload = require('./StreamDownload');
-const StreamEnhance = require('./StreamEnhance');
+const { StreamEnhance, StreamEnhanceNote } = require('./StreamEnhance');
 const styles = require('./styles');
+
+// File names break after a dot or a dash, not in the middle of a word.
+const breakable = (text) => (typeof text === 'string' ? text.replace(/([._-])(?=\w)/g, '$1\u200b') : text);
 
 const Stream = ({ className, videoId, videoReleased, addonName, name, description, thumbnail, progress, deepLinks, type, stream, onDownload, enhanceTitle, onEnhance, ...props }) => {
     const profile = useProfile();
@@ -175,6 +179,13 @@ const Stream = ({ className, videoId, videoReleased, addonName, name, descriptio
     }, [stream, onDownload]);
     const downloadStream = React.useCallback(() => onDownload(stream), [stream, onDownload]);
 
+    const enhanceStream = React.useCallback((event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        closeMenu();
+        onEnhance(stream);
+    }, [stream, onEnhance]);
+
     const renderThumbnailFallback = React.useCallback(() => (
         <Icon className={styles['placeholder-icon']} name={'ic_broken_link'} />
     ), []);
@@ -208,7 +219,10 @@ const Stream = ({ className, videoId, videoReleased, addonName, name, descriptio
                             null
                     }
                 </div>
-                <div className={styles['description-container']} title={description}>{description}</div>
+                <div className={styles['description-container']} title={description}>
+                    {enhanceTitle ? breakable(description) : description}
+                    {enhanceTitle ? <StreamEnhanceNote title={enhanceTitle} stream={stream} /> : null}
+                </div>
                 {enhanceTitle ? <StreamEnhance title={enhanceTitle} stream={stream} onEnhance={onEnhance} /> : null}
                 {onDownload ? <StreamDownload type={type} videoId={videoId} stream={stream} onDownload={downloadStream} /> : null}
                 <Icon className={styles['icon']} name={'play'} />
@@ -235,6 +249,13 @@ const Stream = ({ className, videoId, videoReleased, addonName, name, descriptio
                         </Button>
                 }
                 {
+                    onEnhance &&
+                        <Button className={styles['context-menu-option-container']} title={'Use for 4K Enhance'} onClick={enhanceStream}>
+                            <EnhanceIcon className={styles['menu-icon']} />
+                            <div className={styles['context-menu-option-label']}>Use for 4K Enhance</div>
+                        </Button>
+                }
+                {
                     streamLink &&
                         <Button className={styles['context-menu-option-container']} title={t('CTX_COPY_STREAM_LINK')} onClick={copyStreamLink}>
                             <Icon className={styles['menu-icon']} name={'link'} />
@@ -250,7 +271,7 @@ const Stream = ({ className, videoId, videoReleased, addonName, name, descriptio
                 }
             </div>
         );
-    }, [copyStreamLink, onClick, saveToPC]);
+    }, [copyStreamLink, onClick, saveToPC, enhanceStream]);
 
     React.useEffect(() => {
         if (!routeFocused) {
@@ -303,7 +324,8 @@ Stream.propTypes = {
     type: PropTypes.string,
     stream: PropTypes.object,
     onDownload: PropTypes.func,
-    // The title, on streams 4K Enhance can be used on.
+    // 4K Enhance: the title it is on for, and what uses it on this stream;
+    // neither where it can't be used.
     enhanceTitle: PropTypes.object,
     onEnhance: PropTypes.func,
     onClick: PropTypes.func

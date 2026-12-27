@@ -1,0 +1,37 @@
+.ring {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+
+    &.turning {
+        animation: turn 1.2s linear infinite;
+    }
+
+    .track,
+    .bar {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2.5;
+    }
+
+    .track {
+        opacity: 0.2;
+    }
+
+    .bar {
+        stroke-linecap: round;
+        transition: stroke-dashoffset 0.4s linear;
+    }
+}
+
+@keyframes turn {
+    to { transform: rotate(270deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ring.turning {
+        animation-duration: 4s;
+    }
+}

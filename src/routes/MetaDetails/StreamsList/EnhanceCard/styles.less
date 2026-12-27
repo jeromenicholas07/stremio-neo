@@ -1,183 +1,157 @@
-@gradient: linear-gradient(100deg, #ff3d81 0%, #ff8a3d 30%, #8b5cf6 68%, #22d3ee 100%);
-
+// Looks like the Auto-Pick panel above it.
 .enhance-card {
-    position: relative;
     flex: none;
+    align-self: stretch;
     display: flex;
     flex-direction: column;
-    gap: 0.6rem;
-    margin: 0.6rem 1rem 0.8rem;
-    padding: 0.8rem 1rem 0.75rem;
-    border: 1px solid rgba(167, 139, 250, 0.45);
-    border-radius: 0.7rem;
-    background: linear-gradient(120deg, rgba(255, 61, 129, 0.14), rgba(139, 92, 246, 0.16) 55%, rgba(34, 211, 238, 0.12));
+    margin: 0.6rem 1rem 0.4rem;
+    padding: 0.7rem 0.8rem 0.75rem;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 0.55rem;
+    background-color: rgba(0, 0, 0, 0.22);
+    color: var(--primary-foreground-color);
 
     .header {
         display: flex;
         flex-direction: row;
         align-items: center;
-        gap: 0.5rem;
+        gap: 0.55rem;
     }
 
-    .sparkle {
+    .wand {
         flex: none;
-        width: 1.25rem;
-        height: 1.25rem;
-        color: #c4b5fd;
+        width: 1.35rem;
+        height: 1.35rem;
+        color: var(--enhance-color-light);
     }
 
     .heading {
-        font-size: 1rem;
+        flex: 1;
+        font-size: 0.95rem;
         font-weight: 700;
-        color: var(--primary-foreground-color);
-    }
-
-    .origin {
-        flex: 1;
-        font-size: 0.85rem;
-        color: rgba(255, 255, 255, 0.55);
-    }
-
-    .off {
-        flex: none;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 2rem;
-        height: 2rem;
-        margin: -0.3rem -0.4rem -0.3rem 0;
-        border-radius: 50%;
-        opacity: 0.6;
-
-        &:hover,
-        &:focus {
-            background-color: var(--overlay-color);
-            opacity: 1;
-        }
-
-        .off-icon {
-            width: 1rem;
-            height: 1rem;
-            color: var(--primary-foreground-color);
-        }
-    }
-
-    .body {
-        display: flex;
-        flex-direction: row;
-        align-items: center;
-        gap: 1rem;
-    }
-
-    .text {
-        flex: 1;
-        min-width: 0;
-        display: flex;
-        flex-direction: column;
-        gap: 0.3rem;
     }
 
     .copy {
-        display: flex;
-        flex-direction: column;
-        gap: 0.1rem;
+        margin-top: 0.55rem;
 
-        .copy-name,
-        .copy-detail {
-            overflow: hidden;
-            white-space: nowrap;
-            text-overflow: ellipsis;
+        .file {
+            font-size: 0.95rem;
+            line-height: 1.35;
+            overflow-wrap: anywhere;
         }
 
-        .copy-name {
-            font-size: 1rem;
-            font-weight: 600;
-            color: var(--primary-foreground-color);
-        }
-
-        .copy-detail {
-            font-size: 0.85rem;
-            color: rgba(255, 255, 255, 0.6);
-        }
-    }
-
-    .status {
-        font-size: 0.9rem;
-        line-height: 1.35;
-        color: rgba(255, 255, 255, 0.75);
-
-        &[data-ready='true'] {
-            color: #46d369;
-        }
-    }
-
-    .play {
-        flex: none;
-        display: flex;
-        flex-direction: row;
-        align-items: center;
-        gap: 0.5rem;
-        height: 2.8rem;
-        padding: 0 1.3rem 0 1rem;
-        border-radius: 2.8rem;
-        font-size: 1rem;
-        font-weight: 700;
-        color: #fff;
-        background: @gradient;
-
-        &:hover,
-        &:focus {
-            filter: brightness(1.12);
-        }
-
-        .play-icon {
-            width: 1.3rem;
-            height: 1.3rem;
-            color: #fff;
+        .origin {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            gap: 0.5rem;
+            min-height: 1.6rem;
+            font-size: 0.82rem;
+            color: rgba(255, 255, 255, 0.5);
         }
     }
 
     .bar {
         height: 0.25rem;
+        margin-top: 0.7rem;
         border-radius: 0.25rem;
         overflow: hidden;
-        background-color: rgba(255, 255, 255, 0.14);
+        background-color: rgba(255, 255, 255, 0.12);
 
         .fill {
             height: 100%;
-            background: @gradient;
+            background-color: var(--enhance-color-light);
             transition: width 0.4s linear;
         }
     }
 
-    .hint {
+    .footer {
         display: flex;
         flex-direction: row;
         flex-wrap: wrap;
         align-items: center;
-        justify-content: space-between;
-        gap: 0.25rem 1rem;
+        justify-content: flex-end;
+        gap: 0.4rem;
+        margin-top: 0.5rem;
+    }
+
+    .status {
+        flex: 1 1 10rem;
+        min-width: 0;
+        font-size: 0.88rem;
+        line-height: 1.35;
+        color: rgba(255, 255, 255, 0.7);
+
+        &[data-ready='true'] {
+            color: var(--secondary-accent-color);
+        }
+    }
+
+    // As on the home page's banner.
+    .play {
+        flex: none;
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 0.4rem;
+        padding: 0.45rem 1.1rem 0.45rem 0.8rem;
+        border-radius: 0.25rem;
+        font-size: 0.95rem;
+        font-weight: 700;
+        color: #141414;
+        background-color: #fff;
+        transition: opacity 0.15s ease;
+
+        &:hover,
+        &:focus {
+            opacity: 0.8;
+        }
+
+        .play-icon {
+            width: 1.2rem;
+            height: 1.2rem;
+            color: inherit;
+        }
+    }
+
+    .link {
+        flex: none;
+        padding: 0.35rem 0.6rem;
+        border-radius: 0.3rem;
+        font-size: 0.85rem;
+        color: rgba(255, 255, 255, 0.7);
+
+        &:hover,
+        &:focus {
+            color: var(--primary-foreground-color);
+            background-color: var(--overlay-color);
+        }
+    }
+
+    .header .link {
+        margin: -0.35rem -0.35rem -0.35rem 0;
+    }
+
+    .origin .link {
+        padding: 0.2rem 0.4rem;
         font-size: 0.82rem;
-        color: rgba(255, 255, 255, 0.55);
+        text-decoration: underline;
+        text-underline-offset: 0.2em;
+        text-decoration-color: rgba(255, 255, 255, 0.3);
+    }
+
+    .hint {
+        margin-top: 0.6rem;
+        padding-top: 0.55rem;
+        border-top: 1px solid rgba(255, 255, 255, 0.07);
+        font-size: 0.8rem;
+        color: rgba(255, 255, 255, 0.5);
 
         .hint-icon {
             width: 1rem;
             height: 1rem;
             vertical-align: -0.2rem;
-            color: #c4b5fd;
-        }
-    }
-
-    .link {
-        padding: 0.2rem 0.5rem;
-        border-radius: 0.3rem;
-        color: var(--primary-foreground-color);
-        opacity: 0.8;
-
-        &:hover,
-        &:focus {
-            background-color: var(--overlay-color);
-            opacity: 1;
+            color: rgba(255, 255, 255, 0.75);
         }
     }
 }

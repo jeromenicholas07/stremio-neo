@@ -5,6 +5,7 @@ const PropTypes = require('prop-types');
 const classnames = require('classnames');
 const { default: Icon } = require('@stremio/stremio-icons/react');
 const { Button } = require('stremio/components');
+const EnhanceIcon = require('stremio/components/EnhanceIcon');
 const { useServices } = require('stremio/services');
 const SeekBar = require('./SeekBar');
 const VolumeSlider = require('./VolumeSlider');
@@ -41,6 +42,7 @@ const ControlBar = ({
     onToggleSideDrawer,
     onToggleOptionsMenu,
     onToggleStatisticsMenu,
+    enhance,
     onToggleOrientation,
     orientationLocked,
     onTouchEnd,
@@ -174,6 +176,20 @@ const ControlBar = ({
                     <Button className={classnames(styles['control-bar-button'], { 'disabled': statistics === null || statistics.type === 'Err' || stream === null || typeof stream.infoHash !== 'string' || typeof stream.fileIdx !== 'number' })} tabIndex={-1} onMouseDown={onStatisticsButtonMouseDown} onClick={onToggleStatisticsMenu}>
                         <Icon className={styles['icon']} name={'network'} />
                     </Button>
+                    {
+                        enhance && enhance.supported && enhance.used ?
+                            <Button
+                                className={classnames(styles['control-bar-button'], styles['enhance-button'], { 'on': enhance.enabled })}
+                                title={enhance.enabled ? '4K Enhance is on. Press to see the original.' : '4K Enhance is off. Press to turn it on.'}
+                                tabIndex={-1}
+                                onClick={enhance.toggle}
+                            >
+                                <EnhanceIcon className={styles['icon']} />
+                                {enhance.adjusting !== null ? <div className={styles['sync-badge']} /> : null}
+                            </Button>
+                            :
+                            null
+                    }
                     <Button className={classnames(styles['control-bar-button'], { 'disabled': playbackSpeed === null })} tabIndex={-1} onMouseDown={onSpeedButtonMouseDown} onClick={onToggleSpeedMenu}>
                         <Icon className={styles['icon']} name={'speed'} />
                     </Button>
@@ -233,6 +249,7 @@ ControlBar.propTypes = {
     onToggleSideDrawer: PropTypes.func,
     onToggleOptionsMenu: PropTypes.func,
     onToggleStatisticsMenu: PropTypes.func,
+    enhance: PropTypes.shape({ supported: PropTypes.bool, enabled: PropTypes.bool, used: PropTypes.bool, adjusting: PropTypes.number, toggle: PropTypes.func }),
     onToggleOrientation: PropTypes.func,
     orientationLocked: PropTypes.bool,
     onMouseOver: PropTypes.func,

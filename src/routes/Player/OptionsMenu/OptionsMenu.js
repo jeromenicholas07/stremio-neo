@@ -9,7 +9,10 @@ const { useServices } = require('stremio/services');
 const { IOS_EXTERNAL_PLAYERS, getExternalMediaUrl } = require('stremio/common/iosExternalPlayers');
 const magnetLink = require('stremio/common/magnetLink');
 const Option = require('./Option');
+const EnhanceIcon = require('stremio/components/EnhanceIcon');
 const styles = require('./styles');
+
+const renderEnhanceIcon = (className) => <EnhanceIcon className={className} />;
 
 const OptionsMenu = ({ className, stream, playbackDevices, extraSubtitlesTracks, selectedExtraSubtitlesTrackId, enhance }) => {
     const { t } = useTranslation();
@@ -127,7 +130,7 @@ const OptionsMenu = ({ className, stream, playbackDevices, extraSubtitlesTracks,
             {
                 enhance && enhance.supported ?
                     <Option
-                        icon={'star-outline'}
+                        renderIcon={renderEnhanceIcon}
                         label={enhance.enabled ? `4K Enhance: on${enhance.adjusting !== null ? ` (adjusting ${enhance.adjusting}%)` : ''}` : '4K Enhance: off'}
                         disabled={stream === null}
                         onClick={enhance.toggle}

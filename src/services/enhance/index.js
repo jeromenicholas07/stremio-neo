@@ -4,7 +4,8 @@ const React = require('react');
 const { createQueue, idOf } = require('./queue');
 const { findCopies } = require('./copies');
 const { copyLength, studyCopy } = require('./sampler');
-const { CHANGE_EVENT, isEnhanced } = require('./settings');
+const { CHANGE_EVENT, isEnhanced, isStudied } = require('./settings');
+const { copyState, currentCopy } = require('./status');
 
 const enhanceQueue = createQueue({ find: findCopies, lengthOf: copyLength, studyCopy });
 
@@ -12,6 +13,30 @@ const useEnhanceQueue = () => React.useSyncExternalStore(enhanceQueue.subscribe,
 
 /** One film's or episode's entry, or null. */
 const useEnhanceItem = (type, videoId) => useEnhanceQueue().items.find(({ id }) => id === idOf({ type, videoId })) || null;
+
+const itemOf = ({ type, videoId }) => enhanceQueue.get().items.find(({ id }) => id === idOf({ type, videoId })) || null;
+// The entry changes with every scene looked at. A list of streams is long, so
+// what it needs is compared as text and only draws again when that is different.
+function useOfItem(title, pick) {
+    const text = React.useSyncExternalStore(enhanceQueue.subscribe, () => JSON.stringify(pick(itemOf(title))));
+    return React.useMemo(() => JSON.parse(text), [text]);
+}
+
+/** The keys of a title's copies, the one Play starts first, and whether that was picked by hand. */
+const useEnhanceCopies = (type, videoId) => useOfItem({ type, videoId }, (item) => {
+    const current = currentCopy(item);
+    return {
+        chosen: item !== null && item.chosen === true,
+        keys: current !== null ? [current.key].concat(item.list.map(({ key }) => key).filter((key) => key !== current.key)) : [],
+    };
+});
+
+/** How one stream of a title is doing, by its key. */
+const useEnhanceCopy = (title, key) => useOfItem(title, (item) => {
+    const state = copyState(item, key) || { current: false, ready: false, percent: null };
+    // Got ready earlier, before another was picked, it plays as well as then.
+    return { ...state, ready: state.ready || isStudied(key), chosen: state.current && item.chosen === true };
+});
 
 /** Whether it is on for a title. */
 function useEnhanced(metaId) {
@@ -46,4 +71,4 @@ function usePlayRequest(type, videoId) {
     }, () => playRequest.isFor({ type, videoId }));
 }
 
-module.exports = { enhanceQueue, useEnhanceQueue, useEnhanceItem, useEnhanced, playRequest, usePlayRequest };
+module.exports = { enhanceQueue, useEnhanceQueue, useEnhanceItem, useEnhanceCopies, useEnhanceCopy, useEnhanced, playRequest, usePlayRequest };

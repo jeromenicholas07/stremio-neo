@@ -6,11 +6,9 @@ const PropTypes = require('prop-types');
 const classnames = require('classnames');
 const { default: Icon } = require('@stremio/stremio-icons/react');
 const { default: Button } = require('stremio/components/Button');
+const ProgressRing = require('stremio/components/ProgressRing');
 const { percentOf, statusText } = require('stremio/services/downloads/format');
 const styles = require('./styles');
-
-const RADIUS = 15;
-const LENGTH = 2 * Math.PI * RADIUS;
 
 const DownloadButton = ({ className, item = null, busy = false, onDownload }) => {
     const lost = item !== null && item.status === 'done' && item.missing !== null;
@@ -41,17 +39,7 @@ const DownloadButton = ({ className, item = null, busy = false, onDownload }) =>
         >
             {
                 busy || (item !== null && !done && !failed) ?
-                    <svg className={classnames(styles['ring'], { [styles['turning']]: busy || percent === 0 })} viewBox={'0 0 36 36'}>
-                        <circle className={styles['track']} cx={18} cy={18} r={RADIUS} />
-                        <circle
-                            className={styles['bar']}
-                            cx={18}
-                            cy={18}
-                            r={RADIUS}
-                            strokeDasharray={LENGTH}
-                            strokeDashoffset={LENGTH * (1 - Math.max(busy || percent === 0 ? 25 : percent, 3) / 100)}
-                        />
-                    </svg>
+                    <ProgressRing percent={busy || percent === 0 ? null : percent} />
                     :
                     null
             }

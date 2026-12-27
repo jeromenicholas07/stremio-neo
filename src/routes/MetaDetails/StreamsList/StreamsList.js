@@ -42,10 +42,9 @@ const {
     setCopyrightCheckManual,
 } = require('stremio/common/copyrightCheckHistory');
 const { useDownload, useDownloadsReady, downloads, playerLink, failureKey, isDownloadable, formatBytes } = require('stremio/services/downloads');
-const { enhanceQueue, useEnhanceItem, useEnhanced, playRequest, usePlayRequest } = require('stremio/services/enhance');
+const { enhanceQueue, useEnhanceCopies, useEnhanced, playRequest, usePlayRequest } = require('stremio/services/enhance');
 const { canEnhance } = require('stremio/services/enhance/copies');
 const { setEnhanced, studyKeyOf } = require('stremio/services/enhance/settings');
-const { currentCopy } = require('stremio/services/enhance/status');
 const { default: SeasonEpisodePicker } = require('../EpisodePicker');
 const useStartDownload = require('../useStartDownload');
 const EnhanceCard = require('./EnhanceCard');
@@ -344,29 +343,30 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
 
     // ─── 4K Enhance ───
     const enhanceId = enhanceTitle !== null ? videoId : null;
-    const enhanceOn = useEnhanced(enhanceTitle !== null ? metaId : null);
-    const enhanceItem = useEnhanceItem(type, enhanceId);
+    const enhanceMetaId = enhanceTitle !== null ? enhanceTitle.metaId : null;
+    const enhanceOn = useEnhanced(enhanceMetaId);
+    const enhanceCopies = useEnhanceCopies(type, enhanceId);
     const enhancePlayAsked = usePlayRequest(type, enhanceId);
     const onEnhance = React.useCallback((stream) => {
         enhanceQueue.choose(enhanceTitle, stream);
-        setEnhanced(metaId, true);
-    }, [enhanceTitle, metaId]);
+        setEnhanced(enhanceMetaId, true);
+    }, [enhanceTitle, enhanceMetaId]);
     // The streams by the name the queue knows them under; the first of two that
     // are the same file.
     const streamsByCopy = React.useMemo(() => {
         const byCopy = new Map();
         if (enhanceTitle === null) return byCopy;
         Object.values(streamsByAddon).forEach(({ streams }) => streams.forEach((stream) => {
-            const key = studyKeyOf(metaId, stream);
+            const key = studyKeyOf(enhanceMetaId, stream);
             if (!byCopy.has(key)) byCopy.set(key, stream);
         }));
-        if (downloadedCopy !== null && download !== null && download.play !== null) byCopy.set(studyKeyOf(metaId, download.play), downloadedCopy);
+        if (downloadedCopy !== null && download !== null && download.play !== null) byCopy.set(studyKeyOf(enhanceMetaId, download.play), downloadedCopy);
         return byCopy;
-    }, [streamsByAddon, enhanceTitle, metaId, downloadedCopy, download]);
+    }, [streamsByAddon, enhanceTitle, enhanceMetaId, downloadedCopy, download]);
     // Picked by hand, it goes before whatever Auto-Pick would choose. In a ref:
     // picking one is no reason for Auto-Pick to start over.
     const enhancePick = React.useRef({ key: null, stream: null });
-    const enhanceKey = enhanceOn && enhanceItem !== null && enhanceItem.chosen === true && currentCopy(enhanceItem) !== null ? currentCopy(enhanceItem).key : null;
+    const enhanceKey = enhanceOn && enhanceCopies.chosen && enhanceCopies.keys.length > 0 ? enhanceCopies.keys[0] : null;
     enhancePick.current = { key: enhanceKey, stream: enhanceKey !== null ? streamsByCopy.get(enhanceKey) || null : null };
 
     // ─── Available options detected from the actually-loaded streams ───
@@ -691,13 +691,12 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
         if (enhancePlayAsked) setEnhanceMissing(null);
         if (!enhancePlayAsked || !routeFocused || enhanceTitle === null) return;
         const settled = enhanceWaited || (countLoadingAddons === 0 && !metaLoading);
-        const list = (enhanceItem && enhanceItem.list) || [];
-        const first = currentCopy(enhanceItem);
-        const find = (copy) => (copy ? streamsByCopy.get(copy.key) || null : null);
-        const own = metaLoading && !enhanceWaited ? null : find(first);
+        const { chosen, keys } = enhanceCopies;
+        const find = (key) => streamsByCopy.get(key) || null;
+        const own = keys.length === 0 || (metaLoading && !enhanceWaited) ? null : find(keys[0]);
         // Another one only when it is not the person's own pick that is gone.
-        const best = own || (settled && !(enhanceItem && enhanceItem.chosen) ?
-            list.map(find).find((stream) => stream !== null) || pickBestStream(autoPickStreams.filter(canEnhance), effectiveAutoPickSettings) || autoPickStreams.find(canEnhance)
+        const best = own || (settled && !chosen ?
+            keys.map(find).find((stream) => stream !== null) || pickBestStream(autoPickStreams.filter(canEnhance), effectiveAutoPickSettings) || autoPickStreams.find(canEnhance)
             :
             null);
         if (best && best.deepLinks?.player) {
@@ -709,9 +708,9 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
             window.location = best.deepLinks.player;
         } else if (settled) {
             playRequest.clear();
-            setEnhanceMissing(first !== null ? first.key : '');
+            setEnhanceMissing(keys[0] || '');
         }
-    }, [enhancePlayAsked, enhanceWaited, routeFocused, enhanceTitle, enhanceItem, streamsByCopy, countLoadingAddons, metaLoading, autoPickStreams, effectiveAutoPickSettings, onManualStreamClick]);
+    }, [enhancePlayAsked, enhanceWaited, routeFocused, enhanceTitle, enhanceCopies, streamsByCopy, countLoadingAddons, metaLoading, autoPickStreams, effectiveAutoPickSettings, onManualStreamClick]);
 
     const handleEpisodePicker = React.useCallback((season, episode) => {
         onEpisodeSearch(season, episode);
@@ -920,7 +919,7 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
                                             autoPickInfo.downloaded ?
                                                 'Playing the downloaded copy'
                                                 :
-                                                [autoPickInfo.own ? 'Playing your 4K Enhance pick' : autoPickInfo.resumed ? 'Resuming last played' : `Playing #${autoPickInfo.attempt}`, autoPickInfo.qualityLabel, autoPickInfo.sourceLabel].join(' \u00b7 ')
+                                                [autoPickInfo.own ? 'Playing your choice for 4K Enhance' : autoPickInfo.resumed ? 'Resuming last played' : `Playing #${autoPickInfo.attempt}`, autoPickInfo.qualityLabel, autoPickInfo.sourceLabel].join(' \u00b7 ')
                                         }
                                     </span>
                                     {
@@ -981,7 +980,7 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
             }
             {
                 enhanceTitle !== null && enhanceOn ?
-                    <EnhanceCard title={enhanceTitle} item={enhanceItem} starting={enhancePlayAsked} missing={enhanceMissing !== null && enhanceMissing === (currentCopy(enhanceItem) || { key: '' }).key} />
+                    <EnhanceCard title={enhanceTitle} starting={enhancePlayAsked} missing={enhanceMissing !== null && enhanceMissing === (enhanceCopies.keys[0] || '')} />
                     :
                     null
             }
@@ -989,12 +988,16 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
                 downloadedCopy !== null ?
                     <div className={styles['downloaded-copy']}>
                         <Stream
+                            className={enhanceTitle !== null && enhanceOn ? 'full-names' : undefined}
                             videoId={videoId}
                             videoReleased={video?.released}
                             addonName={'Downloaded'}
                             name={'Downloaded'}
                             description={`On this PC \u00b7 ${formatBytes(downloadedCopy.size)}\nPlays without internet`}
                             deepLinks={downloadedCopy.deepLinks}
+                            stream={download?.play}
+                            enhanceTitle={enhanceTitle !== null && enhanceOn && download?.play ? enhanceTitle : undefined}
+                            onEnhance={enhanceTitle !== null && download?.play ? onEnhance : undefined}
                             onClick={() => onManualStreamClick(downloadedCopy)}
                         />
                     </div>
@@ -1061,7 +1064,7 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
                                         <Stream
                                             key={index}
                                             // To pick a copy by its name, that has to be readable.
-                                            className={enhanceTitle !== null ? 'full-names' : undefined}
+                                            className={enhanceTitle !== null && enhanceOn ? 'full-names' : undefined}
                                             videoId={privateMode ? undefined : video?.id}
                                             videoReleased={video?.released}
                                             addonName={stream.addonName}
@@ -1072,8 +1075,8 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
                                             deepLinks={stream.deepLinks}
                                             type={type}
                                             stream={stream}
-                                            enhanceTitle={enhanceTitle !== null && canEnhance(stream) ? enhanceTitle : undefined}
-                                            onEnhance={onEnhance}
+                                            enhanceTitle={enhanceTitle !== null && enhanceOn && canEnhance(stream) ? enhanceTitle : undefined}
+                                            onEnhance={enhanceTitle !== null && canEnhance(stream) ? onEnhance : undefined}
                                             onDownload={canDownload && isDownloadable(stream) ? onDownload : undefined}
                                             onClick={() => onManualStreamClick(stream)}
                                         />

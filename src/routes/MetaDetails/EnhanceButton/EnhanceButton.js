@@ -1,6 +1,6 @@
 // "4K Enhance" on a title's page. Off, it turns it on, and a copy is got ready
-// in the background right away. On, it plays that copy; turning it off is a
-// button of its own, so nobody turns off what they wanted to watch.
+// in the background right away. On, it plays that copy. It is turned off in the
+// card above the streams, so nobody turns off what they wanted to watch.
 
 const React = require('react');
 const PropTypes = require('prop-types');
@@ -10,7 +10,7 @@ const { Button } = require('stremio/components');
 const EnhanceIcon = require('stremio/components/EnhanceIcon');
 const { enhanceQueue, useEnhanceItem, useEnhanced, playRequest } = require('stremio/services/enhance');
 const { isEnhanced, setEnhanced } = require('stremio/services/enhance/settings');
-const { shortStatus, statusText } = require('stremio/services/enhance/status');
+const { isReady, percentOf, statusText } = require('stremio/services/enhance/status');
 const styles = require('./styles');
 
 const EnhanceButton = ({ className, title }) => {
@@ -25,28 +25,17 @@ const EnhanceButton = ({ className, title }) => {
         if (on) playRequest.ask(title);
         else setEnhanced(metaId, true);
     }, [on, title]);
-    const turnOff = React.useCallback(() => setEnhanced(metaId, false), [metaId]);
-    const state = on ? shortStatus(item) : 'OFF';
+    const working = on && item !== null && item.status === 'reading' && !isReady(item);
     return (
-        <div className={classnames(className, styles['enhance'])}>
-            <Button
-                className={classnames(styles['enhance-button'], { 'on': on })}
-                title={on ? `Play in 4K Enhance. ${statusText(item, false)}` : 'Clean up a poor copy while it plays: less noise, corrected colors, 4K. Uses your graphics card.'}
-                onClick={onClick}
-            >
-                {on ? <Icon className={styles['icon']} name={'play'} /> : <EnhanceIcon className={styles['icon']} />}
-                <span className={styles['label']}>{on ? 'Play in 4K' : '4K Enhance'}</span>
-                {state !== '' ? <span className={styles['state']}>{state}</span> : null}
-            </Button>
-            {
-                on ?
-                    <Button className={styles['off-button']} title={'Turn 4K Enhance off for this title'} aria-label={'Turn 4K Enhance off for this title'} onClick={turnOff}>
-                        <Icon className={styles['off-icon']} name={'close'} />
-                    </Button>
-                    :
-                    null
-            }
-        </div>
+        <Button
+            className={classnames(className, styles['enhance-button'], { 'on': on })}
+            title={on ? statusText(item, false) : 'Cleans up a poor copy while it plays: less noise, corrected colors, sharp in 4K'}
+            onClick={onClick}
+        >
+            {on ? <Icon className={styles['icon']} name={'play'} /> : <EnhanceIcon className={styles['icon']} />}
+            <span className={styles['name']}>{on ? 'Play enhanced' : '4K Enhance'}</span>
+            {working ? <span className={styles['percent']}>{`${percentOf(item)}%`}</span> : null}
+        </Button>
     );
 };
 

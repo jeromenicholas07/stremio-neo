@@ -5,7 +5,7 @@ global.localStorage = { getItem: (k) => (mockStorage.has(k) ? mockStorage.get(k)
 
 const { createQueue } = require('../src/services/enhance/queue');
 const { findCopies, isHdr, canEnhance, describeCopy } = require('../src/services/enhance/copies');
-const { statusText, shortStatus, currentCopy, copyState, isReady } = require('../src/services/enhance/status');
+const { statusText, percentOf, currentCopy, copyState, isReady } = require('../src/services/enhance/status');
 const { studyKeyOf, loadStudy, saveStudy, loadChoice } = require('../src/services/enhance/settings');
 
 const GB = 1024 ** 3;
@@ -41,12 +41,12 @@ describe('getting copies ready', () => {
         expect(item('a')).toMatchObject({ status: 'reading', copy: 1, chosen: false, name: 'Film a' });
         expect(item('a').list.map(({ detail, ready }) => [detail, ready])).toEqual([['1.mkv · 2 GB', false], ['2.mkv · 2 GB', false], ['3.mkv · 2 GB', false]]);
         studies[0].onProgress(6, 24);
-        expect(shortStatus(item('a'))).toBe('25%');
+        expect(percentOf(item('a'))).toBe(25);
         await studies[0].finish();
         expect(item('a')).toMatchObject({ status: 'reading', copy: 2 });
         expect(readyIn(item('a'))).toBe(1);
-        expect(shortStatus(item('a'))).toBe('READY');
-        expect(statusText(item('a'), false)).toMatch(/^Ready to play\. Preparing another copy too/);
+        expect(isReady(item('a'))).toBe(true);
+        expect(statusText(item('a'), false)).toBe('Ready to play. Preparing copy 2 of 3 too.');
         // Which one Play starts, and how the streams of the list are marked.
         expect(currentCopy(item('a')).key).toBe(studyKeyOf('a', copy('1')));
         expect(copyState(item('a'), studyKeyOf('a', copy('1')))).toEqual({ current: true, ready: true, percent: null });
@@ -90,6 +90,20 @@ describe('getting copies ready', () => {
         queue.want(film('a'));
         await turns();
         expect(studies).toHaveLength(1);
+        expect(item('a').status).toBe('ready');
+    });
+
+    it('starts anew when it is turned off and on while a copy is read', async () => {
+        const { queue, studies, item, start } = setUp({ copies: { a: [copy('a1')] } });
+        start();
+        queue.want(film('a'));
+        await turns();
+        queue.remove('a');
+        queue.want(film('a'));
+        expect(item('a').status).toBe('waiting');
+        await turns();
+        expect(studies).toHaveLength(2);
+        await studies[1].finish();
         expect(item('a').status).toBe('ready');
     });
 
@@ -278,7 +292,7 @@ describe('a copy picked by hand', () => {
         expect(studies).toHaveLength(0);
         expect(item('a')).toMatchObject({ status: 'later', reason: 'not-ahead' });
         expect(currentCopy(item('a')).key).toBe(studyKeyOf('a', torrent));
-        expect(statusText(item('a'), false)).toMatch(/Press Play/);
+        expect(statusText(item('a'), false)).toMatch(/adjusts while it plays/);
         // Watched once, it is known, now and when it is looked for again.
         saveStudy(studyKeyOf('a', torrent), { grade: {}, look: {} });
         queue.play(film('a'), torrent);
@@ -302,24 +316,40 @@ describe('a copy picked by hand', () => {
         next.queue.retry(next.item('a').id);
         await turns();
         expect(next.studies).toHaveLength(0);
-        expect(statusText(next.item('a'), false)).toMatch(/Pick another one/);
+        expect(statusText(next.item('a'), false)).toMatch(/Choose another one/);
         expect(isReady(next.item('a'))).toBe(false);
     });
 
-    it('is given up for the usual order, and with the title turned off', async () => {
+    it('is given up for the usual order, but not with the title turned off', async () => {
         const { queue, studies, item, start } = setUp({ copies: three });
         start();
         queue.choose(film('a'), copy('a3'));
         await turns();
-        queue.unchoose(item('a').id);
+        queue.unchoose(film('a'));
         await turns();
         expect(studies[1].key).toBe(studyKeyOf('a', copy('a1')));
         expect(item('a')).toMatchObject({ chosen: false });
         queue.choose(film('a'), copy('a2'));
         const { id } = item('a');
-        expect(loadChoice(id)).not.toBe(null);
+        await turns();
+        await studies[studies.length - 1].finish();
+        // Off and on again in the player, to compare: still that copy, and ready.
         queue.remove('a');
-        expect(loadChoice(id)).toBe(null);
+        expect(item('a')).toBeUndefined();
+        expect(loadChoice(id)).toMatchObject({ key: studyKeyOf('a', copy('a2')) });
+        queue.want(film('a')); // the title page under the player
+        queue.play(film('a'), copy('a2'));
+        expect(item('a')).toMatchObject({ status: 'ready', chosen: true });
+        expect(isReady(item('a'))).toBe(true);
+        // The same without a pick.
+        queue.unchoose(film('a'));
+        queue.remove('a');
+        const letGo = queue.hold();
+        queue.want(film('a'));
+        expect(item('a').status).toBe('waiting');
+        queue.play(film('a'), copy('a2'));
+        expect(item('a')).toMatchObject({ status: 'ready', list: [{ key: studyKeyOf('a', copy('a2')), ready: true }] });
+        letGo();
     });
 
     it('is looked for again when its link has run out', async () => {

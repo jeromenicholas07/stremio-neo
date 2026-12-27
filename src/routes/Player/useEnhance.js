@@ -28,6 +28,12 @@ const useEnhance = ({ shell, windows, title, stream, streamingServerUrl, time, d
         return () => window.removeEventListener(CHANGE_EVENT, update);
     }, [titleId]);
 
+    // Its button stays there for comparing, once it was on.
+    const [used, setUsed] = React.useState(enabled);
+    React.useEffect(() => {
+        if (enabled) setUsed(true);
+    }, [enabled]);
+
     const [hdr, setHdr] = React.useState(false);
     const enhancer = React.useRef(null);
     React.useEffect(() => {
@@ -100,7 +106,7 @@ const useEnhance = ({ shell, windows, title, stream, streamingServerUrl, time, d
     }, [settled, played, fileKey, streamingServerUrl]);
 
     const toggle = React.useCallback(() => setEnhanced(titleId, !isEnhanced(titleId)), [titleId]);
-    return { supported: supported && Boolean(titleId) && !hdr, enabled, adjusting: active && found === null ? progress : null, toggle };
+    return { supported: supported && Boolean(titleId) && !hdr, enabled, used, adjusting: active && found === null ? progress : null, toggle };
 };
 
 module.exports = useEnhance;
