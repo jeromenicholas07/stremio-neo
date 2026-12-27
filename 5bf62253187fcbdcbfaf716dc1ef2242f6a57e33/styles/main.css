@@ -4966,6 +4966,29 @@ kbd {
   color: #46d369;
   background-color: rgba(70, 211, 105, 0.12);
 }
+.enhance-GSOiQ {
+  max-width: 60rem;
+  margin-bottom: 2.5rem;
+}
+.enhance-GSOiQ .enhance-header-eVGhh {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  margin-bottom: 0.6rem;
+  padding-left: 0.75rem;
+}
+.enhance-GSOiQ .enhance-title-FunBQ {
+  font-size: 1.3rem;
+  font-weight: 700;
+  color: transparent;
+  background: linear-gradient(100deg, #ff3d81 0%, #ff8a3d 30%, #a78bfa 65%, #22d3ee 100%);
+  background-clip: text;
+}
+.enhance-GSOiQ .enhance-info-BgzVh {
+  opacity: 0.6;
+}
 .empty-J3hpa {
   max-width: 36rem;
   padding: 1rem 0;
@@ -5046,6 +5069,7 @@ kbd {
   min-width: 0;
   padding: 0.7rem 0.75rem;
   border-radius: 0.4rem;
+  color: var(--primary-foreground-color);
   cursor: default;
 }
 .row-_QCAE .row-main-Mk6Po.playable-uG6xn {
@@ -6831,6 +6855,72 @@ kbd {
   text-align: center;
   color: var(--primary-foreground-color);
   margin-bottom: 0;
+}
+
+.enhance-button-tcZ00 {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  height: 4rem;
+  margin-bottom: 1rem;
+  padding: 0 1.1rem 0 1.4rem;
+  border-radius: 4rem;
+  color: #fff;
+  background: linear-gradient(100deg, #ff3d81 0%, #ff8a3d 24%, #8b5cf6 58%, #22d3ee 88%, #ff3d81 100%);
+  background-size: 260% 100%;
+  box-shadow: 0 0.3rem 1.1rem rgba(139, 92, 246, 0.35);
+  animation: enhance-colors-NZYnt 9s linear infinite;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.enhance-button-tcZ00:hover,
+.enhance-button-tcZ00:focus {
+  transform: translateY(-1px);
+  box-shadow: 0 0.4rem 1.6rem rgba(139, 92, 246, 0.6);
+}
+.enhance-button-tcZ00 .icon-a2YFG {
+  flex: none;
+  width: 1.7rem;
+  height: 1.7rem;
+  fill: currentColor;
+}
+.enhance-button-tcZ00 .label-WlSFj {
+  position: static;
+  opacity: 1;
+  font-size: 1.05rem;
+  font-weight: 700;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+.enhance-button-tcZ00 .state-bz8Cz {
+  flex: none;
+  padding: 0.25rem 0.6rem;
+  border-radius: 1rem;
+  background-color: rgba(0, 0, 0, 0.42);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.enhance-button-tcZ00.on {
+  box-shadow: 0 0 0 2px #fff, 0 0 1.8rem rgba(34, 211, 238, 0.75);
+}
+.enhance-button-tcZ00.on .state-bz8Cz {
+  background-color: #fff;
+  color: #6d28d9;
+}
+@keyframes enhance-colors-NZYnt {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 260% 50%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .enhance-button-tcZ00 {
+    animation: none;
+  }
 }
 
 .season-download-ldNXs .content-bKL5T {
