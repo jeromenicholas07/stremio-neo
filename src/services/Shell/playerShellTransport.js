@@ -32,6 +32,13 @@ let current = null;
 // before it loads anything.
 const REPLAYED = new Set(['mpv-version', 'ffmpeg-version', 'volume', 'mute', 'pause', 'speed', 'sub-scale', 'sub-pos', 'sub-delay', 'sub-bold', 'audio-delay']);
 
+// Told just before the player is asked for another file, or for none.
+const beforeFile = new Set();
+function onBeforeFile(listener) {
+    beforeFile.add(listener);
+    return () => { beforeFile.delete(listener); };
+}
+
 const same = (a, b) => a === b || (typeof a === 'object' && a !== null && JSON.stringify(a) === JSON.stringify(b));
 
 function trackLatest(transport) {
@@ -84,7 +91,10 @@ function createPlayerShellTransport(transport) {
             }
             // A new file (or none): its first values are news even if they
             // equal the last file's.
-            if (event === 'mpv-command' && Array.isArray(args) && (args[0] === 'loadfile' || args[0] === 'stop')) given = new Map();
+            if (event === 'mpv-command' && Array.isArray(args) && (args[0] === 'loadfile' || args[0] === 'stop')) {
+                given = new Map();
+                beforeFile.forEach((listener) => listener());
+            }
             transport.send(event, args);
         },
         on(event, listener) {
@@ -111,3 +121,4 @@ function createPlayerShellTransport(transport) {
 }
 
 module.exports = createPlayerShellTransport;
+module.exports.onBeforeFile = onBeforeFile;

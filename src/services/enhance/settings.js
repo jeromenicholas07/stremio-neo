@@ -1,6 +1,8 @@
 // Which titles "4K Enhance" is on for, and what was found out about
 // the files played, so a film started again looks right from its first frame.
 
+const { fileKeyOf } = require('../skipSegments/neighbours');
+
 const TITLES_KEY = 'neo_enhance_titles';
 const FILES_KEY = 'neo_enhance_files';
 const CHANGE_EVENT = 'neo-enhance-changed';
@@ -31,6 +33,25 @@ function setEnhanced(metaId, on) {
     if (typeof window !== 'undefined') window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
+// A number for a text: an address can hold a private key, so it is not kept.
+function numberOf(text) {
+    let sum = 0;
+    for (let i = 0; i < text.length; i++) sum = (sum * 31 + text.charCodeAt(i)) >>> 0;
+    return sum.toString(36);
+}
+
+/**
+ * What a file's study is kept under. With both a name and a size it is known
+ * wherever it comes from; many are just "video.mp4", and those are told apart
+ * by title and address, or one film would get another's colors.
+ */
+function studyKeyOf(titleId, stream) {
+    const { filename, videoSize } = stream.behaviorHints || {};
+    const file = fileKeyOf(stream);
+    if (filename && videoSize) return file;
+    return [file, titleId || '', numberOf(`${stream.url || ''}${stream.infoHash || ''}${stream.fileIdx ?? ''}`)].join('|');
+}
+
 function loadStudy(fileKey) {
     const entry = read(FILES_KEY).find(([key]) => key === fileKey);
     return entry ? entry[1] : null;
@@ -40,4 +61,4 @@ function saveStudy(fileKey, study) {
     write(FILES_KEY, read(FILES_KEY).filter(([key]) => key !== fileKey).concat([[fileKey, study]]).slice(-KEEP_FILES));
 }
 
-module.exports = { CHANGE_EVENT, isEnhanced, setEnhanced, loadStudy, saveStudy };
+module.exports = { CHANGE_EVENT, isEnhanced, setEnhanced, studyKeyOf, loadStudy, saveStudy };

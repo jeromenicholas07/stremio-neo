@@ -2,16 +2,15 @@
 // to the copy once enough of the film has been looked at.
 
 const React = require('react');
+const { onBeforeFile } = require('stremio/services/Shell/playerShellTransport');
 const createEnhancer = require('stremio/services/enhance/enhancer');
 const { buildFilter } = require('stremio/services/enhance/shader');
 const { sampleFilm, pictureReader, study } = require('stremio/services/enhance/sampler');
-const { CHANGE_EVENT, isEnhanced, setEnhanced, loadStudy, saveStudy } = require('stremio/services/enhance/settings');
-const { fileKeyOf, sizeOf } = require('stremio/services/skipSegments/neighbours');
+const { CHANGE_EVENT, isEnhanced, setEnhanced, studyKeyOf, loadStudy, saveStudy } = require('stremio/services/enhance/settings');
+const { sizeOf } = require('stremio/services/skipSegments/neighbours');
 
 // Played this long before the film is sampled: the start needs the connection.
 const SETTLE_SECONDS = 8;
-// HDR pictures have colors of their own; these corrections are for plain ones.
-const HDR = ['pq', 'hlg'];
 // Newer codecs make as good a picture of fewer bits.
 const NEWER_CODEC = /x265|h\.?265|hevc|av1/i;
 const NEWER_CODEC_WORTH = 1.6;
@@ -37,10 +36,10 @@ const useEnhance = ({ shell, windows, titleId, stream, streamingServerUrl, time,
     React.useEffect(() => {
         if (!supported) return undefined;
         const transport = shell.transport;
-        const own = createEnhancer(transport);
+        const own = createEnhancer(transport, onBeforeFile);
         enhancer.current = own;
         const onChange = (args) => {
-            if (args && args.name === 'video-params' && args.data) setHdr(HDR.includes(args.data.gamma));
+            if (args && args.name === 'video-params' && args.data) setHdr(createEnhancer.isHdr(args.data));
         };
         transport.on('mpv-prop-change', onChange);
         return () => {
@@ -50,7 +49,7 @@ const useEnhance = ({ shell, windows, titleId, stream, streamingServerUrl, time,
         };
     }, [supported, shell]);
 
-    const fileKey = stream ? fileKeyOf(stream) : null;
+    const fileKey = stream ? studyKeyOf(titleId, stream) : null;
     const active = supported && enabled && !hdr && fileKey !== null;
     const [found, setFound] = React.useState(null);
     React.useEffect(() => {

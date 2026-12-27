@@ -260,6 +260,21 @@ describe('the choice, per title', () => {
         expect(settings.isEnhanced('tt1')).toBe(false);
     });
 
+    it('never gives one film what it found out about another', () => {
+        const key = settings.studyKeyOf;
+        const named = { filename: 'Film.2020.mkv', videoSize: 5000 };
+        // The same file from another place, and played again later.
+        expect(key('tt1', { url: 'https://a/x', behaviorHints: named })).toBe(key('tt1', { url: 'https://b/y', behaviorHints: named }));
+        // Names that say nothing: another title, or another address.
+        const plain = { url: 'https://a/video.mp4' };
+        expect(key('tt1', plain)).toBe(key('tt1', { ...plain }));
+        expect(key('tt1', plain)).not.toBe(key('tt2', plain));
+        expect(key('tt1', plain)).not.toBe(key('tt1', { url: 'https://a/other/video.mp4' }));
+        expect(key('tt1', { infoHash: 'aa', fileIdx: 0 })).not.toBe(key('tt1', { infoHash: 'aa', fileIdx: 1 }));
+        // An address can hold a private key.
+        expect(key('tt1', { url: 'https://a/SECRET/video.mp4' })).not.toContain('SECRET');
+    });
+
     it('keeps what it found out about the last files', () => {
         for (let i = 0; i < 60; i++) settings.saveStudy(`file${i}`, { look: i });
         expect(settings.loadStudy('file59')).toEqual({ look: 59 });
@@ -275,43 +290,101 @@ describe('in the player', () => {
             say: (name, data) => listeners.filter(([e]) => e === 'mpv-prop-change').forEach(([, fn]) => fn({ name, data })), filters: () => sent.filter(([e, a]) => e === 'mpv-set-prop' && a[0] === 'vf').map(([, a]) => a[1]), listeners };
     };
 
-    it('puts the filters back when the Shell clears them', () => {
+    // The Shell, with a way to load files as the player does.
+    const player = () => {
         const transport = shell();
-        const enhancer = createEnhancer(transport);
+        const files = new Set();
+        const enhancer = createEnhancer(transport, (listener) => { files.add(listener); return () => files.delete(listener); });
+        return { transport, files, enhancer, filters: transport.filters, load: () => files.forEach((listener) => listener()), picture: () => transport.say('video-params', { w: 1920, h: 1080, gamma: 'bt.1886' }) };
+    };
+
+    it('clears what a page before this one left on the player, once', () => {
+        const first = player();
+        first.load();
+        first.load();
+        expect(first.filters()).toEqual(['']);
+        const second = player();
+        second.load();
+        second.enhancer.dispose();
+        expect(second.filters()).toEqual([]);
+    });
+
+    // Without Vulkan, a file loading with the filters in place shows nothing.
+    it('adds the filters only once there is a picture, for every file', () => {
+        const { enhancer, filters, load, picture } = player();
         enhancer.set('A');
-        expect(transport.filters()).toEqual(['A']);
+        load();
+        expect(filters()).toEqual([]);
+        picture();
+        expect(filters()).toEqual(['A']);
+        load(); // the next episode: off before it loads
+        expect(filters()).toEqual(['A', '']);
+        enhancer.set('B');
+        expect(filters()).toEqual(['A', '']);
+        picture();
+        expect(filters()).toEqual(['A', '', 'B']);
+    });
+
+    it('puts the filters back when the Shell clears them', () => {
+        const { transport, enhancer, filters, load, picture } = player();
+        enhancer.set('A');
+        load();
+        transport.say('vf', ''); // nothing to put back before there is a picture
+        picture();
+        expect(filters()).toEqual(['A']);
         transport.say('vf', 'A');
         transport.say('vf', ''); // the Shell does this once it knows the video's height
-        expect(transport.filters()).toEqual(['A', 'A']);
+        expect(filters()).toEqual(['A', 'A']);
         enhancer.set('B');
-        expect(transport.filters()).toEqual(['A', 'A', 'B']);
+        expect(filters()).toEqual(['A', 'A', 'B']);
+        enhancer.set(''); // turned off while watching
+        transport.say('vf', '');
+        expect(filters()).toEqual(['A', 'A', 'B', '']);
+        enhancer.set('B');
+        expect(filters()).toEqual(['A', 'A', 'B', '', 'B']);
+    });
+
+    it('leaves an HDR film alone, and does the plain one after it', () => {
+        const { transport, enhancer, filters, load, picture } = player();
+        enhancer.set('A');
+        load();
+        transport.say('video-params', { w: 3840, h: 2160 }); // mpv knows the size first
+        transport.say('video-params', { w: 3840, h: 2160, gamma: 'pq' });
+        transport.say('vf', '');
+        expect(filters()).toEqual([]);
+        load();
+        picture();
+        expect(filters()).toEqual(['A']);
     });
 
     it('stops trying when the player will not take them', () => {
-        const transport = shell();
-        const enhancer = createEnhancer(transport);
+        const { transport, enhancer, filters, picture } = player();
         enhancer.set('A');
+        picture();
         for (let i = 0; i < 50; i++) transport.say('vf', '');
-        expect(transport.filters().length).toBeLessThan(10);
+        expect(filters().length).toBeLessThan(10);
     });
 
     it('leaves the next video plain when it is closed', () => {
-        const transport = shell();
-        const enhancer = createEnhancer(transport);
+        const { transport, files, enhancer, filters, picture } = player();
         enhancer.set('A');
+        picture();
         enhancer.dispose();
-        expect(transport.filters()).toEqual(['A', '']);
+        expect(filters()).toEqual(['A', '']);
         expect(transport.listeners).toHaveLength(0);
+        expect(files.size).toBe(0);
         transport.say('vf', '');
-        expect(transport.filters()).toEqual(['A', '']);
+        expect(filters()).toEqual(['A', '']);
     });
 
     it('sends nothing for a video that is not enhanced', () => {
-        const transport = shell();
-        const enhancer = createEnhancer(transport);
+        const { transport, enhancer, filters, load, picture } = player();
         enhancer.set('');
+        load();
+        picture();
         transport.say('vf', '');
         enhancer.dispose();
-        expect(transport.filters()).toEqual([]);
+        expect(transport.sent).toEqual([]);
+        expect(filters()).toEqual([]);
     });
 });

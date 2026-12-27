@@ -55,6 +55,18 @@ describe('player Shell transport', () => {
         expect(second.seen).not.toContain('time-pos=12.5');
     });
 
+    it('tells of a new file before the Shell gets it, until told to stop', () => {
+        const shell = fakeShell();
+        const stop = createPlayerShellTransport.onBeforeFile(() => shell.sent.push(['told']));
+        const { transport } = player(shell);
+        shell.sent.length = 0;
+        transport.send('mpv-command', ['loadfile', 'a']);
+        transport.send('mpv-command', ['seek', '1']);
+        stop();
+        transport.send('mpv-command', ['loadfile', 'b']);
+        expect(shell.sent.map(([event, args]) => args ? args[0] : event)).toEqual(['told', 'loadfile', 'seek', 'loadfile']);
+    });
+
     it('hands a later player the values that outlive a file, but not the last file\'s duration', async () => {
         const shell = fakeShell();
         const first = player(shell);
