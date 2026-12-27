@@ -190,8 +190,16 @@ describe('the filter chain', () => {
         expect(shader.indexOf('neo mean over time')).toBeLessThan(shader.indexOf('neo denoise'));
     });
 
-    it('binds every texture it makes before using it', () => {
-        const shader = decode(buildFilter({ veil, white: [0.8, 0.8, 0.8], range: 0.7, gamma: [1, 1, 1], saturation: 1.3 }, cam));
+    // A copy that is sharp already and one that was not measured yet have no
+    // noise measured: the veil step asked for it all the same, did not run,
+    // and the picture washed out.
+    it.each([
+        ['a poor copy', cam],
+        ['a sharp copy', { ...cam, need: 0 }],
+        ['a copy not measured yet', null],
+    ])('binds every texture it makes before using it, for %s', (_, look) => {
+        const shader = decode(buildFilter({ veil, white: [0.8, 0.8, 0.8], range: 0.7, gamma: [1, 1, 1], saturation: 1.3 }, look));
+        expect(shader).toContain('neo take the veil off');
         expect(shader).not.toMatch(/undefined|NaN|\[object/);
         const made = new Set();
         shader.split(/\n(?=\/\/!(?:HOOK|TEXTURE))/).forEach((part) => {

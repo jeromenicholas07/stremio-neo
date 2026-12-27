@@ -160,7 +160,7 @@ const FOLLOW_SCENE = 0.08;
 // copy with hardly any noise keeps all of its faint detail.
 const CORE = 2;
 const CUT = 0.22; // of the picture's brightness, changed from one frame to the next
-const unveil = ({ most, share, area }) => {
+const unveil = ({ most, share, area }, measured) => {
     const [left, top, right, bottom] = area || [0, 0, 1, 1];
     const { width: w, height: h } = CELLS;
     const by = [w / LAST.width, h / LAST.height];
@@ -207,9 +207,8 @@ void hook(){
 //!HOOK MAIN
 //!BIND HOOKED
 //!BIND NEOTAKE
-//!BIND NEONOISE
-//!DESC neo take the veil off
-${NOISE_AT}
+${measured ? '//!BIND NEONOISE\n' : ''}//!DESC neo take the veil off
+${measured ? NOISE_AT : `float noiseAt(float l){ return ${LEAST_NOISE.toFixed(4)}; }`}
 vec3 light(vec3 v){ return pow(max(v,0.0),vec3(${LIGHT.toFixed(1)})); }
 vec4 hook(){ vec4 c=HOOKED_tex(HOOKED_pos), v=texelFetch(NEOTAKE_raw,ivec2(0),0); float l=dot(c.rgb,${LUMA}), n=noiseAt(l), sum=0.0; vec3 base=vec3(0.0);
     for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){ vec3 q=HOOKED_texOff(vec2(x,y)*1.4).rgb; float e=(dot(q,${LUMA})-l)/(0.03+2.5*n), k=exp(-e*e-float(x*x+y*y)*0.24); base+=k*q; sum+=k; }
@@ -359,7 +358,7 @@ function buildShader(grade, look) {
         + (need > 0 ? denoise(need, dark, Boolean(look)) + colorNoise(need, Boolean(look)) + ripples(need) : '')
         + (need > 0 ? steady : '')
         + (look && look.screen ? straighten(look.screen) : '')
-        + (grade && grade.veil.share > 0 ? unveil(grade.veil) : '')
+        + (grade && grade.veil.share > 0 ? unveil(grade.veil, Boolean(look) && need > 0) : '')
         + (grade && !plain(grade) ? colorCorrection(grade) : '')
         + (need > 0 ? deblur(softness || UNKNOWN.softness, scale, need, dark) + finish(need) : '');
 }
