@@ -11,6 +11,9 @@ const { Button, Image, MainNavBars, ModalDialog } = require('stremio/components'
 const {
     downloads, useDownloads, useAutoStatus, removeDownload, playerLink, formatBytes, episodeLabel, percentOf, statusText, autoStatusText, reasonText, GB,
 } = require('stremio/services/downloads');
+const { enhanceQueue, useEnhanceQueue } = require('stremio/services/enhance');
+const { setEnhanced } = require('stremio/services/enhance/settings');
+const { statusText: enhanceText, percentOf: enhancePercent } = require('stremio/services/enhance/status');
 const styles = require('./styles');
 
 const LIMITS_GB = [10, 25, 50, 100, 200, 500, 1000, 2000];
@@ -212,6 +215,55 @@ const Automatic = ({ state, attempt }) => {
 
 Automatic.propTypes = { state: PropTypes.object, attempt: PropTypes.func };
 
+// "4K Enhance": the titles it is on for, and how far their copies are. They
+// are looked at one title at a time, from the top.
+const Enhance = () => {
+    const { items, held } = useEnhanceQueue();
+    if (items.length === 0) return null;
+    return (
+        <div className={styles['enhance']}>
+            <div className={styles['enhance-header']}>
+                <span className={styles['enhance-title']}>4K Enhance</span>
+                <span className={styles['enhance-info']}>Gets copies ready in the background, so they play enhanced from the start.</span>
+            </div>
+            {
+                items.map((item) => {
+                    const name = [item.name, episodeLabel(item), item.title].filter(Boolean).join(' · ') || 'A title';
+                    const working = item.status === 'finding' || item.status === 'reading';
+                    return (
+                        <div key={item.id} className={styles['row']}>
+                            <Button
+                                className={classnames(styles['row-main'], styles['playable'])}
+                                title={`Open ${name}`}
+                                href={`#/detail/${[item.type, item.metaId, item.videoId].map(encodeURIComponent).join('/')}?info=1`}
+                            >
+                                <div className={styles['row-title']}>
+                                    <span className={styles['row-name']}>{name}</span>
+                                </div>
+                                <div className={classnames(styles['row-status'], { [styles['ready']]: item.status === 'ready' || (item.status === 'reading' && item.ready > 0) })}>
+                                    {enhanceText(item, held)}
+                                </div>
+                                {
+                                    working ?
+                                        <div className={styles['bar']}>
+                                            <div className={styles['fill']} style={{ width: `${enhancePercent(item)}%` }} />
+                                        </div>
+                                        :
+                                        null
+                                }
+                            </Button>
+                            <div className={styles['actions']}>
+                                {item.status === 'failed' || item.status === 'later' ? <Action title={'Look again'} icon={'reset'} onClick={() => enhanceQueue.retry(item.id)} /> : null}
+                                <Action title={`Turn 4K Enhance off for ${item.name || 'this title'}`} icon={'close'} onClick={() => setEnhanced(item.metaId, false)} />
+                            </div>
+                        </div>
+                    );
+                })
+            }
+        </div>
+    );
+};
+
 const Downloads = () => {
     const toast = useToast();
     // Stays loaded under a title page or the player.
@@ -269,6 +321,7 @@ const Downloads = () => {
                 <h1 className={styles['page-title']}>Downloads</h1>
                 {phase === 'ready' ? <Storage state={state} attempt={attempt} /> : null}
                 {phase === 'ready' ? <Automatic state={state} attempt={attempt} /> : null}
+                <Enhance />
                 {groups.map(({ key, entries }) => <DownloadGroup key={key} entries={entries} onPlay={onPlay} onAct={onAct} onActAll={onActAll} onDelete={onDelete} />)}
                 {
                     phase === 'ready' && groups.length === 0 ?

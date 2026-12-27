@@ -1,27 +1,24 @@
 // "4K Enhance" for the video being played: the player's filter chain, fitted
-// to the copy once enough of the film has been looked at.
+// to the copy. Usually that was got ready ahead of time (services/enhance/queue);
+// otherwise it is done once the film has played a little.
 
 const React = require('react');
 const { onBeforeFile } = require('stremio/services/Shell/playerShellTransport');
 const createEnhancer = require('stremio/services/enhance/enhancer');
 const { buildFilter } = require('stremio/services/enhance/shader');
-const { sampleFilm, pictureReader, study } = require('stremio/services/enhance/sampler');
-const { CHANGE_EVENT, isEnhanced, setEnhanced, studyKeyOf, loadStudy, saveStudy } = require('stremio/services/enhance/settings');
-const { sizeOf } = require('stremio/services/skipSegments/neighbours');
+const { enhanceQueue } = require('stremio/services/enhance');
+const { studyCopy } = require('stremio/services/enhance/sampler');
+const { CHANGE_EVENT, STUDY_EVENT, isEnhanced, setEnhanced, studyKeyOf, loadStudy, saveStudy } = require('stremio/services/enhance/settings');
 
 // Played this long before the film is sampled: the start needs the connection.
 const SETTLE_SECONDS = 8;
-// Newer codecs make as good a picture of fewer bits.
-const NEWER_CODEC = /x265|h\.?265|hevc|av1/i;
-const NEWER_CODEC_WORTH = 1.6;
 
-function bitrateOf(stream, seconds) {
-    const size = sizeOf(stream);
-    const hints = stream.behaviorHints || {};
-    return size ? size * 8 / seconds * (NEWER_CODEC.test(`${hints.filename || ''} ${stream.name || ''}`) ? NEWER_CODEC_WORTH : 1) : null;
-}
-
-const useEnhance = ({ shell, windows, titleId, stream, streamingServerUrl, time, duration, onReady }) => {
+/**
+ * @param {{ title: object | null }} options - `title`: what is playing, as the
+ *   queue wants it (services/enhance/queue), with `metaId` as soon as it is known
+ */
+const useEnhance = ({ shell, windows, title, stream, streamingServerUrl, time, duration, onReady }) => {
+    const titleId = title !== null ? title.metaId : null;
     const supported = Boolean(shell && shell.active && windows);
     const [enabled, setEnabled] = React.useState(() => isEnhanced(titleId));
     React.useEffect(() => {
@@ -53,8 +50,18 @@ const useEnhance = ({ shell, windows, titleId, stream, streamingServerUrl, time,
     const active = supported && enabled && !hdr && fileKey !== null;
     const [found, setFound] = React.useState(null);
     React.useEffect(() => {
-        setFound(fileKey !== null ? loadStudy(fileKey) : null);
+        const load = () => setFound(fileKey !== null ? loadStudy(fileKey) : null);
+        load();
+        window.addEventListener(STUDY_EVENT, load);
+        return () => window.removeEventListener(STUDY_EVENT, load);
     }, [fileKey]);
+    // The connection is the player's. What is played comes first afterwards.
+    React.useEffect(() => enhanceQueue.hold(), []);
+    const latest = React.useRef(null);
+    latest.current = { title, stream, duration, onReady };
+    React.useEffect(() => {
+        if (active && typeof title.videoId === 'string') enhanceQueue.play(latest.current.title, latest.current.stream);
+    }, [active, fileKey, title && title.videoId, title && title.name]);
     React.useEffect(() => {
         if (enhancer.current !== null) enhancer.current.set(active ? buildFilter(found && found.grade, found && found.look) : '');
     }, [active, found, supported]);
@@ -72,27 +79,27 @@ const useEnhance = ({ shell, windows, titleId, stream, streamingServerUrl, time,
         if (start.current === null || time < start.current) start.current = time;
         if (time - start.current >= SETTLE_SECONDS * 1000) setPlayed(true);
     }, [settled, played, time]);
-    const latest = React.useRef(null);
-    latest.current = { stream, duration, onReady };
+    const [progress, setProgress] = React.useState(0);
     React.useEffect(() => {
         if (!settled || !played) return undefined;
-        const token = { cancelled: false };
+        const controller = new AbortController();
+        const { signal } = controller;
         (async () => {
-            const seconds = latest.current.duration / 1000;
-            const read = await pictureReader(streamingServerUrl, latest.current.stream);
-            const result = study(await sampleFilm(seconds, read, token), bitrateOf(latest.current.stream, seconds));
-            if (token.cancelled || result === null) return;
+            const result = await studyCopy({
+                streamingServerUrl, stream: latest.current.stream, key: fileKey, seconds: latest.current.duration / 1000, signal, playing: true,
+                onProgress: (done, total) => { if (!signal.aborted) setProgress(Math.round(done / total * 100)); },
+            });
+            if (signal.aborted || result === null) return;
             saveStudy(fileKey, result);
-            setFound(result);
             latest.current.onReady();
         })().catch((error) => {
             console.warn('[Enhance] could not sample the film:', error && error.message ? error.message : error);
         });
-        return () => { token.cancelled = true; };
+        return () => controller.abort();
     }, [settled, played, fileKey, streamingServerUrl]);
 
     const toggle = React.useCallback(() => setEnhanced(titleId, !isEnhanced(titleId)), [titleId]);
-    return { supported: supported && Boolean(titleId) && !hdr, enabled, toggle };
+    return { supported: supported && Boolean(titleId) && !hdr, enabled, adjusting: active && found === null ? progress : null, toggle };
 };
 
 module.exports = useEnhance;

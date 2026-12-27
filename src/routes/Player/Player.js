@@ -455,7 +455,15 @@ const Player = ({ urlParams, queryParams }) => {
     const enhance = useEnhance({
         shell: services.shell,
         windows: platform.name === 'windows',
-        titleId: player.metaItem?.type === 'Ready' ? player.metaItem.content.id : (player.selected?.metaRequest?.path?.id || null),
+        title: {
+            type: player.selected?.streamRequest?.path?.type || player.selected?.metaRequest?.path?.type,
+            metaId: player.metaItem?.type === 'Ready' ? player.metaItem.content.id : (player.selected?.metaRequest?.path?.id || null),
+            videoId: player.selected?.streamRequest?.path?.id,
+            name: player.metaItem?.type === 'Ready' ? player.metaItem.content.name : undefined,
+            poster: player.metaItem?.type === 'Ready' ? player.metaItem.content.poster : undefined,
+            season: player.seriesInfo?.season,
+            episode: player.seriesInfo?.episode,
+        },
         stream: player.stream?.type === 'Ready' ? player.stream.content : null,
         streamingServerUrl: streamingServer.baseUrl || CONSTANTS.DEFAULT_STREAMING_SERVER_URL,
         time: video.state.time,

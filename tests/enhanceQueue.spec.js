@@ -1,0 +1,280 @@
+// "4K Enhance" gets copies ready in the background: which ones, in what order,
+// and never while something plays.
+const mockStorage = new Map();
+global.localStorage = { getItem: (k) => (mockStorage.has(k) ? mockStorage.get(k) : null), setItem: (k, v) => mockStorage.set(k, String(v)), removeItem: (k) => mockStorage.delete(k) };
+
+const { createQueue } = require('../src/services/enhance/queue');
+const { findCopies, isHdr } = require('../src/services/enhance/copies');
+const { statusText, shortStatus } = require('../src/services/enhance/status');
+const { studyKeyOf, loadStudy, saveStudy } = require('../src/services/enhance/settings');
+
+const GB = 1024 ** 3;
+const copy = (name, extra = {}) => ({ url: `https://files.example/SECRET/${name}.mkv`, name: '[RD+] Torrentio\n1080p', behaviorHints: { filename: `${name}.mkv`, videoSize: 2 * GB }, ...extra });
+const film = (id) => ({ type: 'movie', metaId: id, videoId: id, name: `Film ${id}` });
+const turns = async (count = 30) => { for (let i = 0; i < count; i++) await Promise.resolve(); };
+
+// A queue whose copies are studied when the test says so.
+function setUp({ copies = {}, seconds = 6000, now = () => 1000, find } = {}) {
+    const studies = [];
+    const queue = createQueue({
+        now,
+        find: find || (async (title) => ({ streams: copies[title.metaId] || [], reason: (copies[title.metaId] || []).length > 0 ? null : 'none' })),
+        lengthOf: async (stream) => (typeof seconds === 'function' ? seconds(stream) : seconds),
+        studyCopy: ({ key, signal, onProgress }) => new Promise((resolve) => {
+            studies.push({ key, signal, onProgress, finish: async (result = { grade: {}, look: {} }) => { resolve(result); await turns(); } });
+            signal.addEventListener('abort', () => resolve(null));
+        }),
+    });
+    const item = (id) => queue.get().items.find(({ metaId }) => metaId === id);
+    return { queue, studies, item, start: () => queue.setContext({ addons: [], streamingServerUrl: 'http://127.0.0.1:11470/' }) };
+}
+
+beforeEach(() => mockStorage.clear());
+
+describe('getting copies ready', () => {
+    it('goes through the likeliest three, and is ready with the first', async () => {
+        const { queue, studies, item, start } = setUp({ copies: { a: ['1', '2', '3', '4'].map((n) => copy(n)) } });
+        start();
+        queue.want(film('a'));
+        await turns();
+        expect(item('a')).toMatchObject({ status: 'reading', copy: 1, copies: 3, ready: 0, name: 'Film a' });
+        studies[0].onProgress(6, 24);
+        expect(shortStatus(item('a'))).toBe('PREPARING 25%');
+        await studies[0].finish();
+        expect(item('a')).toMatchObject({ status: 'reading', copy: 2, ready: 1 });
+        expect(shortStatus(item('a'))).toBe('READY');
+        expect(statusText(item('a'), false)).toMatch(/^Ready to play\. Copy 2 of 3/);
+        await studies[1].finish();
+        await studies[2].finish();
+        expect(studies).toHaveLength(3);
+        expect(item('a')).toMatchObject({ status: 'ready', ready: 3 });
+        expect(loadStudy(studyKeyOf('a', copy('1')))).toEqual({ grade: {}, look: {} });
+    });
+
+    it('takes the title opened last first, and then the ones before it', async () => {
+        const { queue, studies, item, start } = setUp({ copies: { a: [copy('a1')], b: [copy('b1')] } });
+        start();
+        queue.want(film('a'));
+        await turns();
+        queue.want(film('b'));
+        await turns();
+        expect(studies[0].signal.aborted).toBe(true);
+        expect(item('a').status).toBe('waiting');
+        expect(item('b').status).toBe('reading');
+        await studies[1].finish();
+        expect(item('b').status).toBe('ready');
+        expect(item('a').status).toBe('reading');
+        await studies[2].finish();
+        expect(item('a').status).toBe('ready');
+    });
+
+    it('does not start again when the same title is opened again', async () => {
+        const { queue, studies, item, start } = setUp({ copies: { a: [copy('a1')] } });
+        start();
+        queue.want(film('a'));
+        await turns();
+        queue.want(film('a'));
+        await turns();
+        expect(studies).toHaveLength(1);
+        expect(studies[0].signal.aborted).toBe(false);
+        await studies[0].finish();
+        queue.want(film('a'));
+        await turns();
+        expect(studies).toHaveLength(1);
+        expect(item('a').status).toBe('ready');
+    });
+
+    it('looks for new copies when the answer is old, and reads only those', async () => {
+        let time = 1000;
+        const copies = { a: [copy('a1')] };
+        const { queue, studies, item, start } = setUp({ copies, now: () => time });
+        start();
+        queue.want(film('a'));
+        await turns();
+        await studies[0].finish();
+        time += 7 * 60 * 60 * 1000;
+        copies.a.unshift(copy('better'));
+        queue.want(film('a'));
+        await turns();
+        expect(studies).toHaveLength(2);
+        expect(studies[1].key).toContain('better');
+        await studies[1].finish();
+        expect(item('a')).toMatchObject({ status: 'ready', ready: 2 });
+    });
+
+    it('starts what was asked for before the add-ons were known', async () => {
+        const { queue, studies, item, start } = setUp({ copies: { a: [copy('a1')] } });
+        queue.want(film('a'));
+        await turns();
+        expect(item('a').status).toBe('waiting');
+        start();
+        await turns();
+        expect(studies).toHaveLength(1);
+    });
+
+    it('skips notices and dead links, and says when nothing could be read', async () => {
+        const lengths = { 'a1.mkv': 12, 'a2.mkv': null };
+        const { queue, studies, item, start } = setUp({ copies: { a: [copy('a1'), copy('a2'), copy('a3')], b: [copy('a1')] }, seconds: (stream) => (stream.behaviorHints.filename in lengths ? lengths[stream.behaviorHints.filename] : 6000) });
+        start();
+        queue.want(film('a'));
+        await turns(60);
+        expect(studies).toHaveLength(1);
+        expect(studies[0].key).toContain('a3');
+        await studies[0].finish();
+        expect(item('a')).toMatchObject({ status: 'ready', ready: 1 });
+        queue.want(film('b'));
+        await turns(60);
+        expect(item('b')).toMatchObject({ status: 'waiting', reason: 'unreadable', tries: 1 });
+        expect(statusText(item('b'), false)).toMatch(/Trying again/);
+    });
+
+    it('tries a few times, then leaves it to the player, until asked again', async () => {
+        let time = 1000;
+        const { queue, item, start } = setUp({ now: () => time, find: async () => ({ streams: [], reason: 'no-answer' }) });
+        start();
+        queue.want(film('a'));
+        for (let i = 0; i < 3; i++) {
+            await turns();
+            time += 6 * 60 * 1000;
+            queue.run();
+        }
+        await turns();
+        expect(item('a').status).toBe('failed');
+        queue.retry(item('a').id);
+        expect(item('a').status).not.toBe('failed');
+    });
+});
+
+describe('while something plays', () => {
+    it('stops at once, and carries on afterwards', async () => {
+        jest.useFakeTimers();
+        const { queue, studies, item, start } = setUp({ copies: { a: [copy('a1')] } });
+        start();
+        queue.want(film('a'));
+        await turns();
+        const letGo = queue.hold();
+        await turns();
+        expect(studies[0].signal.aborted).toBe(true);
+        expect(item('a').status).toBe('waiting');
+        expect(statusText(item('a'), queue.get().held)).toBe('Waiting until you stop watching');
+        queue.want(film('a'));
+        queue.run();
+        await turns();
+        expect(studies).toHaveLength(1);
+        letGo();
+        letGo(); // twice counts once
+        jest.advanceTimersByTime(1000);
+        await turns();
+        expect(studies).toHaveLength(1); // the next episode may be starting
+        jest.advanceTimersByTime(5000);
+        await turns();
+        expect(studies).toHaveLength(2);
+        jest.useRealTimers();
+    });
+
+    it('takes the copy that was played first, unless it is known already', async () => {
+        jest.useFakeTimers();
+        const { queue, studies, item, start } = setUp({ copies: { a: [copy('a1'), copy('a2'), copy('a3')] } });
+        start();
+        const letGo = queue.hold();
+        queue.play(film('a'), copy('picked by hand'));
+        letGo();
+        jest.advanceTimersByTime(5000);
+        await turns();
+        expect(studies[0].key).toContain('picked by hand');
+        expect(item('a').copies).toBe(3);
+        await studies[0].finish();
+        await studies[1].finish();
+        await studies[2].finish();
+        expect(item('a').status).toBe('ready');
+        queue.play(film('a'), copy('picked by hand'));
+        expect(item('a').status).toBe('ready');
+        jest.useRealTimers();
+    });
+
+    it('does not start a torrent that was played', async () => {
+        jest.useFakeTimers();
+        const { queue, studies, item, start } = setUp();
+        start();
+        const letGo = queue.hold();
+        queue.play(film('a'), { infoHash: 'a'.repeat(40), fileIdx: 0 });
+        letGo();
+        jest.advanceTimersByTime(5000);
+        await turns();
+        expect(studies).toHaveLength(0);
+        expect(item('a').status).toBe('later');
+        jest.useRealTimers();
+    });
+});
+
+describe('the list', () => {
+    it('is there again after a restart, without any address in it', async () => {
+        const { queue, start } = setUp({ copies: { a: [copy('a1')], b: [copy('b1')] } });
+        start();
+        queue.want(film('b'));
+        queue.want(film('a'));
+        await turns();
+        expect(JSON.stringify(Array.from(mockStorage))).not.toMatch(/SECRET|https?:/);
+        const next = setUp({ copies: { a: [copy('a1')], b: [copy('b1')] } });
+        expect(next.queue.get().items.map(({ metaId, status }) => [metaId, status])).toEqual([['a', 'waiting'], ['b', 'waiting']]);
+        next.start();
+        next.queue.run();
+        await turns();
+        expect(next.studies[0].key).toContain('a1');
+    });
+
+    it('loses a title that is turned off, at once', async () => {
+        const { queue, studies, item, start } = setUp({ copies: { a: [copy('a1')], b: [copy('b1')] } });
+        start();
+        queue.want(film('b'));
+        queue.want(film('a'));
+        await turns();
+        queue.remove('a');
+        await turns(60);
+        expect(item('a')).toBeUndefined();
+        expect(studies[0].signal.aborted || studies[1].signal.aborted).toBe(true);
+        expect(item('b').status).toBe('reading');
+    });
+
+    it('keeps the name when the player does not know it yet', async () => {
+        const { queue, item } = setUp();
+        queue.want({ ...film('a'), poster: 'p' });
+        queue.play({ type: 'movie', metaId: 'a', videoId: 'a', name: undefined, poster: null }, copy('x'));
+        expect(item('a')).toMatchObject({ name: 'Film a', poster: 'p' });
+    });
+});
+
+describe('which copies', () => {
+    const addon = { transportUrl: 'https://addon.example/KEY/manifest.json', manifest: { id: 'x', name: 'Torrentio', types: ['movie'], resources: ['stream'], idPrefixes: ['tt'] } };
+    const title = { type: 'movie', metaId: 'tt1', videoId: 'tt1' };
+    const answer = (streams) => { global.fetch = async () => (streams === null ? { ok: false } : { ok: true, json: async () => ({ streams }) }); };
+    const names = ({ streams }) => streams.map(({ behaviorHints }) => behaviorHints.filename);
+
+    it('are the ready ones, in Auto-Pick\'s order, the downloaded one first', async () => {
+        answer([
+            copy('small', { name: '[RD+] Torrentio\n720p' }),
+            copy('not cached', { name: '[RD download] Torrentio\n1080p' }),
+            copy('best'),
+            { infoHash: 'b'.repeat(40), name: 'Torrentio\n1080p', behaviorHints: { filename: 'torrent.mkv' } },
+        ]);
+        expect(names(await findCopies(title, { addons: [addon] }))).toEqual(['best.mkv', 'small.mkv']);
+        const downloadOf = () => ({ play: { url: 'http://127.0.0.1:12472/file/x', name: 'Downloaded', behaviorHints: { bingeGroup: 'neo-downloads', filename: 'mine.mkv' } } });
+        expect(names(await findCopies(title, { addons: [addon], downloadOf }))[0]).toBe('mine.mkv');
+    });
+
+    it('are never HDR, but HDRip is not HDR', async () => {
+        expect(isHdr({ name: 'x', description: 'Film.2020.2160p.HDR10+.DV.mkv' })).toBe(true);
+        expect(isHdr({ name: 'x', description: 'Film.2020.HDRip.XviD.avi' })).toBe(false);
+        answer([copy('Film.2160p.HDR', { name: '[RD+] Torrentio\n4k HDR' })]);
+        expect(await findCopies(title, { addons: [addon] })).toEqual({ streams: [], reason: 'hdr' });
+    });
+
+    it('say why there are none', async () => {
+        answer(null);
+        expect((await findCopies(title, { addons: [addon] })).reason).toBe('no-answer');
+        answer([]);
+        expect((await findCopies(title, { addons: [addon] })).reason).toBe('none');
+        answer([{ infoHash: 'b'.repeat(40), name: 'Torrentio\n1080p' }]);
+        expect((await findCopies(title, { addons: [addon] })).reason).toBe('not-ahead');
+    });
+});

@@ -13,6 +13,7 @@ const ServicesToaster = require('./ServicesToaster');
 const DeepLinkHandler = require('./DeepLinkHandler');
 const SkipPrep = require('./SkipPrep');
 const DownloadsKeeper = require('./DownloadsKeeper');
+const EnhanceKeeper = require('./EnhanceKeeper');
 const SearchParamsHandler = require('./SearchParamsHandler');
 const { default: ShortcutsModal } = require('./ShortcutsModal');
 const ErrorDialog = require('./ErrorDialog');
@@ -234,6 +235,7 @@ const App = () => {
                                                 <SearchParamsHandler />
                                                 <SkipPrep />
                                                 <DownloadsKeeper />
+                                                <EnhanceKeeper />
                                                 <RouterWithProtectedRoutes
                                                     className={styles['router']}
                                                     viewsConfig={routerViewsConfig}

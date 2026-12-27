@@ -242,10 +242,34 @@ describe('samples across the film', () => {
         let running = 0;
         let most = 0;
         const read = async (at) => { most = Math.max(most, ++running); await new Promise((r) => setTimeout(r, 1)); running--; if (Math.round(at) % 5 === 0) throw new Error('x'); return { at }; };
-        const samples = await sampleFilm(7200, read, { cancelled: false });
+        const samples = await sampleFilm(7200, read, { signal: new AbortController().signal });
         expect(most).toBeLessThanOrEqual(2);
         expect(samples.length).toBeGreaterThan(12);
-        expect(await sampleFilm(7200, read, { cancelled: true })).toEqual([]);
+        const stopped = new AbortController();
+        stopped.abort();
+        expect(await sampleFilm(7200, read, { signal: stopped.signal })).toBeNull();
+    });
+
+    it('carry on where they were stopped, and say how far they are', async () => {
+        const have = new Map();
+        const first = new AbortController();
+        const seen = [];
+        const read = async (at) => { seen.push(at); return { at }; };
+        const progress = [];
+        expect(await sampleFilm(7200, read, { signal: first.signal, lanes: 1, have, onProgress: (done) => { progress.push(done); if (done === 10) first.abort(); } })).toBeNull();
+        expect(have.size).toBe(10);
+        const samples = await sampleFilm(7200, read, { signal: new AbortController().signal, have, onProgress: (done, total) => progress.push(`${done}/${total}`) });
+        expect(seen).toHaveLength(24); // none twice
+        expect(samples.map(({ at }) => at)).toEqual(samplePoints(7200));
+        expect(progress.slice(0, 12)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, '10/24']);
+        expect(progress[progress.length - 1]).toBe('24/24');
+    });
+
+    it('give up on a file that cannot be read', async () => {
+        let tries = 0;
+        const read = async () => { tries++; throw new Error('x'); };
+        expect(await sampleFilm(7200, read, { signal: new AbortController().signal, lanes: 4 })).toEqual([]);
+        expect(tries).toBeLessThan(12);
     });
 });
 
@@ -275,9 +299,21 @@ describe('the choice, per title', () => {
         expect(key('tt1', { url: 'https://a/SECRET/video.mp4' })).not.toContain('SECRET');
     });
 
+    it('is kept while the page is open when it cannot be stored', () => {
+        const { setItem } = global.localStorage;
+        global.localStorage.setItem = () => { throw new Error('quota'); };
+        settings.setEnhanced('tt-full', true);
+        settings.saveStudy('full', { look: 'x' });
+        expect(settings.isEnhanced('tt-full')).toBe(true);
+        expect(settings.loadStudy('full')).toEqual({ look: 'x' });
+        global.localStorage.setItem = setItem;
+        settings.setEnhanced('tt-full', false);
+        expect(settings.isEnhanced('tt-full')).toBe(false);
+    });
+
     it('keeps what it found out about the last files', () => {
-        for (let i = 0; i < 60; i++) settings.saveStudy(`file${i}`, { look: i });
-        expect(settings.loadStudy('file59')).toEqual({ look: 59 });
+        for (let i = 0; i < 160; i++) settings.saveStudy(`file${i}`, { look: i });
+        expect(settings.loadStudy('file159')).toEqual({ look: 159 });
         expect(settings.loadStudy('file0')).toBeNull();
     });
 });

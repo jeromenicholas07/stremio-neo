@@ -171,6 +171,34 @@
     }
 }
 
+.enhance {
+    max-width: 60rem;
+    margin-bottom: 2.5rem;
+
+    .enhance-header {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.25rem 1rem;
+        margin-bottom: 0.6rem;
+        padding-left: 0.75rem;
+    }
+
+    // The colors of its button on a title's page.
+    .enhance-title {
+        font-size: 1.3rem;
+        font-weight: 700;
+        color: transparent;
+        background: linear-gradient(100deg, #ff3d81 0%, #ff8a3d 30%, #a78bfa 65%, #22d3ee 100%);
+        background-clip: text;
+    }
+
+    .enhance-info {
+        opacity: 0.6;
+    }
+}
+
 .empty {
     max-width: 36rem;
     padding: 1rem 0;
@@ -262,6 +290,7 @@
         min-width: 0;
         padding: 0.7rem 0.75rem;
         border-radius: 0.4rem;
+        color: var(--primary-foreground-color);
         cursor: default;
 
         &.playable {

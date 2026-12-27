@@ -94,11 +94,12 @@ function forEngine(stream) {
 }
 
 /**
- * Every downloadable stream the add-ons have for one film or episode.
+ * Every downloadable stream the add-ons have for one film or episode, or
+ * every one `accepts` lets through.
  * @returns {Promise<{ streams: Array, asked: number, failed: number }>} `failed`:
  *   how many of the add-ons asked didn't answer
  */
-async function fetchStreams(addons, type, videoId) {
+async function fetchStreams(addons, type, videoId, { accepts = isDownloadable } = {}) {
     const asked = (addons || []).filter((addon) => serves(addon, 'stream', type, videoId));
     const answers = await Promise.all(asked.map((addon) => askAddon(addon, `stream/${encodeURIComponent(type)}/${encodeURIComponent(videoId)}`)));
     const streams = answers.flatMap((answer, index) => {
@@ -111,7 +112,7 @@ async function fetchStreams(addons, type, videoId) {
             addonName: manifest.name,
             addon: { id: manifest.id, name: manifest.name },
         }));
-    }).filter(isDownloadable);
+    }).filter(accepts);
     return { streams, asked: asked.length, failed: answers.filter((answer) => answer === null).length };
 }
 

@@ -93,7 +93,9 @@ Under **Settings → Modern UI → Downloads** you can also let downloads finish
 
 On Windows, the colorful **4K Enhance** button at the bottom left of a title's page makes a poor copy look better while it plays: less noise, corrected colors, no rainbow stripes, the camera's blur taken out, steady light, scaled to 4K. A screen filmed at an angle is cut out and straightened. Turn it on, then pick a stream as usual. It stays on for that title.
 
-- Neo looks at 24 moments across the whole film and fits all of it to that copy: very soft ones get the most help, a good copy is only enlarged. Until then (a little after the start) it uses average settings; the next time you play the same file it is right from the first frame.
+- As soon as it's on, Neo gets the likeliest three copies ready in the background, about a minute each from a debrid link. The button shows how far it is, and **Downloads** lists every title. You don't have to wait: picking a copy early works too, and the preparing pauses while you watch.
+- Torrents, files your debrid service doesn't have yet, and other copies you pick by hand are looked at while they play instead, in the first minutes.
+- Neo looks at 24 moments across the whole film and fits all of it to that copy: very soft ones get the most help, a good copy is only enlarged. A copy that isn't ready yet starts with average settings.
 - Only a tint that every scene has is taken out, so a film that is meant to be golden or cold stays that way.
 - Compare while you watch: **⋯ > 4K Enhance** turns it off and on.
 - It runs on the graphics card (about 15% of an RTX 5070 Ti) and needs a reasonably fast one. With only the graphics built into the processor the video can stutter: leave it off there. Without one that can do it, the video plays as it is.

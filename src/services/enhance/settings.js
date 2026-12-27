@@ -6,10 +6,16 @@ const { fileKeyOf } = require('../skipSegments/neighbours');
 const TITLES_KEY = 'neo_enhance_titles';
 const FILES_KEY = 'neo_enhance_files';
 const CHANGE_EVENT = 'neo-enhance-changed';
-const KEEP_FILES = 50;
+const STUDY_EVENT = 'neo-enhance-studied';
+const KEEP_FILES = 150;
 const KEEP_TITLES = 200;
 
+// What could not be stored, which happens in the Shell's window: kept for as
+// long as the page is open.
+const unsaved = new Map();
+
 function read(key) {
+    if (unsaved.has(key)) return unsaved.get(key);
     try {
         const list = JSON.parse(localStorage.getItem(key));
         return Array.isArray(list) ? list : [];
@@ -21,7 +27,10 @@ function read(key) {
 function write(key, list) {
     try {
         localStorage.setItem(key, JSON.stringify(list));
-    } catch { /* full: only forgotten sooner */ }
+        unsaved.delete(key);
+    } catch {
+        unsaved.set(key, list);
+    }
 }
 
 const isEnhanced = (metaId) => Boolean(metaId) && read(TITLES_KEY).includes(metaId);
@@ -49,7 +58,11 @@ function studyKeyOf(titleId, stream) {
     const { filename, videoSize } = stream.behaviorHints || {};
     const file = fileKeyOf(stream);
     if (filename && videoSize) return file;
-    return [file, titleId || '', numberOf(`${stream.url || ''}${stream.infoHash || ''}${stream.fileIdx ?? ''}`)].join('|');
+    // Written one way: an add-on's list and the player spell some letters
+    // differently.
+    let address = stream.url || '';
+    try { address = new URL(address).href; } catch { /* a torrent has none */ }
+    return [file, titleId || '', numberOf(`${address}${stream.infoHash || ''}${stream.fileIdx ?? ''}`)].join('|');
 }
 
 function loadStudy(fileKey) {
@@ -59,6 +72,7 @@ function loadStudy(fileKey) {
 
 function saveStudy(fileKey, study) {
     write(FILES_KEY, read(FILES_KEY).filter(([key]) => key !== fileKey).concat([[fileKey, study]]).slice(-KEEP_FILES));
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event(STUDY_EVENT));
 }
 
-module.exports = { CHANGE_EVENT, isEnhanced, setEnhanced, studyKeyOf, loadStudy, saveStudy };
+module.exports = { CHANGE_EVENT, STUDY_EVENT, read, write, isEnhanced, setEnhanced, studyKeyOf, loadStudy, saveStudy };

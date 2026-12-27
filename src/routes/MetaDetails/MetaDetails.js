@@ -171,7 +171,18 @@ const MetaDetails = ({ urlParams, queryParams }) => {
                                             // The desktop app's player on Windows can do it.
                                             extraAction={
                                                 streamPath !== null && shell.active && platform.name === 'windows' ?
-                                                    <EnhanceButton titleId={metaDetails.metaItem.content.content.id} />
+                                                    <EnhanceButton
+                                                        title={{
+                                                            type: streamPath.type,
+                                                            metaId: metaDetails.metaItem.content.content.id,
+                                                            videoId: streamPath.id,
+                                                            name: metaDetails.metaItem.content.content.name,
+                                                            poster: metaDetails.metaItem.content.content.poster,
+                                                            season: video?.season,
+                                                            episode: video?.episode,
+                                                            title: typeof video?.season === 'number' ? video.title : undefined,
+                                                        }}
+                                                    />
                                                     :
                                                     null
                                             }

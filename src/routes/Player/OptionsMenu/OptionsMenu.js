@@ -128,7 +128,7 @@ const OptionsMenu = ({ className, stream, playbackDevices, extraSubtitlesTracks,
                 enhance && enhance.supported ?
                     <Option
                         icon={'star-outline'}
-                        label={enhance.enabled ? '4K Enhance: on' : '4K Enhance: off'}
+                        label={enhance.enabled ? `4K Enhance: on${enhance.adjusting !== null ? ` (adjusting ${enhance.adjusting}%)` : ''}` : '4K Enhance: off'}
                         disabled={stream === null}
                         onClick={enhance.toggle}
                     />
@@ -215,7 +215,7 @@ OptionsMenu.propTypes = {
     playbackDevices: PropTypes.array,
     extraSubtitlesTracks: PropTypes.array,
     selectedExtraSubtitlesTrackId: PropTypes.string,
-    enhance: PropTypes.shape({ supported: PropTypes.bool, enabled: PropTypes.bool, toggle: PropTypes.func }),
+    enhance: PropTypes.shape({ supported: PropTypes.bool, enabled: PropTypes.bool, adjusting: PropTypes.number, toggle: PropTypes.func }),
 };
 
 module.exports = OptionsMenu;
