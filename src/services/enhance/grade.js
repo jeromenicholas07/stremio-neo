@@ -9,6 +9,8 @@
 // on real phone recordings of a screen, whose true black and white were known
 // from what else was on that screen.
 
+const { cellsOf, mostVeil, sceneOf, unveil } = require('./veil');
+
 // Fewer samples than this say too little about the film.
 const MIN_SAMPLES = 8;
 const PIXELS_PER_SAMPLE = 6000;
@@ -26,12 +28,16 @@ const GREY_FROM = 0.12;
 const GREY_TO = 0.85;
 // A tint is the camera's when all but this share of the scenes have it.
 const SHARED = 0.25;
-// How bright a film's middle usually is, and how far to go towards it. A
-// brighter one is the film's own: darkened as far as a dark one is brightened,
-// real recordings came out a third too dark. Only where the white has run out
-// is it the camera that let in too much light.
-const MIDDLE = 0.27;
-const BRIGHTEN = 0.7;
+// How bright the middle of a film's lit scenes is at least, and how far to go
+// towards it. Of the lit ones: a film can be dark for most of its length, and
+// brightened to a usual middle, its nights came out grey. And only as far as
+// the camera made all of it darker, which its white shows. A bright middle is
+// the film's own too, only where the white has run out is it the camera that
+// let in too much light.
+const LIT = 0.9;
+const DIM = 0.4; // of the white gone: it was all the camera
+const MIDDLE = 0.4;
+const USUAL = 0.27; // of all scenes, where a blown out copy is brought back to
 const DARKEN_BLOWN = 0.9;
 // The color left, relative to brightness: 0.155 in the clean film, 0.08 in
 // washed-out copies. Under MONOCHROME there is none to bring back.
@@ -43,6 +49,8 @@ const BAR = 0.05;
 const MOST_BAR = 0.3;
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+// Up to a full white, the shadows hardly with it.
+const stretch = (pixel, range) => { const by = 1 + (1 / range - 1) * Math.min(1.2, Math.max(...pixel) / range); return pixel.map((value) => value * by); };
 const luma = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
 function quantile(values, share) {
@@ -133,12 +141,16 @@ const damage = (black, white, saturation) => clamp((Math.max(...black) - 0.02) /
 function fitGrade(samples, screen = null, need = 1) {
     if (!samples || samples.length < MIN_SAMPLES) return null;
     const area = screen ? insideScreen(screen, samples[0]) : trimBars(samples);
-    const frames = samples.map((sample) => pixels(sample, area))
+    const scenes = samples.map((sample) => ({ sample, list: pixels(sample, area) }))
         // Not the blank ones: a fade, a black screen.
-        .filter((list) => quantile(list.map((p) => luma(...p)), 0.98) - quantile(list.map((p) => luma(...p)), 0.02) > 0.06);
-    if (frames.length < MIN_SAMPLES) return null;
+        .filter(({ list }) => quantile(list.map((p) => luma(...p)), 0.98) - quantile(list.map((p) => luma(...p)), 0.02) > 0.06);
+    if (scenes.length < MIN_SAMPLES) return null;
 
     const channels = [0, 1, 2];
+    const frames = scenes.map(({ list }) => list);
+    const cells = scenes.map(({ sample }) => cellsOf(sample, area));
+    const most = mostVeil(cells);
+    // The film's black in this copy: how bad it is.
     const black = channels.map((c) => BLACK_SHARE * quantile(frames.map((list) => quantile(list.map((p) => p[c]), DARKEST)), BLACK_FRAMES));
 
     // The camera's tint: what every scene has in common. A film can be golden
@@ -157,15 +169,21 @@ function fitGrade(samples, screen = null, need = 1) {
         const high = quantile(values, 1 - SHARED);
         return low > 0 ? low : (high < 0 ? high : 0);
     });
-    const raised = frames.map((list) => list.map((p) => p.map((v, c) => Math.max(0, v - black[c]))));
+    const raised = frames.map((list, i) => { const scene = sceneOf(cells[i], most); return list.map((p) => unveil(p, scene)); });
     const tint = shared(raised.map((list) => {
         const bright = quantile(list.map((p) => luma(...p)), 0.95);
         return bright > 0.08 ? tintOf(list.filter((p) => luma(...p) >= bright)) : null;
     }).filter(Boolean));
-    const most = Math.max(...tint);
-    const range = Math.max(MIN_RANGE, ...channels.map((c) => quantile(raised.map((list) => quantile(list.map((p) => p[c]), BRIGHTEST)), WHITE_FRAMES)));
-    const white = channels.map((c) => black[c] + range * Math.exp(tint[c] - most));
-    let stretched = raised.map((list) => list.map((p) => p.map((v, c) => clamp(v / (white[c] - black[c]), 0, 1))));
+    const strongest = Math.max(...tint);
+    const brightest = (lists) => clamp(quantile(lists.map((list) => quantile(list.map((p) => luma(...p)), BRIGHTEST)), WHITE_FRAMES), MIN_RANGE, 1);
+    // A camera that made everything darker shows in the copy's own white. What
+    // is missing after that went with the veil, and only the bright lost it.
+    const dimmed = brightest(frames);
+    const balance = channels.map((c) => Math.exp(tint[c] - strongest));
+    const white = balance.map((value) => value * dimmed);
+    const evened = raised.map((list) => list.map((p) => p.map((v, c) => v / white[c])));
+    const range = brightest(evened);
+    let stretched = evened.map((list) => list.map((p) => stretch(p, range).map((v) => clamp(v, 0, 1))));
 
     // And what is left of it in the greys, evened out by a gamma per channel.
     const greys = shared(stretched.map((list) => {
@@ -181,10 +199,10 @@ function fitGrade(samples, screen = null, need = 1) {
 
     // How bright its middle is.
     const middles = stretched.map((list) => list.map((p) => luma(...p)).filter((l) => l > 0.03)).filter((list) => list.length > 0).map((list) => quantile(list, 0.5));
-    const now = clamp(quantile(middles, 0.5), 0.01, 0.95);
-    const blown = clamp((Math.max(...white) - 0.93) / 0.05, 0, 1);
-    const towards = now > MIDDLE ? DARKEN_BLOWN * blown : BRIGHTEN;
-    const overall = 1 + (clamp(Math.log(MIDDLE) / Math.log(now), 0.72, 1.6) - 1) * towards;
+    const at = (share) => clamp(quantile(middles, share), 0.01, 0.95);
+    const blown = clamp((dimmed - 0.93) / 0.05, 0, 1);
+    const bendFor = (now, aim) => clamp(Math.log(aim) / Math.log(now), 0.72, 1.6) - 1;
+    const overall = 1 + Math.min(0, bendFor(at(LIT), MIDDLE)) * clamp((1 - dimmed) / DIM, 0, 1) + Math.max(0, bendFor(at(0.5), USUAL)) * DARKEN_BLOWN * blown;
     stretched = bend([overall, overall, overall]);
 
     const color = quantile(stretched.map((list) => {
@@ -201,8 +219,9 @@ function fitGrade(samples, screen = null, need = 1) {
     const share = Math.min(1, damage(black, white, saturation)) * need;
     const eased = (value, plain) => plain + (value - plain) * share;
     return {
-        black: black.map((value) => eased(value, 0)),
+        veil: { most, share, area: screen ? null : [area.left / samples[0].width, area.top / samples[0].height, area.right / samples[0].width, area.bottom / samples[0].height] },
         white: white.map((value) => eased(value, 1)),
+        range: eased(range, 1),
         gamma: gamma.map((value) => eased(value * overall, 1)),
         saturation: eased(saturation, 1),
     };

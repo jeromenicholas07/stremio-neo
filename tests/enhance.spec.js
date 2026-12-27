@@ -5,6 +5,7 @@ const mockStorage = new Map();
 global.localStorage = { getItem: (k) => (mockStorage.has(k) ? mockStorage.get(k) : null), setItem: (k, v) => mockStorage.set(k, String(v)), removeItem: (k) => mockStorage.delete(k) };
 
 const { fitGrade, trimBars } = require('../src/services/enhance/grade');
+const { LIGHT, cellsOf, sceneOf, unveil } = require('../src/services/enhance/veil');
 const { buildFilter, buildShader } = require('../src/services/enhance/shader');
 const { measure, measureSoftness, findScreen } = require('../src/services/enhance/look');
 const { samplePoints, sampleFilm, study } = require('../src/services/enhance/sampler');
@@ -38,7 +39,8 @@ const cam = ([r, g, b]) => { const l = 0.3 * r + 0.6 * g + 0.1 * b; const k = (v
 describe('the color correction', () => {
     it('finds the black and white of each color in a washed-out copy', () => {
         const grade = fitGrade(film(cam));
-        [0.08, 0.11, 0.08].forEach((v, c) => expect(grade.black[c]).toBeCloseTo(v, 1));
+        const { veil } = sceneOf(cellsOf(film(cam)[3], { left: 0, top: 0, right: W, bottom: H }), grade.veil.most);
+        [0.08, 0.11, 0.08].forEach((v, c) => expect(veil[c] ** (1 / LIGHT)).toBeCloseTo(v, 1));
         expect(grade.white[1]).toBeGreaterThan(grade.white[2] + 0.05);
         expect(grade.white[1]).toBeCloseTo(0.81, 1);
         expect(grade.saturation).toBeGreaterThan(1.2);
@@ -46,7 +48,7 @@ describe('the color correction', () => {
 
     it('leaves a good copy alone', () => {
         const grade = fitGrade(film());
-        grade.black.forEach((v) => expect(v).toBeLessThan(0.01));
+        expect(grade.veil.share).toBeLessThan(0.1);
         grade.white.forEach((v) => expect(v).toBeGreaterThan(0.99));
         grade.gamma.forEach((v) => expect(v).toBeCloseTo(1, 1));
         expect(grade.saturation).toBeLessThan(1.05);
@@ -70,17 +72,14 @@ describe('the color correction', () => {
 
     it('never recolors a copy that is sharp, whatever its colors', () => {
         const grade = fitGrade(film(([r, g, b]) => [r, g * 0.7, b * 0.4]), null, 0);
-        expect(grade).toEqual({ black: [0, 0, 0], white: [1, 1, 1], gamma: [1, 1, 1], saturation: 1 });
+        expect(grade).toMatchObject({ veil: { share: 0 }, white: [1, 1, 1], range: 1, gamma: [1, 1, 1], saturation: 1 });
     });
 
     // Bright scenes, as a phone recorded them off a screen: greyer, not lighter.
     const bright = (white, black = 0.03) => film(([r, g, b]) => [r, g, b].map((v) => black + (white - black) * v ** 0.45));
 
     it('does not darken a bright film', () => {
-        const { gamma, black } = fitGrade(bright(0.6));
-        gamma.forEach((v) => expect(v).toBeLessThan(1.1));
-        // Nor loses its shadows: a little of the grey over them stays.
-        black.forEach((v) => expect(v).toBeLessThan(0.031));
+        fitGrade(bright(0.6)).gamma.forEach((v) => expect(v).toBeLessThan(1.1));
     });
 
     it('darkens a copy whose white has run out', () => {
@@ -94,7 +93,45 @@ describe('the color correction', () => {
     it('is not fooled by black bars around the picture', () => {
         const samples = film(cam, 5);
         expect(trimBars(samples)).toEqual({ left: 0, top: 6, right: W, bottom: H - 6 });
-        fitGrade(samples).black.forEach((v) => expect(v).toBeGreaterThan(0.05));
+        const { most, area } = fitGrade(samples).veil;
+        expect(most ** (1 / LIGHT)).toBeGreaterThan(0.05);
+        expect(area).toEqual([0, 6 / H, 1, 1 - 6 / H]);
+    });
+
+    describe('in the dark', () => {
+        const all = { left: 0, top: 0, right: W, bottom: H };
+        // A camera that turns itself up in the dark, over a screen that is
+        // never quite black: `up` times as bright.
+        const seen = (light, up) => (rgb) => rgb.map((v) => Math.min(1, up * ((v * light) ** LIGHT + 0.006)) ** (1 / LIGHT));
+        const night = scene(5, seen(0.3, 4));
+        const day = scene(5, seen(1, 1));
+        const { most } = fitGrade(Array.from({ length: 24 }, (_, i) => scene(i + 1, i % 2 ? seen(0.3, 4) : seen(1, 1)))).veil;
+        const without = (sample) => { const cells = cellsOf(sample, all); const found = sceneOf(cells, most); return { ...found, darkest: unveil([1, 2, 3].map((_, c) => sample.data[c] / 255), found) }; };
+
+        it('takes the grey off a night scene, and off a day one', () => {
+            [night, day].forEach((sample) => {
+                const { darkest } = without(sample);
+                expect(sample.data[0]).toBeGreaterThan(12);
+                darkest.forEach((v) => expect(v).toBeLessThan(0.05));
+            });
+        });
+
+        it('brings a night scene down by more, as the camera had turned itself up', () => {
+            expect(without(night).gain).toBeLessThan(without(day).gain * 0.75);
+        });
+
+        it('leaves fog its grey', () => {
+            const fog = scene(5, (rgb) => rgb.map((v) => 0.45 + 0.4 * v));
+            const { veil } = sceneOf(cellsOf(fog, all), most);
+            veil.forEach((v) => expect(v ** (1 / LIGHT)).toBeLessThan(0.25));
+        });
+
+        it('does not brighten a film for having many nights', () => {
+            const nights = Array.from({ length: 24 }, (_, i) => scene(i + 1, (rgb) => rgb.map((v) => 0.1 + 0.88 * v * (i % 4 ? 0.25 : 1))));
+            fitGrade(nights).gamma.forEach((v) => expect(v).toBeGreaterThan(0.95));
+            // A camera that made all of it darker is another matter.
+            fitGrade(film((rgb) => rgb.map((v) => 0.02 + 0.45 * v ** 1.4))).gamma.forEach((v) => expect(v).toBeLessThan(0.9));
+        });
     });
 
     it('needs enough of the film to say anything', () => {
@@ -107,6 +144,9 @@ describe('the color correction', () => {
 describe('the filter chain', () => {
     const decode = (filter) => Buffer.from(filter.match(/custom_shader_bin=([0-9a-f]+)/)[1], 'hex').toString();
 
+    const cam = { width: 1920, height: 1080, softness: 1.8, need: 1, rough: 0, screen: null };
+    const veil = { most: 0.02, share: 1, area: [0, 0.1, 1, 0.9] };
+
     it('fetches GPU-decoded frames first, or the player shows the plain picture', () => {
         expect(buildFilter(null).startsWith('format=fmt=yuv420p,lavfi=[')).toBe(true);
     });
@@ -116,21 +156,20 @@ describe('the filter chain', () => {
     });
 
     it('corrects the colors only once they are known', () => {
-        const grade = { black: [0.02, 0.04, 0.01], white: [0.77, 0.77, 0.72], gamma: [1.03, 1.01, 1.03], saturation: 1.4 };
-        expect(decode(buildFilter(null))).not.toContain('neo color correction');
-        expect(decode(buildFilter(grade))).toContain('neo color correction');
-        expect(decode(buildFilter(grade))).toContain('vec3(0.02000,0.04000,0.01000)');
+        const grade = { veil, white: [0.77, 0.77, 0.72], range: 0.9, gamma: [1.03, 1.01, 1.03], saturation: 1.4 };
+        expect(decode(buildFilter(null, cam))).not.toContain('neo color correction');
+        expect(decode(buildFilter(null, cam))).not.toContain('neo take the veil off');
+        expect(decode(buildFilter(grade, cam))).toContain('neo color correction');
+        expect(decode(buildFilter(grade, cam))).toContain('vec3(0.77000,0.77000,0.72000)');
         // Cleaned before it is enlarged, sharpened after.
-        const stages = buildShader(grade).match(/\/\/!HOOK \w+/g).map((line) => line.slice(8));
+        const stages = buildShader(grade, cam).match(/\/\/!HOOK \w+/g).map((line) => line.slice(8));
         const order = ['LUMA', 'CHROMA', 'MAIN', 'OUTPUT'];
         expect(stages).toEqual([...stages].sort((a, b) => order.indexOf(a) - order.indexOf(b)));
         expect(new Set(stages)).toEqual(new Set(order));
     });
 
-    const cam = { width: 1920, height: 1080, softness: 1.8, need: 1, rough: 0, screen: null };
-
     it('only enlarges a copy that is already good', () => {
-        const filter = buildFilter({ black: [0, 0, 0], white: [1, 1, 1], gamma: [1, 1, 1], saturation: 1 }, { ...cam, softness: 0.9, need: 0 });
+        const filter = buildFilter({ veil: { ...veil, share: 0 }, white: [1, 1, 1], range: 1, gamma: [1, 1, 1], saturation: 1 }, { ...cam, softness: 0.9, need: 0 });
         expect(filter).not.toContain('hqdn3d');
         expect(filter).not.toContain('deband');
         // Nothing drawn over it at all.
@@ -141,8 +180,33 @@ describe('the filter chain', () => {
     it('smooths rainbow stripes out of a poor copy only', () => {
         expect(decode(buildFilter(null, cam))).toContain('neo ripples');
         // Before the colors are corrected, which would bring them out.
-        const shader = decode(buildFilter({ black: [0.1, 0.1, 0.1], white: [0.8, 0.8, 0.8], gamma: [1, 1, 1], saturation: 1.3 }, cam));
+        const shader = decode(buildFilter({ veil, white: [0.8, 0.8, 0.8], range: 1, gamma: [1, 1, 1], saturation: 1.3 }, cam));
         expect(shader.lastIndexOf('neo ripples')).toBeLessThan(shader.indexOf('neo color correction'));
+    });
+
+    it('averages over time before anything else, in textures of the video\'s size', () => {
+        const shader = decode(buildFilter(null, cam));
+        expect(shader.startsWith('//!TEXTURE NEOPAST\n//!SIZE 1920 1080\n')).toBe(true);
+        expect(shader.indexOf('neo mean over time')).toBeLessThan(shader.indexOf('neo denoise'));
+    });
+
+    it('binds every texture it makes before using it', () => {
+        const shader = decode(buildFilter({ veil, white: [0.8, 0.8, 0.8], range: 0.7, gamma: [1, 1, 1], saturation: 1.3 }, cam));
+        expect(shader).not.toMatch(/undefined|NaN|\[object/);
+        const made = new Set();
+        shader.split(/\n(?=\/\/!(?:HOOK|TEXTURE))/).forEach((part) => {
+            const [, texture] = part.match(/^\/\/!TEXTURE (\w+)/) || [];
+            if (texture) { made.add(texture); return; }
+            const bound = Array.from(part.matchAll(/\/\/!BIND (\w+)/g), (match) => match[1]);
+            bound.filter((name) => name.startsWith('NEO')).forEach((name) => expect(made).toContain(name));
+            new Set(part.match(/\bNEO[A-Z0-9]+(?=_|,)/g)).forEach((name) => expect(bound).toContain(name));
+            const [, saved] = part.match(/\/\/!SAVE (\w+)/) || [];
+            if (saved) made.add(saved);
+        });
+    });
+
+    it('takes the grey off the film only, not the bars around it', () => {
+        expect(decode(buildFilter({ veil, white: [1, 1, 1], range: 1, gamma: [1, 1, 1], saturation: 1 }, cam))).toContain('from=vec2(0.00000,0.10000), size=vec2(1.00000,0.80000)');
     });
 
     it('takes out as much blur as the copy has', () => {
@@ -174,13 +238,24 @@ function draw(width, height, light) {
 describe('what kind of copy it is', () => {
     // Upright edges every 40 pixels, blurred by a lens of `sigma` pixels.
     const erf = (x) => { const t = 1 / (1 + 0.3275911 * Math.abs(x)); const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x >= 0 ? y : -y; };
-    const edges = (sigma) => Array.from({ length: 6 }, (_, k) => draw(640, 120, (x) => {
+    const edges = (sigma) => Array.from({ length: 6 }, (_, k) => draw(640, 360, (x) => {
         const at = (x * 640 + k * 7) % 80;
         return 0.5 + 0.3 * erf((at < 40 ? at - 20 : 60 - at) / (sigma * Math.SQRT2));
     }));
 
     it.each([1.2, 1.7, 2.4, 3.2])('measures a blur of %s pixels', (sigma) => {
         expect(Math.abs(measureSoftness(edges(sigma)) - sigma)).toBeLessThan(Math.max(0.25, sigma * 0.15)); // reads a little high on sharp edges
+    });
+
+    it('judges the film, not the subtitles or a logo printed over it', () => {
+        // Sharp stripes in one place: over a blurred film, and over a dark one.
+        const printed = (samples) => samples.map((sample) => {
+            const top = draw(640, 360, (x) => (Math.floor(x * 640 / 6) % 2 ? 0.9 : 0.1));
+            for (let y = 300; y < 330; y++) sample.data.set(top.data.subarray((y * 640 + 200) * 4, (y * 640 + 440) * 4), (y * 640 + 200) * 4);
+            return sample;
+        });
+        expect(Math.abs(measureSoftness(printed(edges(2.4))) - 2.4)).toBeLessThan(0.36);
+        expect(measureSoftness(printed(Array.from({ length: 6 }, () => draw(640, 360, () => 0.03))))).toBeNull();
     });
 
     // Scenes of a film on a screen with these corners, in a dark room.

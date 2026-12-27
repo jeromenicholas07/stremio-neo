@@ -33,6 +33,30 @@ function setUp({ copies = {}, seconds = 6000, now = () => 1000, find } = {}) {
 beforeEach(() => mockStorage.clear());
 
 describe('getting copies ready', () => {
+    it('gets a film ready again whose findings are gone, or of an older kind', async () => {
+        const first = setUp({ copies: { a: [copy('1')], b: [copy('2')] } });
+        first.start();
+        first.queue.want(film('a'));
+        await turns();
+        await first.studies[0].finish();
+        first.queue.want(film('b'));
+        await turns();
+        await first.studies[1].finish();
+        expect(['a', 'b'].map((id) => first.item(id).status)).toEqual(['ready', 'ready']);
+        const kept = JSON.parse(mockStorage.get('neo_enhance_studies')).filter(([key]) => key !== studyKeyOf('a', copy('1')));
+        mockStorage.set('neo_enhance_studies', JSON.stringify(kept));
+
+        const again = setUp({ copies: { a: [copy('1')], b: [copy('2')] } });
+        expect(isReady(again.item('a'))).toBe(false);
+        expect(isReady(again.item('b'))).toBe(true);
+        again.start();
+        again.queue.run();
+        await turns();
+        expect(again.item('a').status).toBe('reading');
+        await again.studies[0].finish();
+        expect(isReady(again.item('a'))).toBe(true);
+    });
+
     it('goes through the likeliest three, and is ready with the first', async () => {
         const { queue, studies, item, start } = setUp({ copies: { a: ['1', '2', '3', '4'].map((n) => copy(n)) } });
         start();

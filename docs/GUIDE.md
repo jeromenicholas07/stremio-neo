@@ -98,10 +98,12 @@ On Windows, the blue **4K Enhance** button at the bottom left of a title's page 
 - Preparing runs in the background, about a minute per copy from a debrid link, and pauses while you watch. You don't have to wait: **Play now** starts with average settings and adjusts in the first minutes.
 - Torrents, files your debrid service doesn't have yet, and other copies you pick by hand are looked at while they play instead, in the first minutes.
 - Neo looks at 24 moments across the whole film and fits all of it to that copy: very soft ones get the most help, a good copy is only enlarged. A copy that isn't ready yet starts with average settings.
+- **Dark scenes** are corrected one by one while you watch. A camera brightens them and lays a grey veil over the black; Neo measures that veil in every frame and takes it off, so night looks like night again. Fog and snow keep their grey.
+- Noise is averaged out over the frames before it, following what moves.
 - Only a tint that every scene has is taken out, so a film that is meant to be golden or cold stays that way.
 - Compare while you watch: the **wand** in the player turns it off and on.
-- It runs on the graphics card (about 15% of an RTX 5070 Ti) and needs a reasonably fast one. With only the graphics built into the processor the video can stutter: leave it off there. Without one that can do it, the video plays as it is.
-- It can't bring back detail a copy never had, and it leaves HDR video as it is.
+- It runs on the graphics card (about a quarter of an RTX 5070 Ti) and needs a reasonably fast one. With only the graphics built into the processor the video can stutter: leave it off there. Without one that can do it, the video plays as it is.
+- It can't bring back detail a copy never had. Logos and subtitles printed into a copy stay, and HDR video is left as it is.
 
 ## Optional extras
 

@@ -16,15 +16,20 @@ function quantile(values, share) {
 // An edge blurred by a lens is as steep as its height divided by the blur
 // (2.507 for a Gaussian). Looked at along rows, on edges high enough to stand
 // clear of the noise; the sharpest of them show the lens, the rest are out
-// of focus or moving.
+// of focus or moving. Subtitles or a logo printed over the film are sharper
+// than it ever was, and in a dark scene next to nothing else is: so the picture
+// is judged in tiles, and what only a few of them show does not count.
 const EDGE_HEIGHT = 0.14;
 const EDGE_REACH = 14;
 const SHARPEST = 0.12;
-const MIN_EDGES = 40;
+const TILES = { across: 16, down: 9 };
+const MIN_EDGES = 5; // in a tile
+const MIN_TILES = 14; // of the 144; a line of subtitles fills up to ten
+const PRINTED = 0.3; // of the tiles with edges can be sharper than the film
 const STEEPNESS = 2.507;
 
 function softnessOf({ data, width, height }) {
-    const found = [];
+    const tiles = Array.from({ length: TILES.across * TILES.down }, () => []);
     const row = new Float32Array(width);
     for (let y = Math.floor(height * 0.12); y < height * 0.88; y += 5) {
         for (let x = 0; x < width; x++) row[x] = luma(data, (y * width + x) * 4);
@@ -45,10 +50,11 @@ function softnessOf({ data, width, height }) {
                     high = Math.max(high, value);
                 }
             }
-            if (high - low >= EDGE_HEIGHT) found.push((high - low) / (slope * STEEPNESS));
+            if (high - low >= EDGE_HEIGHT) tiles[Math.floor(y / height * TILES.down) * TILES.across + Math.floor(x / width * TILES.across)].push((high - low) / (slope * STEEPNESS));
         }
     }
-    return found.length >= MIN_EDGES ? quantile(found, SHARPEST) : null;
+    const each = tiles.filter((found) => found.length >= MIN_EDGES).map((found) => quantile(found, SHARPEST));
+    return each.length >= MIN_TILES ? quantile(each, PRINTED) : null;
 }
 
 /** The blur of the sharpest things in the copy, in its own pixels (sigma). */
@@ -174,6 +180,7 @@ const scaleFor = (width, height) => Math.max(1, Math.min(3840 / width, 2160 / he
 // screen: a sharp 1080p film comes to 2.2, a filmed screen to 3.2 and more.
 const SHARP = 2.3;
 const SOFT = 3.2;
+const HARDLY = 0.05; // as good as none
 // Bits for each pixel of each frame: with less, compression shows as blocks
 // and ragged edges, which sharpening would only bring out.
 const ENOUGH_BITS = 0.035;
@@ -192,7 +199,8 @@ function measure({ width, height, bitrate = null, details, wholes }) {
     const softness = measureSoftness(details);
     const screen = findScreen(wholes);
     // With the room around the screen in view it was filmed, whatever else.
-    const need = softness === null || screen !== null ? 1 : clamp((softness * scaleFor(width, height) - SHARP) / (SOFT - SHARP), 0, 1);
+    const soft = softness === null || screen !== null ? 1 : clamp((softness * scaleFor(width, height) - SHARP) / (SOFT - SHARP), 0, 1);
+    const need = soft < HARDLY ? 0 : soft;
     const bits = bitrate ? bitrate / (width * height * 24) : ENOUGH_BITS;
     return { width, height, softness, need, rough: clamp((ENOUGH_BITS - bits) / (ENOUGH_BITS - FEW_BITS), 0, 1), screen };
 }

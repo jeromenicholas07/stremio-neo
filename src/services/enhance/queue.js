@@ -57,7 +57,12 @@ const isStopped = (error) => Boolean(error) && error.name === 'AbortError';
  */
 function createQueue({ find, lengthOf, studyCopy, now = Date.now }) {
     let context = null;
-    let items = read(QUEUE_KEY).filter((item) => item && item.id).map((item) => (['finding', 'reading'].includes(item.status) ? { ...item, status: 'waiting' } : item));
+    // One whose findings are gone is got ready again.
+    const isLost = ({ status, list }) => status === 'ready' && !(list || []).some(({ key }) => loadStudy(key) !== null);
+    let items = read(QUEUE_KEY).filter((item) => item && item.id).map((item) => (['finding', 'reading'].includes(item.status) || isLost(item) ?
+        { ...item, status: 'waiting', list: (item.list || []).map((copy) => ({ ...copy, ready: loadStudy(copy.key) !== null })) }
+        :
+        item));
     let holds = 0;
     let job = null; // { id, controller }
     let timer = null;

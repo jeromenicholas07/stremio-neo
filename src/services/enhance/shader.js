@@ -2,43 +2,55 @@
 // chain for the player (mpv), run on the graphics card by FFmpeg's libplacebo
 // with the shaders below. In order:
 //  - a light denoise over time (hqdn3d), on the processor;
-//  - noise in brightness: non-local means, averaging pixels whose
-//    surroundings look alike, so edges stay;
+//  - noise in brightness: the mean over the frames before (temporal.js), then
+//    non-local means, averaging pixels whose surroundings look alike, as
+//    much as there is noise, so edges stay;
 //  - blotches in color: averaged within what the brightness shows as one
 //    surface;
-//  - the film's color correction (grade.js), once it is known;
+//  - the grey veil, scene by scene (veil.js), and the film's color correction
+//    (grade.js), once they are known;
 //  - scaling to 4K (ewa_lanczossharp);
 //  - detail at three sizes, at 4K, so edges stay smooth: small differences
 //    are noise and left alone, large ones are held back against halos;
 //  - a little film grain over what the denoise left too smooth.
-// Measured on an RTX 5070 Ti: 79 frames a second to 4K, 15 % load at 24.
+// Measured on an RTX 5070 Ti: 62 frames a second to 4K, 23 % load at 24.
 
 const { scaleFor } = require('./look');
+const { LIGHT, CELLS, DARKEST, GAIN, LEAST_GAIN, SMALLEST } = require('./veil');
+const { overTime, NOISE_AT, LEAST_NOISE } = require('./temporal');
 
 const LUMA = 'vec3(0.2126,0.7152,0.0722)';
 const vec3 = (values) => `vec3(${values.map((value) => value.toFixed(5)).join(',')})`;
 
 const DENOISE = 0.022;
-const denoise = (need, dark) => `//!HOOK LUMA
+const PER_NOISE = 1.5; // times the noise measured (temporal.js), where that is more
+const MUCH_NOISE = 0.01; // from here on it is all the smoothing there is; a quarter of it where there is hardly any
+const denoise = (need, dark, measured) => `//!HOOK LUMA
 //!BIND HOOKED
-//!DESC neo denoise
+${measured ? '//!BIND NEONOISE\n' : ''}//!DESC neo denoise
+${measured ? NOISE_AT : ''}
 vec4 hook(){
-    vec4 c=HOOKED_tex(HOOKED_pos); float sum=c.r,w=1.0; float p[9]; int n=0;
+    vec4 c=HOOKED_tex(HOOKED_pos); float h=${(DENOISE * (1 + (DENOISE_DARK - 1) * dark)).toFixed(5)}; ${measured ? `h=max(h,${PER_NOISE.toFixed(2)}*noiseAt(c.r)); ` : ''}float sum=c.r,w=1.0; float p[9]; int n=0;
     for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++) p[n++]=HOOKED_texOff(vec2(i,j)).r;
     for(int y=-3;y<=3;y++)for(int x=-3;x<=3;x++){ if(x==0&&y==0)continue; float d=0.0; n=0;
         for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){ float e=HOOKED_texOff(vec2(x+i,y+j)).r-p[n++]; d+=e*e; }
-        float k=exp(-d/${(9 * (DENOISE * (1 + (DENOISE_DARK - 1) * dark)) ** 2).toFixed(8)}); sum+=k*HOOKED_texOff(vec2(x,y)).r; w+=k; }
-    c.r=mix(c.r,sum/w,${((SMOOTH + (SMOOTH_DARK - SMOOTH) * dark) * need).toFixed(3)}); return c; }
+        float k=exp(-d/(9.0*h*h)); sum+=k*HOOKED_texOff(vec2(x,y)).r; w+=k; }
+    c.r=mix(c.r,sum/w,${((SMOOTH + (SMOOTH_DARK - SMOOTH) * dark) * need).toFixed(3)}${measured ? `*mix(0.25,1.0,smoothstep(${LEAST_NOISE.toFixed(4)},${MUCH_NOISE.toFixed(4)},noiseAt(c.r)))` : ''}); return c; }
 `;
 
-const colorNoise = (need) => `//!HOOK CHROMA
+// More of a step in color is another surface: where there is much noise, a
+// larger one.
+const COLOR_STEP = 0.02;
+const COLOR_PER_NOISE = 4;
+const colorNoise = (need, measured) => `//!HOOK CHROMA
 //!BIND HOOKED
 //!BIND LUMA
-//!DESC neo color noise
+${measured ? '//!BIND NEONOISE\n' : ''}//!DESC neo color noise
+${measured ? NOISE_AT : ''}
 vec4 hook(){
-    vec4 c=HOOKED_tex(HOOKED_pos); float l=LUMA_tex(HOOKED_pos).r; vec2 s=vec2(0.0); float w=0.0;
+    vec4 c=HOOKED_tex(HOOKED_pos); float l=LUMA_tex(HOOKED_pos).r, step=${measured ? `${COLOR_STEP.toFixed(3)}+${COLOR_PER_NOISE.toFixed(1)}*(noiseAt(l)-${LEAST_NOISE.toFixed(4)})` : '0.06'}; vec2 s=vec2(0.0); float w=0.0;
     for(int y=-3;y<=3;y++)for(int x=-3;x<=3;x++){ vec2 q=HOOKED_pos+HOOKED_pt*vec2(x,y)*1.5; vec2 v=HOOKED_tex(q).rg;
-        float d=(LUMA_tex(q).r-l)/0.05, e=length(v-c.rg)/0.06; float k=exp(-d*d-e*e-float(x*x+y*y)*0.06); s+=k*v; w+=k; }
+        float d=(LUMA_tex(q).r-l)/0.05, e=length(v-c.rg)/step; float k=exp(-d*d-e*e-float(x*x+y*y)*0.06); s+=k*v; w+=k; }
     c.rg=mix(c.rg,s/w,${need.toFixed(3)}); return c; }
 `;
 
@@ -50,7 +62,7 @@ vec4 hook(){
 // further out, over what the brightness shows as one surface.
 const RIPPLE_STEPS = [2, 4, 8];
 const RIPPLE_LIGHT = 0.07; // more of a step in brightness is another surface
-const RIPPLE_COLOR = 0.1; // and so is more of a step in color
+const RIPPLE_COLOR = 0.02; // and so is more of a step in color
 const ripples = (need) => RIPPLE_STEPS.map((step) => `//!HOOK CHROMA
 //!BIND HOOKED
 //!BIND LUMA
@@ -135,12 +147,83 @@ vec4 hook(){
 `;
 };
 
-const colorCorrection = ({ black, white, gamma, saturation }) => `//!HOOK MAIN
+// ── The grey veil ───────────────────────────────────────────────────────────
+//
+// veil.js, done on every frame. It is followed slowly within a scene, as the
+// camera does, and taken anew at a cut: that shows in a picture of 16 x 9 kept
+// from the frame before.
+const LAST = { width: 16, height: 9 };
+const STATE = LAST.width * LAST.height / 4; // pixels of four values; one more for the veil
+const FOLLOW_SCENE = 0.08;
+// Around the veil's own level noise would come out as black specks: there, only
+// what stands out from its surroundings by more than this times it is kept. A
+// copy with hardly any noise keeps all of its faint detail.
+const CORE = 2;
+const CUT = 0.22; // of the picture's brightness, changed from one frame to the next
+const unveil = ({ most, share, area }) => {
+    const [left, top, right, bottom] = area || [0, 0, 1, 1];
+    const { width: w, height: h } = CELLS;
+    const by = [w / LAST.width, h / LAST.height];
+    return `//!TEXTURE NEOVEIL
+//!SIZE ${STATE + 1} 1
+//!FORMAT rgba32f
+//!STORAGE
+${'0'.repeat((STATE + 1) * 32)}
+
+//!HOOK MAIN
+//!BIND HOOKED
+//!SAVE NEOCELLS
+//!WIDTH ${w}
+//!HEIGHT ${h}
+//!COMPONENTS 4
+//!DESC neo scene
+vec4 hook(){ vec2 from=vec2(${left.toFixed(5)},${top.toFixed(5)}), size=vec2(${(right - left).toFixed(5)},${(bottom - top).toFixed(5)}); vec3 s=vec3(0.0);
+    for(int y=0;y<8;y++)for(int x=0;x<8;x++) s+=HOOKED_tex(from+size*(HOOKED_pos+(vec2(x,y)-3.5)/8.0/vec2(${w}.0,${h}.0))).rgb; return vec4(s/64.0,1.0); }
+
+//!HOOK MAIN
+//!BIND NEOCELLS
+//!BIND NEOVEIL
+//!SAVE NEOTAKE
+//!WIDTH 1
+//!HEIGHT 1
+//!COMPONENTS 4
+//!COMPUTE 1 1
+//!DESC neo veil of the scene
+void hook(){
+    uint found[768]; for(int i=0;i<768;i++) found[i]=0u; float last[${STATE * 4}]; for(int i=0;i<${STATE * 4};i++) last[i]=0.0;
+    for(int y=0;y<${h};y++)for(int x=0;x<${w};x++){ vec3 v=clamp(texelFetch(NEOCELLS_raw,ivec2(x,y),0).rgb,0.0,1.0); ivec3 b=ivec3(min(v*256.0,255.0));
+        found[b.r]++; found[256+b.g]++; found[512+b.b]++; last[(y/${by[1]})*${LAST.width}+x/${by[0]}]+=dot(v,${LUMA})/${(by[0] * by[1]).toFixed(1)}; }
+    vec3 veil; for(int c=0;c<3;c++){ float n=${(w * h * DARKEST).toFixed(1)}; int i=0; while(i<255&&n>float(found[c*256+i])){ n-=float(found[c*256+i]); i++; }
+        veil[c]=pow((float(i)+n/max(float(found[c*256+i]),1.0))/256.0,${LIGHT.toFixed(1)}); }
+    veil*=min(1.0,${most.toFixed(6)}/max(dot(veil,${LUMA}),${SMALLEST.toFixed(6)})); float light=0.0;
+    for(int y=0;y<${h};y++)for(int x=0;x<${w};x++) light+=dot(max(pow(clamp(texelFetch(NEOCELLS_raw,ivec2(x,y),0).rgb,0.0,1.0),vec3(${LIGHT.toFixed(1)}))-veil,0.0),${LUMA})/${(w * h).toFixed(1)};
+    float gain=clamp(exp(${GAIN.base.toFixed(3)}+${GAIN.veil.toFixed(3)}*log(max(dot(veil,${LUMA}),${SMALLEST.toFixed(6)}))+${GAIN.light.toFixed(3)}*log(max(light,${SMALLEST.toFixed(6)}))),${LEAST_GAIN.toFixed(2)},1.0);
+    float moved=0.0, all=0.0; for(int i=0;i<${STATE};i++){ vec4 now=vec4(last[i*4],last[i*4+1],last[i*4+2],last[i*4+3]); vec4 d=abs(now-imageLoad(NEOVEIL,ivec2(i,0)));
+        moved+=d.x+d.y+d.z+d.w; all+=now.x+now.y+now.z+now.w; imageStore(NEOVEIL,ivec2(i,0),now); }
+    vec4 now=vec4(veil,gain), held=imageLoad(NEOVEIL,ivec2(${STATE},0));
+    if(held.a>0.0) now=mix(held,now,moved>${CUT.toFixed(2)}*(all+2.0)?1.0:${FOLLOW_SCENE.toFixed(2)});
+    imageStore(NEOVEIL,ivec2(${STATE},0),now); imageStore(out_image,ivec2(0),vec4(now.rgb*${share.toFixed(3)},pow(now.a,${share.toFixed(3)}))); }
+
+//!HOOK MAIN
+//!BIND HOOKED
+//!BIND NEOTAKE
+//!BIND NEONOISE
+//!DESC neo take the veil off
+${NOISE_AT}
+vec3 light(vec3 v){ return pow(max(v,0.0),vec3(${LIGHT.toFixed(1)})); }
+vec4 hook(){ vec4 c=HOOKED_tex(HOOKED_pos), v=texelFetch(NEOTAKE_raw,ivec2(0),0); float l=dot(c.rgb,${LUMA}), n=noiseAt(l), sum=0.0; vec3 base=vec3(0.0);
+    for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){ vec3 q=HOOKED_texOff(vec2(x,y)*1.4).rgb; float e=(dot(q,${LUMA})-l)/(0.03+2.5*n), k=exp(-e*e-float(x*x+y*y)*0.24); base+=k*q; sum+=k; }
+    base/=sum; vec3 d=c.rgb-base, q=d*d; d*=q/(q+${(CORE * CORE).toFixed(3)}*n*n*smoothstep(${(LEAST_NOISE * 1.5).toFixed(4)},${MUCH_NOISE.toFixed(4)},n)+1e-9);
+    return vec4(pow(max(light(base+d)-v.rgb,0.0)*v.a,vec3(1.0/${LIGHT.toFixed(1)})),c.a); }
+`;
+};
+
+const colorCorrection = ({ white, range, gamma, saturation }) => `//!HOOK MAIN
 //!BIND HOOKED
 //!DESC neo color correction
 vec4 hook(){
     vec4 c=HOOKED_tex(HOOKED_pos);
-    vec3 x=clamp((c.rgb-${vec3(black)})/${vec3(white.map((value, c) => value - black[c]))},0.0,1.35);
+    vec3 x=c.rgb/${vec3(white)}; x=clamp(x*(1.0+${(1 / range - 1).toFixed(5)}*min(max(x.r,max(x.g,x.b))/${range.toFixed(5)},1.2)),0.0,1.35);
     x=pow(x,${vec3(gamma)}); float l=dot(x,${LUMA}); x=l+(x-l)*${saturation.toFixed(4)};
     x=mix(x,x*x*(3.0-2.0*x),0.05*step(x,vec3(1.0)));
     vec3 over=max(x-0.9,0.0); x=min(x,0.9)+over/(1.0+over*6.0);
@@ -180,7 +263,7 @@ const STEP = 1.0;
 const LEFT = 1.0; // the softness of a sharp film, which stays
 const NOISE = 0.006;
 const HOLD = '4.0';
-const DEBLUR = 1;
+const DEBLUR = 0.6;
 const SMOOTH = 0.55; // of the noise removed; the rest keeps skin and cloth from looking painted
 const SMOOTH_DARK = 0.9; // in a copy that has to be made much brighter, noise with it
 const DENOISE_DARK = 1.6; // times as much noise expected there
@@ -257,14 +340,13 @@ vec4 hook(){
 const UNKNOWN = { softness: 1.6, need: 0.6, width: 1920, height: 1080 };
 
 // Nothing to correct: the film's own colors.
-const plain = ({ black, white, gamma, saturation }) => saturation === 1 && black.every((value) => value === 0) && white.concat(gamma).every((value) => value === 1);
+const plain = ({ white, range, gamma, saturation }) => saturation === 1 && range === 1 && white.concat(gamma).every((value) => value === 1);
 
 // How much brighter the copy is made, 0 (hardly) to 1 (over twice): its
 // noise and compression blocks come up with the picture.
 function darkness(grade) {
     if (!grade) return 0;
-    const range = Math.max(...grade.white.map((white, c) => white - grade.black[c]));
-    const lifted = 1 / range / (Math.min(...grade.gamma) || 1);
+    const lifted = 1 / Math.max(...grade.white) / (Math.min(...grade.gamma) || 1);
     return Math.min(1, Math.max(0, (lifted - 1.25) / 0.6));
 }
 
@@ -273,9 +355,11 @@ function buildShader(grade, look) {
     // The filmed screen is only part of the picture, so it is enlarged more.
     const scale = look && look.screen ? Math.min(3840, 2160 * look.screen.aspect) / (width * (look.screen.corners[1][0] - look.screen.corners[0][0])) : scaleFor(width, height);
     const dark = Math.max(darkness(grade), (look && look.rough) || 0);
-    return (need > 0 ? denoise(need, dark) + colorNoise(need) + ripples(need) : '')
+    return (need > 0 && look ? overTime(look, need) : '')
+        + (need > 0 ? denoise(need, dark, Boolean(look)) + colorNoise(need, Boolean(look)) + ripples(need) : '')
         + (need > 0 ? steady : '')
         + (look && look.screen ? straighten(look.screen) : '')
+        + (grade && grade.veil.share > 0 ? unveil(grade.veil) : '')
         + (grade && !plain(grade) ? colorCorrection(grade) : '')
         + (need > 0 ? deblur(softness || UNKNOWN.softness, scale, need, dark) + finish(need) : '');
 }
@@ -286,7 +370,7 @@ const toHex = (text) => Array.from(text, (char) => char.charCodeAt(0).toString(1
 const SCALE = 'max(1\\,min(3840/iw\\,2160/ih))';
 
 // The steps compression leaves in smooth areas (skin, sky), evened out.
-const DEBAND = ':deband=1:deband_iterations=2:deband_threshold=4:deband_radius=14:deband_grain=3';
+const DEBAND = ':deband=1:deband_iterations=2:deband_threshold=2.5:deband_radius=14:deband_grain=3';
 
 /**
  * The player's `vf` for an enhanced video.

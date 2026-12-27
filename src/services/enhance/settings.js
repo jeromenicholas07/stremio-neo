@@ -4,7 +4,10 @@
 const { fileKeyOf, sizeOf } = require('../skipSegments/neighbours');
 
 const TITLES_KEY = 'neo_enhance_titles';
-const FILES_KEY = 'neo_enhance_files';
+// Of a new kind since dark scenes are corrected one by one: what was found
+// before that says nothing about them.
+const FILES_KEY = 'neo_enhance_studies';
+const OLD_FILES_KEY = 'neo_enhance_files';
 const CHOICES_KEY = 'neo_enhance_choices';
 const CHANGE_EVENT = 'neo-enhance-changed';
 const STUDY_EVENT = 'neo-enhance-studied';
@@ -33,6 +36,8 @@ function write(key, list) {
         unsaved.set(key, list);
     }
 }
+
+try { localStorage.removeItem(OLD_FILES_KEY); } catch { /* it only takes room */ }
 
 const isEnhanced = (metaId) => Boolean(metaId) && read(TITLES_KEY).includes(metaId);
 
