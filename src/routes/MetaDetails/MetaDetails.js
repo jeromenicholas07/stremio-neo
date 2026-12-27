@@ -92,6 +92,20 @@ const MetaDetails = ({ urlParams, queryParams }) => {
         window.location = searchVideoPath;
     }, [urlParams, window.location]);
 
+    // For "4K Enhance", which the desktop app's player on Windows can do.
+    const meta = metaDetails.metaItem?.content?.type === 'Ready' ? metaDetails.metaItem.content.content : null;
+    const canEnhance = streamPath !== null && meta !== null && shell.active && platform.name === 'windows';
+    const enhanceTitle = React.useMemo(() => (canEnhance ? {
+        type: streamPath.type,
+        metaId: meta.id,
+        videoId: streamPath.id,
+        name: meta.name,
+        poster: meta.poster,
+        season: video?.season,
+        episode: video?.episode,
+        title: typeof video?.season === 'number' ? video.title : undefined,
+    } : null), [canEnhance, streamPath?.type, streamPath?.id, meta?.id, meta?.name, meta?.poster, video]);
+
     const renderBackgroundImageFallback = React.useCallback(() => null, []);
     const renderBackground = React.useMemo(() => !!(
         metaPath &&
@@ -168,21 +182,9 @@ const MetaDetails = ({ urlParams, queryParams }) => {
                                             toggleInLibrary={metaDetails.metaItem.content.content.inLibrary ? removeFromLibrary : addToLibrary}
                                             metaId={metaDetails.metaItem.content.content.id}
                                             ratingInfo={metaDetails.ratingInfo}
-                                            // The desktop app's player on Windows can do it.
                                             extraAction={
-                                                streamPath !== null && shell.active && platform.name === 'windows' ?
-                                                    <EnhanceButton
-                                                        title={{
-                                                            type: streamPath.type,
-                                                            metaId: metaDetails.metaItem.content.content.id,
-                                                            videoId: streamPath.id,
-                                                            name: metaDetails.metaItem.content.content.name,
-                                                            poster: metaDetails.metaItem.content.content.poster,
-                                                            season: video?.season,
-                                                            episode: video?.episode,
-                                                            title: typeof video?.season === 'number' ? video.title : undefined,
-                                                        }}
-                                                    />
+                                                enhanceTitle !== null ?
+                                                    <EnhanceButton title={enhanceTitle} />
                                                     :
                                                     null
                                             }
@@ -205,6 +207,7 @@ const MetaDetails = ({ urlParams, queryParams }) => {
                             isResumeVideo={typeof streamPath.id === 'string' && streamPath.id === metaDetails.libraryItem?.state?.video_id}
                             onEpisodeSearch={handleEpisodeSearch}
                             queryParams={queryParams}
+                            enhanceTitle={enhanceTitle}
                         />
                         :
                         metaPath !== null ?

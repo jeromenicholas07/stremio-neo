@@ -91,6 +91,7 @@ const useEnhance = ({ shell, windows, title, stream, streamingServerUrl, time, d
             });
             if (signal.aborted || result === null) return;
             saveStudy(fileKey, result);
+            if (latest.current.title && typeof latest.current.title.videoId === 'string') enhanceQueue.play(latest.current.title, latest.current.stream);
             latest.current.onReady();
         })().catch((error) => {
             console.warn('[Enhance] could not sample the film:', error && error.message ? error.message : error);

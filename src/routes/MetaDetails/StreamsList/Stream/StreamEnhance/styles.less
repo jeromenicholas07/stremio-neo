@@ -1,0 +1,46 @@
+.stream-enhance {
+    flex: none;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    min-width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 2.5rem;
+    color: var(--primary-foreground-color);
+    opacity: 0.6;
+
+    &:hover,
+    &:focus {
+        color: #c4b5fd;
+        background-color: var(--overlay-color);
+        opacity: 1;
+    }
+
+    .sparkle {
+        flex: none;
+        width: 1.35rem;
+        height: 1.35rem;
+    }
+
+    .text {
+        font-size: 0.85rem;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    &.active {
+        height: 2rem;
+        padding: 0 0.75rem 0 0.55rem;
+        color: #c4b5fd;
+        background-color: rgba(139, 92, 246, 0.2);
+        opacity: 1;
+    }
+
+    // The one Play starts.
+    &.current {
+        color: #fff;
+        background: linear-gradient(100deg, #ff3d81, #8b5cf6 70%, #22a7d3);
+    }
+}

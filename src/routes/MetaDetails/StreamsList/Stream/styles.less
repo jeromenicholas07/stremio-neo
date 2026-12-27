@@ -111,6 +111,36 @@
         background-color: var(--secondary-accent-color);
     }
 
+    // The whole file name. The play mark shows over the add-on's name, where it
+    // takes no room.
+    &:global(.full-names) {
+        position: relative;
+        gap: 0.5rem;
+
+        .description-container {
+            min-width: 0;
+            margin-left: 0.5rem;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        .info-container {
+            transition: opacity 0.15s ease;
+        }
+
+        & > .icon {
+            position: absolute;
+            left: 3rem;
+            pointer-events: none;
+        }
+
+        &:hover, &:focus {
+            .info-container {
+                opacity: 0.25;
+            }
+        }
+    }
+
     .menu-icon {
         flex: none;
         width: 1.7rem;

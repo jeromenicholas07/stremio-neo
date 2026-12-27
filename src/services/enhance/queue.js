@@ -4,11 +4,16 @@
 // studied in the background, one title at a time, and play right from their
 // first frame. The Downloads page and the button show how far it is.
 //
+// Which copies: by themselves the first in Auto-Pick's order. A label says
+// little about a poor copy, so any other can be picked by hand, and then it is
+// that one alone.
+//
 // Only while nothing plays: the connection is the player's then. What was
 // half done is carried on afterwards.
 
 const { isReadable } = require('../skipSegments/neighbours');
-const { studyKeyOf, loadStudy, saveStudy, read, write } = require('./settings');
+const { describeCopy } = require('./copies');
+const { studyKeyOf, loadStudy, saveStudy, loadChoice, saveChoice, read, write } = require('./settings');
 
 const QUEUE_KEY = 'neo_enhance_queue';
 const KEEP_ITEMS = 30;
@@ -35,14 +40,16 @@ const isStopped = (error) => Boolean(error) && error.name === 'AbortError';
  *   status: 'waiting' | 'finding' | 'reading' | 'ready' | 'later' | 'failed'
  *     - 'later': no copy can be read ahead (`reason` says why); it is studied
  *       while it plays
- *   copies, copy, ready: how many there are, which is being read, how many are done
+ *   chosen: whether the copy was picked by hand
+ *   list: the copies, `{ key, name, detail, ready }`, the one to play first
+ *   copy: which of them is being read, from 1
  *   done, total: the scenes looked at in that copy
  *
  * No addresses are kept: they can hold a private key.
  */
 
 /**
- * @param {{ find: (title: Title, context: object) => Promise<{ streams: object[], reason: string | null }>,
+ * @param {{ find: (title: Title, context: object) => Promise<{ streams: object[], reason: string | null, all?: object[] }>,
  *   lengthOf: (stream: object, options: { streamingServerUrl: string, signal: AbortSignal }) => Promise<number | null>,
  *   studyCopy: Function, now?: () => number }} parts - `find` answers with the
  *   readable copies, likeliest first, or why there are none ('no-answer' when
@@ -55,8 +62,10 @@ function createQueue({ find, lengthOf, studyCopy, now = Date.now }) {
     let job = null; // { id, controller }
     let timer = null;
     let timerAt = Infinity;
-    // The stream being played of a title, which goes before the others.
+    // The stream being played of a title, which goes before the others, and the
+    // one picked by hand.
     const played = new Map();
+    const picked = new Map();
     // Asked for before the page knew its add-ons.
     let asked = false;
     const listeners = new Set();
@@ -87,39 +96,54 @@ function createQueue({ find, lengthOf, studyCopy, now = Date.now }) {
 
     async function prepare(item, signal) {
         const mustGoOn = () => { if (signal.aborted) throw Object.assign(new Error('stopped'), { name: 'AbortError' }); };
-        patch(item.id, { status: 'finding' });
-        const { streams, reason } = await find(item, context);
+        const choice = loadChoice(item.id);
+        const known = picked.get(item.id) || null;
+        patch(item.id, { status: 'finding', chosen: choice !== null });
+        const { streams, reason, all = streams } = choice !== null && known !== null ? { streams: [], reason: null, all: [known] } : await find(item, context);
         mustGoOn();
-        const own = played.get(item.id);
-        const byKey = new Map((own && isReadable(own) ? [own] : []).concat(streams).map((stream) => [studyKeyOf(item.metaId, stream), stream]));
-        const copies = Array.from(byKey).slice(0, COPIES);
-        if (copies.length === 0) {
+        const own = choice !== null ?
+            all.find((stream) => studyKeyOf(item.metaId, stream) === choice.key)
+            :
+            played.get(item.id);
+        if (choice !== null && !own) {
             if (reason === 'no-answer') throw new Error(reason);
-            patch(item.id, { status: 'later', reason, checkedAt: now() });
+            patch(item.id, { status: 'later', reason: 'gone', checkedAt: now() });
             return;
         }
-        let ready = 0;
+        // One looked at while it played needs no reading.
+        const usable = (own && (isReadable(own) || loadStudy(studyKeyOf(item.metaId, own)) !== null) ? [own] : []).concat(choice !== null ? [] : streams);
+        const copies = Array.from(new Map(usable.map((stream) => [studyKeyOf(item.metaId, stream), stream]))).slice(0, COPIES);
+        const list = copies.map(([key, stream]) => ({ key, ...describeCopy(stream), ready: loadStudy(key) !== null }));
+        if (copies.length === 0) {
+            if (reason === 'no-answer') throw new Error(reason);
+            patch(item.id, { status: 'later', reason: choice !== null ? 'not-ahead' : reason, list: choice !== null ? [{ ...choice, ready: false }] : [], checkedAt: now() });
+            return;
+        }
         for (let index = 0; index < copies.length; index++) {
             const [key, stream] = copies[index];
-            if (loadStudy(key) === null) {
-                patch(item.id, { status: 'reading', copies: copies.length, copy: index + 1, ready, done: 0, total: 0 });
-                const seconds = await lengthOf(stream, { streamingServerUrl: context.streamingServerUrl, signal }).catch(() => null);
-                mustGoOn();
-                const result = seconds !== null && seconds >= MIN_SECONDS ?
-                    await studyCopy({
-                        streamingServerUrl: context.streamingServerUrl, stream, key, seconds, signal,
-                        onProgress: (done, total) => { if (!signal.aborted) patch(item.id, { done, total }); },
-                    }).catch(() => null)
-                    :
-                    null;
-                mustGoOn();
-                if (result === null) continue;
-                saveStudy(key, result);
-            }
-            ready++;
+            if (list[index].ready) continue;
+            patch(item.id, { status: 'reading', copy: index + 1, list: list.map((copy) => ({ ...copy })), done: 0, total: 0 });
+            const seconds = await lengthOf(stream, { streamingServerUrl: context.streamingServerUrl, signal }).catch(() => null);
+            mustGoOn();
+            const result = seconds !== null && seconds >= MIN_SECONDS ?
+                await studyCopy({
+                    streamingServerUrl: context.streamingServerUrl, stream, key, seconds, signal,
+                    onProgress: (done, total) => { if (!signal.aborted) patch(item.id, { done, total }); },
+                }).catch(() => null)
+                :
+                null;
+            mustGoOn();
+            if (result === null) continue;
+            saveStudy(key, result);
+            list[index].ready = true;
         }
-        if (ready === 0) throw new Error('unreadable');
-        patch(item.id, { status: 'ready', copies: copies.length, ready, reason: null, tries: 0, checkedAt: now() });
+        // One that cannot be read may not play either: the others go first.
+        const ready = list.filter((copy) => copy.ready);
+        if (ready.length === 0) {
+            patch(item.id, { list });
+            throw new Error('unreadable');
+        }
+        patch(item.id, { status: 'ready', list: ready, reason: null, tries: 0, checkedAt: now() });
         played.delete(item.id);
     }
 
@@ -137,6 +161,8 @@ function createQueue({ find, lengthOf, studyCopy, now = Date.now }) {
             await prepare(next, controller.signal);
         } catch (error) {
             const item = items.find(({ id }) => id === next.id);
+            // Its link may have run out: a new one next time.
+            if (!controller.signal.aborted) picked.delete(next.id);
             if (controller.signal.aborted || isStopped(error)) {
                 if (item) patch(next.id, { status: 'waiting' });
             } else if (item) {
@@ -166,6 +192,13 @@ function createQueue({ find, lengthOf, studyCopy, now = Date.now }) {
         save();
     }
     const again = { status: 'waiting', reason: null, tries: 0, notBefore: 0 };
+    // From the start, and first: another copy than the one being read.
+    function restart(title, change) {
+        interrupt(null);
+        put(title, { ...again, ...change });
+        asked = context === null;
+        run();
+    }
 
     return {
         get: () => snapshot,
@@ -186,18 +219,48 @@ function createQueue({ find, lengthOf, studyCopy, now = Date.now }) {
         want(title) {
             const item = items.find(({ id }) => id === idOf(title));
             const busy = job !== null && job.id === idOf(title);
-            const fresh = item && ['ready', 'later', 'failed'].includes(item.status) && now() - (item.checkedAt || 0) < STALE_MS;
+            const fresh = item && Array.isArray(item.list) && ['ready', 'later', 'failed'].includes(item.status) && now() - (item.checkedAt || 0) < STALE_MS;
             put(title, busy || fresh ? {} : again);
             if (!busy && !fresh) interrupt(null);
             asked = context === null;
             run();
         },
-        /** This very stream of it is being played. */
+        /** This copy of it, and no other. */
+        choose(title, stream) {
+            const id = idOf(title);
+            const choice = { key: studyKeyOf(title.metaId, stream), ...describeCopy(stream) };
+            saveChoice(id, choice);
+            picked.set(id, stream);
+            restart(title, { chosen: true, list: [{ ...choice, ready: loadStudy(choice.key) !== null }], done: 0, total: 0 });
+        },
+        /** Back to Auto-Pick's order. */
+        unchoose(id) {
+            const item = items.find((entry) => entry.id === id);
+            saveChoice(id, null);
+            picked.delete(id);
+            if (item) restart(item, { chosen: false, list: [], done: 0, total: 0 });
+        },
+        /** This very stream of it is being played, or was looked at meanwhile. */
         play(title, stream) {
-            if (loadStudy(studyKeyOf(title.metaId, stream)) !== null) {
-                if (!items.some(({ id }) => id === idOf(title))) put(title, again);
+            const key = studyKeyOf(title.metaId, stream);
+            if (loadStudy(key) !== null) {
+                const item = items.find(({ id }) => id === idOf(title));
+                if (!item) {
+                    put(title, again);
+                    return;
+                }
+                const { list = [], status } = item;
+                const idle = status === 'later' || status === 'failed';
+                const listed = list.some((copy) => copy.key === key);
+                if (!listed && (item.chosen || !idle)) return;
+                patch(item.id, {
+                    list: listed ? list.map((copy) => (copy.key === key ? { ...copy, ready: true } : copy)) : [{ key, ...describeCopy(stream), ready: true }],
+                    ...(idle ? { status: 'ready', reason: null, checkedAt: now() } : {}),
+                });
                 return;
             }
+            // Another than the one picked: just this once, the pick stays.
+            if (loadChoice(idOf(title)) !== null) return;
             played.set(idOf(title), stream);
             put(title, again);
         },
@@ -210,6 +273,8 @@ function createQueue({ find, lengthOf, studyCopy, now = Date.now }) {
         remove(metaId) {
             items.filter((item) => item.metaId === metaId).forEach(({ id }) => {
                 played.delete(id);
+                picked.delete(id);
+                saveChoice(id, null);
                 if (job !== null && job.id === id) job.controller.abort();
             });
             items = items.filter((item) => item.metaId !== metaId);
@@ -233,4 +298,4 @@ function createQueue({ find, lengthOf, studyCopy, now = Date.now }) {
     };
 }
 
-module.exports = { createQueue, idOf, COPIES };
+module.exports = { createQueue, idOf };

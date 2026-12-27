@@ -11,9 +11,10 @@ const { useServices } = require('stremio/services');
 const { useRouteFocused } = require('stremio-router');
 const StreamPlaceholder = require('./StreamPlaceholder');
 const StreamDownload = require('./StreamDownload');
+const StreamEnhance = require('./StreamEnhance');
 const styles = require('./styles');
 
-const Stream = ({ className, videoId, videoReleased, addonName, name, description, thumbnail, progress, deepLinks, type, stream, onDownload, ...props }) => {
+const Stream = ({ className, videoId, videoReleased, addonName, name, description, thumbnail, progress, deepLinks, type, stream, onDownload, enhanceTitle, onEnhance, ...props }) => {
     const profile = useProfile();
     const toast = useToast();
     const platform = usePlatform();
@@ -208,12 +209,13 @@ const Stream = ({ className, videoId, videoReleased, addonName, name, descriptio
                     }
                 </div>
                 <div className={styles['description-container']} title={description}>{description}</div>
+                {enhanceTitle ? <StreamEnhance title={enhanceTitle} stream={stream} onEnhance={onEnhance} /> : null}
                 {onDownload ? <StreamDownload type={type} videoId={videoId} stream={stream} onDownload={downloadStream} /> : null}
                 <Icon className={styles['icon']} name={'play'} />
                 {children}
             </Button>
         );
-    }, [thumbnail, progress, addonName, name, description, href, target, download, onClick, type, videoId, stream, onDownload]);
+    }, [thumbnail, progress, addonName, name, description, href, target, download, onClick, type, videoId, stream, onDownload, enhanceTitle, onEnhance]);
 
     const renderMenu = React.useMemo(() => function renderMenu() {
         return (
@@ -301,6 +303,9 @@ Stream.propTypes = {
     type: PropTypes.string,
     stream: PropTypes.object,
     onDownload: PropTypes.func,
+    // The title, on streams 4K Enhance can be used on.
+    enhanceTitle: PropTypes.object,
+    onEnhance: PropTypes.func,
     onClick: PropTypes.func
 };
 

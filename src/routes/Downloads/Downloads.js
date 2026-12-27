@@ -11,9 +11,10 @@ const { Button, Image, MainNavBars, ModalDialog } = require('stremio/components'
 const {
     downloads, useDownloads, useAutoStatus, removeDownload, playerLink, formatBytes, episodeLabel, percentOf, statusText, autoStatusText, reasonText, GB,
 } = require('stremio/services/downloads');
-const { enhanceQueue, useEnhanceQueue } = require('stremio/services/enhance');
+const EnhanceIcon = require('stremio/components/EnhanceIcon');
+const { enhanceQueue, useEnhanceQueue, playRequest } = require('stremio/services/enhance');
 const { setEnhanced } = require('stremio/services/enhance/settings');
-const { statusText: enhanceText, percentOf: enhancePercent } = require('stremio/services/enhance/status');
+const { statusText: enhanceText, percentOf: enhancePercent, currentCopy, isReady } = require('stremio/services/enhance/status');
 const styles = require('./styles');
 
 const LIMITS_GB = [10, 25, 50, 100, 200, 500, 1000, 2000];
@@ -226,43 +227,59 @@ const Enhance = () => {
                 <span className={styles['enhance-title']}>4K Enhance</span>
                 <span className={styles['enhance-info']}>Gets copies ready in the background, so they play enhanced from the start.</span>
             </div>
-            {
-                items.map((item) => {
-                    const name = [item.name, episodeLabel(item), item.title].filter(Boolean).join(' · ') || 'A title';
-                    const working = item.status === 'finding' || item.status === 'reading';
-                    return (
-                        <div key={item.id} className={styles['row']}>
-                            <Button
-                                className={classnames(styles['row-main'], styles['playable'])}
-                                title={`Open ${name}`}
-                                href={`#/detail/${[item.type, item.metaId, item.videoId].map(encodeURIComponent).join('/')}?info=1`}
-                            >
-                                <div className={styles['row-title']}>
-                                    <span className={styles['row-name']}>{name}</span>
-                                </div>
-                                <div className={classnames(styles['row-status'], { [styles['ready']]: item.status === 'ready' || (item.status === 'reading' && item.ready > 0) })}>
-                                    {enhanceText(item, held)}
-                                </div>
-                                {
-                                    working ?
-                                        <div className={styles['bar']}>
-                                            <div className={styles['fill']} style={{ width: `${enhancePercent(item)}%` }} />
-                                        </div>
-                                        :
-                                        null
-                                }
-                            </Button>
-                            <div className={styles['actions']}>
-                                {item.status === 'failed' || item.status === 'later' ? <Action title={'Look again'} icon={'reset'} onClick={() => enhanceQueue.retry(item.id)} /> : null}
-                                <Action title={`Turn 4K Enhance off for ${item.name || 'this title'}`} icon={'close'} onClick={() => setEnhanced(item.metaId, false)} />
-                            </div>
-                        </div>
-                    );
-                })
-            }
+            {items.map((item) => <EnhanceRow key={item.id} item={item} held={held} />)}
         </div>
     );
 };
+
+const EnhanceRow = ({ item, held }) => {
+    const name = [item.name, episodeLabel(item), item.title].filter(Boolean).join(' · ') || 'A title';
+    const copy = currentCopy(item);
+    const ready = isReady(item);
+    // `info`: the list, without Auto-Pick starting something else.
+    const page = `#/detail/${[item.type, item.metaId, item.videoId].map(encodeURIComponent).join('/')}?info=1`;
+    const play = () => {
+        playRequest.ask(item);
+        window.location = page;
+    };
+    return (
+        <div className={styles['row']}>
+            <Button className={classnames(styles['row-main'], styles['playable'])} title={ready ? `Play ${name} in 4K Enhance` : `Open ${name}`} href={ready ? undefined : page} onClick={ready ? play : undefined}>
+                <div className={styles['row-title']}>
+                    <span className={styles['row-name']}>{name}</span>
+                </div>
+                {
+                    copy !== null ?
+                        <div className={styles['enhance-copy']} title={copy.detail}>{[item.chosen ? 'Your pick' : null, copy.name, copy.detail].filter(Boolean).join(' · ')}</div>
+                        :
+                        null
+                }
+                <div className={classnames(styles['row-status'], { [styles['ready']]: ready })}>
+                    {enhanceText(item, held)}
+                </div>
+                {
+                    !ready && (item.status === 'finding' || item.status === 'reading') ?
+                        <div className={styles['bar']}>
+                            <div className={styles['fill']} style={{ width: `${enhancePercent(item)}%` }} />
+                        </div>
+                        :
+                        null
+                }
+            </Button>
+            <div className={styles['actions']}>
+                <Button className={classnames(styles['enhance-play'], { [styles['ready']]: ready })} title={ready ? 'Play this copy in 4K Enhance' : 'Play it now. It adjusts while it plays.'} onClick={play}>
+                    <Icon className={styles['icon']} name={'play'} />
+                    <span>{ready ? 'Play' : 'Play now'}</span>
+                </Button>
+                <Action title={'Choose another copy'} onClick={() => { window.location = page; }}><EnhanceIcon className={styles['icon']} /></Action>
+                {item.status === 'failed' || item.status === 'later' ? <Action title={'Look again'} icon={'reset'} onClick={() => enhanceQueue.retry(item.id)} /> : null}
+                <Action title={`Turn 4K Enhance off for ${item.name || 'this title'}`} icon={'close'} onClick={() => setEnhanced(item.metaId, false)} />
+            </div>
+        </div>
+    );
+};
+
+EnhanceRow.propTypes = { item: PropTypes.object, held: PropTypes.bool };
 
 const Downloads = () => {
     const toast = useToast();
