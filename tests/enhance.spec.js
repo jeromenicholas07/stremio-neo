@@ -73,6 +73,20 @@ describe('the color correction', () => {
         expect(grade).toEqual({ black: [0, 0, 0], white: [1, 1, 1], gamma: [1, 1, 1], saturation: 1 });
     });
 
+    // Bright scenes, as a phone recorded them off a screen: greyer, not lighter.
+    const bright = (white, black = 0.03) => film(([r, g, b]) => [r, g, b].map((v) => black + (white - black) * v ** 0.45));
+
+    it('does not darken a bright film', () => {
+        const { gamma, black } = fitGrade(bright(0.6));
+        gamma.forEach((v) => expect(v).toBeLessThan(1.1));
+        // Nor loses its shadows: a little of the grey over them stays.
+        black.forEach((v) => expect(v).toBeLessThan(0.031));
+    });
+
+    it('darkens a copy whose white has run out', () => {
+        fitGrade(bright(1, 0.12)).gamma.forEach((v) => expect(v).toBeGreaterThan(1.3));
+    });
+
     it('does not color a black and white film', () => {
         expect(fitGrade(film(([r, g, b]) => { const l = (r + g + b) / 3; return [l, l, l]; })).saturation).toBe(1);
     });
@@ -122,6 +136,13 @@ describe('the filter chain', () => {
         // Nothing drawn over it at all.
         expect(filter).not.toContain('custom_shader_bin');
         expect(filter).toContain('upscaler=ewa_lanczossharp');
+    });
+
+    it('smooths rainbow stripes out of a poor copy only', () => {
+        expect(decode(buildFilter(null, cam))).toContain('neo ripples');
+        // Before the colors are corrected, which would bring them out.
+        const shader = decode(buildFilter({ black: [0.1, 0.1, 0.1], white: [0.8, 0.8, 0.8], gamma: [1, 1, 1], saturation: 1.3 }, cam));
+        expect(shader.lastIndexOf('neo ripples')).toBeLessThan(shader.indexOf('neo color correction'));
     });
 
     it('takes out as much blur as the copy has', () => {

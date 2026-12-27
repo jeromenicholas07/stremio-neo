@@ -42,6 +42,26 @@ vec4 hook(){
     c.rg=mix(c.rg,s/w,${need.toFixed(3)}); return c; }
 `;
 
+// ── Ripples ─────────────────────────────────────────────────────────────────
+//
+// Where the camera's pixels and the screen's nearly line up, rainbow stripes
+// run over the picture (moire). They are in the color, wider than any noise,
+// and the brightness does not follow them: so the color is averaged ever
+// further out, over what the brightness shows as one surface.
+const RIPPLE_STEPS = [2, 4, 8];
+const RIPPLE_LIGHT = 0.07; // more of a step in brightness is another surface
+const RIPPLE_COLOR = 0.1; // and so is more of a step in color
+const ripples = (need) => RIPPLE_STEPS.map((step) => `//!HOOK CHROMA
+//!BIND HOOKED
+//!BIND LUMA
+//!DESC neo ripples ${step}
+vec4 hook(){
+    vec4 c=HOOKED_tex(HOOKED_pos); float l=LUMA_tex(HOOKED_pos).r; vec2 s=vec2(0.0); float w=0.0;
+    for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){ vec2 q=HOOKED_pos+HOOKED_pt*vec2(x,y)*${step.toFixed(1)}; vec2 v=HOOKED_tex(q).rg;
+        float d=(LUMA_tex(q).r-l)/${RIPPLE_LIGHT.toFixed(3)}, e=length(v-c.rg)/${RIPPLE_COLOR.toFixed(3)}; float k=exp(-d*d-e*e-float(x*x+y*y)*0.35); s+=k*v; w+=k; }
+    c.rg=mix(c.rg,s/w,${need.toFixed(3)}); return c; }
+`).join('');
+
 // ── Steady light ────────────────────────────────────────────────────────────
 //
 // A filmed screen pulses: the camera and the projector run at slightly
@@ -253,7 +273,7 @@ function buildShader(grade, look) {
     // The filmed screen is only part of the picture, so it is enlarged more.
     const scale = look && look.screen ? Math.min(3840, 2160 * look.screen.aspect) / (width * (look.screen.corners[1][0] - look.screen.corners[0][0])) : scaleFor(width, height);
     const dark = Math.max(darkness(grade), (look && look.rough) || 0);
-    return (need > 0 ? denoise(need, dark) + colorNoise(need) : '')
+    return (need > 0 ? denoise(need, dark) + colorNoise(need) + ripples(need) : '')
         + (need > 0 ? steady : '')
         + (look && look.screen ? straighten(look.screen) : '')
         + (grade && !plain(grade) ? colorCorrection(grade) : '')

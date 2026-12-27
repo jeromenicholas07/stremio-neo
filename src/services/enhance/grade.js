@@ -5,7 +5,9 @@
 // each number is taken over all of the samples, never from one scene, and a
 // tint only as far as every scene has it: a golden film stays golden.
 //
-// Checked on made-up copies of two films, one of them golden throughout.
+// Checked on made-up copies of two films, one of them golden throughout, and
+// on real phone recordings of a screen, whose true black and white were known
+// from what else was on that screen.
 
 // Fewer samples than this say too little about the film.
 const MIN_SAMPLES = 8;
@@ -15,6 +17,8 @@ const DARKEST = 0.007;
 const BRIGHTEST = 0.993;
 // ...and which of the frames show the film's black and its white.
 const BLACK_FRAMES = 0.15;
+// Not every film has a true black in it: taken for one, its shadows were lost.
+const BLACK_SHARE = 0.85;
 const WHITE_FRAMES = 0.88;
 const MIN_RANGE = 0.25;
 // Greys are looked for in the middle tones, among the least colored pixels.
@@ -22,14 +26,18 @@ const GREY_FROM = 0.12;
 const GREY_TO = 0.85;
 // A tint is the camera's when all but this share of the scenes have it.
 const SHARED = 0.25;
-// How bright a film's middle usually is, and how far to go towards it.
+// How bright a film's middle usually is, and how far to go towards it. A
+// brighter one is the film's own: darkened as far as a dark one is brightened,
+// real recordings came out a third too dark. Only where the white has run out
+// is it the camera that let in too much light.
 const MIDDLE = 0.27;
-const MIDDLE_STRENGTH = 0.7;
+const BRIGHTEN = 0.7;
+const DARKEN_BLOWN = 0.9;
 // The color left, relative to brightness: 0.155 in the clean film, 0.08 in
 // washed-out copies. Under MONOCHROME there is none to bring back.
 const FULL_COLOR = 0.155;
 const MONOCHROME = 0.02;
-const MOST_SATURATION = 1.6;
+const MOST_SATURATION = 1.25; // a dull film looks the same as a faded one
 // Darker than this along a whole edge, in every sample: a black bar.
 const BAR = 0.05;
 const MOST_BAR = 0.3;
@@ -131,7 +139,7 @@ function fitGrade(samples, screen = null, need = 1) {
     if (frames.length < MIN_SAMPLES) return null;
 
     const channels = [0, 1, 2];
-    const black = channels.map((c) => quantile(frames.map((list) => quantile(list.map((p) => p[c]), DARKEST)), BLACK_FRAMES));
+    const black = channels.map((c) => BLACK_SHARE * quantile(frames.map((list) => quantile(list.map((p) => p[c]), DARKEST)), BLACK_FRAMES));
 
     // The camera's tint: what every scene has in common. A film can be golden
     // or cold for long stretches, but not in each and every scene; where some
@@ -174,7 +182,9 @@ function fitGrade(samples, screen = null, need = 1) {
     // How bright its middle is.
     const middles = stretched.map((list) => list.map((p) => luma(...p)).filter((l) => l > 0.03)).filter((list) => list.length > 0).map((list) => quantile(list, 0.5));
     const now = clamp(quantile(middles, 0.5), 0.01, 0.95);
-    const overall = 1 + (clamp(Math.log(MIDDLE) / Math.log(now), 0.72, 1.6) - 1) * MIDDLE_STRENGTH;
+    const blown = clamp((Math.max(...white) - 0.93) / 0.05, 0, 1);
+    const towards = now > MIDDLE ? DARKEN_BLOWN * blown : BRIGHTEN;
+    const overall = 1 + (clamp(Math.log(MIDDLE) / Math.log(now), 0.72, 1.6) - 1) * towards;
     stretched = bend([overall, overall, overall]);
 
     const color = quantile(stretched.map((list) => {
