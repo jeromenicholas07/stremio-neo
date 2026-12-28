@@ -1,0 +1,124 @@
+// Remaster in words: the levels, how long they take, and where one is.
+// The work itself is done on this PC by the download engine (downloads/remaster.js).
+
+const { formatBytes, formatTimeLeft } = require('../downloads/format');
+
+const LEVELS = [
+    { id: 'quick', name: 'Quick', gives: 'Clean and steady, with less fine detail' },
+    { id: 'standard', name: 'Standard', gives: 'Natural faces and fabric. Right for most films' },
+    { id: 'high', name: 'High', gives: 'More true detail, sharper on a 4K screen' },
+    { id: 'best', name: 'Best', gives: 'A little more again. For copies that aren’t very noisy' },
+];
+const DEFAULT_LEVEL = 'standard';
+const levelName = (id) => (LEVELS.find((level) => level.id === id) || LEVELS[1]).name;
+
+// Frames a second for a full 1920 x 1080 picture on an RTX 5070 Ti: until Neo
+// has tried this PC itself.
+const REFERENCE = { quick: 16, standard: 12, high: 7.5, best: 4 };
+const FILM = { seconds: 2 * 3600, rate: 24 };
+// Films are mostly wide, so there is less picture to do than in a show.
+const SHARE = { movie: 0.77, series: 1 };
+
+/** "2h 7min", "127 min" or "2:07:00" in seconds; null when it says nothing. */
+function secondsOf(runtime) {
+    const text = String(runtime || '');
+    const clock = /^(\d+):(\d\d)(?::(\d\d))?$/.exec(text.trim());
+    if (clock) return clock[3] === undefined ? (Number(clock[1]) * 60 + Number(clock[2])) * 60 : Number(clock[1]) * 3600 + Number(clock[2]) * 60 + Number(clock[3]);
+    const hours = /(\d+)\s*h/i.exec(text);
+    const minutes = /(\d+)\s*m/i.exec(text) || (hours ? null : /^\s*(\d+)\s*$/.exec(text));
+    const seconds = (hours ? Number(hours[1]) * 3600 : 0) + (minutes ? Number(minutes[1]) * 60 : 0);
+    return seconds > 0 ? seconds : null;
+}
+
+/**
+ * How long a level takes, in seconds.
+ * @param {string} level
+ * @param {{ seconds: number | null, type: string }} film
+ * @param {object | null} speeds - of this PC, from the engine
+ */
+function estimate(level, { seconds, type }, speeds) {
+    const speed = (speeds && speeds[level]) || REFERENCE[level];
+    return (seconds || FILM.seconds) * FILM.rate * (SHARE[type] || 1) / speed;
+}
+
+/** "about 2 h 10 min": no more exact than it can be. */
+function aboutText(seconds) {
+    const minutes = seconds / 60;
+    const step = minutes < 20 ? 1 : minutes < 60 ? 5 : minutes < 240 ? 10 : 30;
+    const rounded = Math.max(1, Math.round(minutes / step) * step);
+    const hours = Math.floor(rounded / 60);
+    return `about ${[hours > 0 ? `${hours} h` : null, rounded % 60 > 0 ? `${rounded % 60} min` : null].filter(Boolean).join(' ')}`;
+}
+
+const UNFIT = {
+    'no-card': 'Remastering needs an NVIDIA RTX graphics card with 8 GB of memory or more. This PC has no NVIDIA card.',
+    'small-card': 'Remastering needs an NVIDIA RTX graphics card with 8 GB of memory or more. The one in this PC can’t do it.',
+    'old-driver': 'Remastering needs a newer NVIDIA driver. Update it in the NVIDIA app, then start Neo again.',
+};
+const unfitText = (reason) => UNFIT[reason] || null;
+
+const SETUP_FAILURES = {
+    space: 'There isn’t enough space on the drive for the AI. Free about 25 GB, then try again.',
+    connection: 'The connection was lost while the AI was downloading. It goes on from there when you try again.',
+    damaged: 'A file arrived damaged. Try again: only that one is downloaded anew.',
+    libraries: 'The AI doesn’t start on this PC. Installing Microsoft’s “Visual C++ Redistributable (x64)” usually helps.',
+};
+
+function setupText({ setup, testing }) {
+    if (testing) return `Trying the AI out on this PC, ${testing.step} of ${testing.steps}`;
+    if (setup.running) return setup.stage === 'unpacking' ? 'Installing the AI' : `Downloading the AI, ${formatBytes(setup.received)} of ${formatBytes(setup.size)}`;
+    if (setup.failure) return SETUP_FAILURES[setup.failure] || 'The AI couldn’t be installed. Try again.';
+    return null;
+}
+
+const WAITING = {
+    watching: 'Paused while you watch',
+    busy: 'Paused while something runs full screen',
+    battery: 'Paused until the PC is plugged in',
+    hot: 'Paused for the graphics card to cool down',
+    running: 'Another remaster is still running',
+    space: 'Waiting for space on the drive',
+    again: 'Interrupted, trying again',
+};
+const WORKING = { studying: 'Looking at the film', starting: 'Starting the AI', finishing: 'Finishing' };
+const ERRORS = {
+    hdr: 'This copy is HDR, which is left as it is',
+    unreadable: 'The film’s file can’t be read',
+    card: 'The graphics card doesn’t have enough memory for this level. Try a lower one.',
+    'no-card': 'The graphics card isn’t answering. Restart the PC, then try again.',
+};
+
+/**
+ * One line on where a remaster is.
+ * @param {object} item - a download with `remaster`
+ * @param {object | null} engine - the engine's own state (`state.remaster`)
+ */
+function statusText(item, engine) {
+    const { status, reason, percent, secondsLeft, missing, level } = item.remaster;
+    switch (status) {
+        case 'done': return `Remastered, ${levelName(level)}`;
+        case 'paused': return percent > 0 ? `Paused at ${percent}%` : 'Paused';
+        case 'error': return ERRORS[reason] || 'It stopped with an error. Try again, or choose another level.';
+        case 'working':
+            if (WORKING[reason]) return WORKING[reason];
+            return [`Remastering, ${percent}%`, secondsLeft !== null ? formatTimeLeft(secondsLeft) : null].filter(Boolean).join(' · ');
+        default: {
+            const setup = engine ? setupText(engine) : null;
+            if (item.status !== 'done') return 'Starts when the film is downloaded';
+            if (setup) return setup;
+            if (reason === 'memory') return missing > 0 ? `Waiting for memory: close a few apps (about ${Math.ceil(missing)} GB short)` : 'Waiting for free memory. Closing a few apps helps';
+            if (WAITING[reason]) return percent > 0 ? `${WAITING[reason]} (${percent}%)` : WAITING[reason];
+            return percent > 0 ? `In the queue, ${percent}% done` : 'In the queue';
+        }
+    }
+}
+
+/** Whether the AI couldn't be put on this PC: nothing goes on until that is tried again. */
+const setupFailed = (engine) => Boolean(engine && !engine.setup.installed && !engine.setup.running && engine.setup.failure);
+
+const isRemastered = (item) => Boolean(item && item.remaster && item.remaster.status === 'done' && item.play);
+const isActive = (item) => Boolean(item && item.remaster && ['waiting', 'working'].includes(item.remaster.status));
+/** Whether a stream is a remastered copy: nothing is to be added to that one. */
+const isRemasteredStream = (stream) => Boolean(stream && stream.behaviorHints && stream.behaviorHints.bingeGroup === 'neo-remastered');
+
+module.exports = { LEVELS, DEFAULT_LEVEL, levelName, secondsOf, estimate, aboutText, unfitText, setupText, setupFailed, statusText, isRemastered, isActive, isRemasteredStream };

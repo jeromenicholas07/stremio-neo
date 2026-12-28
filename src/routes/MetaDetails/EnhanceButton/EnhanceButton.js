@@ -11,12 +11,16 @@ const EnhanceIcon = require('stremio/components/EnhanceIcon');
 const { enhanceQueue, useEnhanceItem, useEnhanced, playRequest } = require('stremio/services/enhance');
 const { isEnhanced, setEnhanced } = require('stremio/services/enhance/settings');
 const { isReady, percentOf, statusText } = require('stremio/services/enhance/status');
+const { useDownload } = require('stremio/services/downloads');
+const { isRemastered, isActive, statusText: remasterText } = require('stremio/services/remaster');
 const styles = require('./styles');
 
 const EnhanceButton = ({ className, title }) => {
     const { metaId } = title;
     const on = useEnhanced(metaId);
     const item = useEnhanceItem(title.type, title.videoId);
+    const download = useDownload(title.type, title.videoId);
+    const remastered = isRemastered(download);
     // Turned on here, or opened again with it on (another episode, say).
     React.useEffect(() => {
         if (on && isEnhanced(metaId)) enhanceQueue.want(title);
@@ -25,15 +29,15 @@ const EnhanceButton = ({ className, title }) => {
         if (on) playRequest.ask(title);
         else setEnhanced(metaId, true);
     }, [on, title]);
-    const working = on && item !== null && item.status === 'reading' && !isReady(item);
+    const working = on && !remastered && item !== null && item.status === 'reading' && !isReady(item);
     return (
         <Button
             className={classnames(className, styles['enhance-button'], { 'on': on })}
-            title={on ? statusText(item, false) : 'Cleans up a poor copy while it plays: less noise, corrected colors, sharp in 4K'}
+            title={on ? (remastered || isActive(download) ? remasterText(download, null) : statusText(item, false)) : 'Cleans up a poor copy while it plays: less noise, corrected colors, sharp in 4K'}
             onClick={onClick}
         >
             {on ? <Icon className={styles['icon']} name={'play'} /> : <EnhanceIcon className={styles['icon']} />}
-            <span className={styles['name']}>{on ? 'Play enhanced' : '4K Enhance'}</span>
+            <span className={styles['name']}>{on ? (remastered ? 'Play remastered' : 'Play enhanced') : '4K Enhance'}</span>
             {working ? <span className={styles['percent']}>{`${percentOf(item)}%`}</span> : null}
         </Button>
     );

@@ -155,3 +155,62 @@
         }
     }
 }
+
+.enhance-card .remaster {
+    margin-top: 0.75rem;
+    padding-top: 0.7rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+
+    .remaster-row {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 0.8rem;
+    }
+
+    .remaster-words {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .remaster-name {
+        font-size: 0.95rem;
+        font-weight: 700;
+    }
+
+    .remaster-status {
+        margin-top: 0.1rem;
+        font-size: 0.88rem;
+        line-height: 1.35;
+        font-variant-numeric: tabular-nums;
+        color: rgba(255, 255, 255, 0.7);
+
+        &[data-ready='true'] {
+            color: var(--secondary-accent-color);
+        }
+    }
+
+    .remaster-start {
+        flex: none;
+        padding: 0.45rem 1rem;
+        border-radius: 0.25rem;
+        font-size: 0.95rem;
+        font-weight: 700;
+        color: var(--primary-foreground-color);
+        background-color: var(--enhance-color);
+        transition: background-color 0.15s ease;
+
+        &:hover,
+        &:focus {
+            background-color: var(--enhance-color-strong);
+        }
+    }
+
+    .remaster-links {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 0.2rem;
+        margin: 0.35rem 0 -0.2rem -0.6rem;
+    }
+}

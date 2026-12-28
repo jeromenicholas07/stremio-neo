@@ -1,0 +1,263 @@
+"""What happens to the picture before and after the AI, on the graphics card.
+
+Before: the corrections 4K Enhance makes live (src/services/enhance/shader.js and
+veil.js), so a remastered film has the same colors and the same dark nights: the light
+held steady, a tilted screen straightened, the grey veil taken off scene by scene, the
+film's color correction. The numbers come from the same study of the copy.
+
+After: the film's own detail goes back in where the copy shows it well enough.
+
+Pictures are 1,3,h,w tensors from 0 to 1, in the video's own (gamma) values.
+"""
+
+import torch
+import torch.nn.functional as F
+
+LUMA = (0.2126, 0.7152, 0.0722)
+
+
+def luma(x):
+    r, g, b = LUMA
+    return x[:, 0:1] * r + x[:, 1:2] * g + x[:, 2:3] * b
+
+
+# ── To and from the video's own form ────────────────────────────────────────
+
+
+class Colors:
+    """YUV 4:2:0, 10 bit, as ffmpeg reads and writes it."""
+
+    def __init__(self, matrix, device):
+        kr, kb = {"bt601": (0.299, 0.114), "bt2020": (0.2627, 0.0593)}.get(matrix, (0.2126, 0.0722))
+        kg = 1 - kr - kb
+        self.back = torch.tensor([[1, 0, 2 * (1 - kr)], [1, -2 * (1 - kb) * kb / kg, -2 * (1 - kr) * kr / kg], [1, 2 * (1 - kb), 0]], device=device)
+        kr, kb = LUMA[0], LUMA[2]
+        self.there = torch.tensor([list(LUMA), [-kr / (2 * (1 - kb)), -LUMA[1] / (2 * (1 - kb)), 0.5], [0.5, -LUMA[1] / (2 * (1 - kr)), -kb / (2 * (1 - kr))]], device=device)
+
+    def to_rgb(self, planes, height, width, clean=0.0):
+        """`planes`: one frame of yuv420p10le, as int16, on the card; limited range.
+        `clean`: how much of its color noise goes, 0 to 1."""
+        size = height * width
+        quarter = size // 4
+        y = planes[:size].view(1, 1, height, width).float().sub_(64).div_(876)
+        uv = planes[size:size + 2 * quarter].view(1, 2, height // 2, width // 2).float().sub_(512).div_(896)
+        if clean > 0:
+            uv = clean_color(uv, F.avg_pool2d(y, 2), clean)
+        uv = F.interpolate(uv, size=(height, width), mode="bilinear", align_corners=False)
+        return torch.einsum("cd,bdhw->bchw", self.back, torch.cat([y, uv], 1)).clamp_(0, 1)
+
+    def to_p010(self, rgb):
+        """Ready for the encoder: brightness, then color, in the upper 10 of 16 bits. BT.709."""
+        yuv = torch.einsum("cd,bdhw->bchw", self.there, rgb)
+        # A touch of noise below one step: smooth walls and skies get no bands.
+        y = yuv[:, 0:1].mul(876).add_(64).add_(torch.rand_like(yuv[:, 0:1])).floor_().clamp_(64, 940)
+        uv = F.avg_pool2d(yuv[:, 1:], 2).mul_(896).add_(512.5).floor_().clamp_(64, 960)
+        joined = torch.cat([y.flatten(), uv[0].permute(1, 2, 0).flatten()])
+        return joined.mul_(64).sub_(32768).to(torch.int16).bitwise_xor_(-32768)
+
+
+# Color noise, and the wide rainbow ripples where a camera's pixels and a screen's nearly
+# line up. The brightness follows neither, so the color is averaged ever further out over
+# what the brightness shows as one surface. The AI took such blotches for something real:
+# in the trials they opened an actor's closed eyes.
+STEPS = (1, 3, 7)  # in pixels of the color planes
+ONE_SURFACE = 0.05  # more of a step in brightness is another surface
+ONE_COLOR = 0.05  # and so is more of a step in color
+
+
+def clean_color(uv, light, amount):
+    h, w = uv.shape[-2:]
+    out, light = uv.half(), light.half()
+    for step in STEPS:
+        around = F.unfold(F.pad(torch.cat([out, light], 1), (2 * step,) * 4, mode="replicate"), 5, dilation=step).view(3, 25, h, w)
+        dl = (around[2] - light[0]) / ONE_SURFACE
+        dc = (around[:2] - out[0].unsqueeze(1)) / ONE_COLOR
+        weight = torch.exp(-dl * dl - (dc * dc).sum(0))
+        out = ((around[:2] * weight).sum(1) / weight.sum(0)).unsqueeze(0)
+    return torch.lerp(uv, out.float(), amount)
+
+
+def resize(x, height, width):
+    if x.shape[-2:] == (height, width):
+        return x
+    if x.shape[-1] > width:
+        return F.interpolate(x, size=(height, width), mode="area")
+    return F.interpolate(x, size=(height, width), mode="bicubic", align_corners=False).clamp(0, 1)
+
+
+# ── Before the AI ───────────────────────────────────────────────────────────
+
+LIGHT = 1.8  # veil.js
+GAIN = (-1.65, -0.42, 0.31)
+LEAST_GAIN = 0.2
+SMALLEST = 1e-5
+DARKEST = 0.02
+CELLS = (36, 64)
+FOLLOW_SCENE = 0.08  # shader.js from here on
+CUT = 0.22
+CORE = 2.0
+LEAST_NOISE = 0.004
+MUCH_NOISE = 0.01
+PULSE = (0.05, 0.14)
+FOLLOW = 0.1
+AROUND = [(x, y) for y in (-3, -1, 0, 1, 3) for x in (-3, -1, 0, 1, 3)]
+
+
+def smoothstep(low, high, x):
+    t = ((x - low) / (high - low)).clamp(0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def onto(corners):
+    """The flat map that lays the unit square on four corners (shader.js, `onto`)."""
+    (x0, y0), (x1, y1), (x2, y2), (x3, y3) = corners
+    dx, dy = x0 - x1 + x2 - x3, y0 - y1 + y2 - y3
+    over = (x1 - x2) * (y3 - y2) - (x3 - x2) * (y1 - y2)
+    g = (dx * (y3 - y2) - (x3 - x2) * dy) / over
+    h = ((x1 - x2) * dy - dx * (y1 - y2)) / over
+    return [x1 - x0 + g * x1, x3 - x0 + h * x3, x0, y1 - y0 + g * y1, y3 - y0 + h * y3, y0, g, h]
+
+
+class Correction:
+    def __init__(self, study, height, width, device):
+        self.device = device
+        grade = (study or {}).get("grade")
+        look = (study or {}).get("look") or {}
+        self.need = float(look.get("need", 0.6))
+        self.veil = grade["veil"] if grade and grade["veil"]["share"] > 0 else None
+        self.color = None
+        if grade and not (grade["saturation"] == 1 and grade["range"] == 1 and all(v == 1 for v in grade["white"] + grade["gamma"])):
+            of = lambda values: torch.tensor(values, device=device, dtype=torch.float32).view(1, 3, 1, 1)
+            self.color = (of(grade["white"]), float(grade["range"]), of(grade["gamma"]), float(grade["saturation"]))
+        self.luma = torch.tensor(LUMA, device=device).view(3, 1, 1)
+        self.grid = None
+        screen = look.get("screen")
+        if screen:
+            a = onto(screen["corners"])
+            y, x = torch.meshgrid((torch.arange(height, device=device) + 0.5) / height, (torch.arange(width, device=device) + 0.5) / width, indexing="ij")
+            under = a[6] * x + a[7] * y + 1
+            self.grid = torch.stack([(a[0] * x + a[1] * y + a[2]) / under * 2 - 1, (a[3] * x + a[4] * y + a[5]) / under * 2 - 1], -1)[None]
+        self.held = None
+        self.scene = None
+        self.last = None
+
+    @torch.no_grad()
+    def __call__(self, x):
+        if self.need > 0:
+            x = self.steady(x)
+        if self.grid is not None:
+            x = F.grid_sample(x, self.grid, mode="bicubic", padding_mode="border", align_corners=False).clamp(0, 1)
+        if self.veil is not None:
+            x = self.unveil(x)
+        return self.correct(x) if self.color is not None else x
+
+    def steady(self, x):
+        mean = luma(x).mean().clamp_min(0.002)
+        if self.held is None:
+            self.held = mean
+        else:
+            own = smoothstep(*PULSE, (mean / self.held - 1).abs())
+            self.held = torch.lerp(self.held, mean, FOLLOW + (1 - FOLLOW) * own)
+        return (x * (self.held / mean)).clamp(0, 1)
+
+    def unveil(self, x):
+        cells = F.adaptive_avg_pool2d(x, CELLS)[0]
+        small = F.adaptive_avg_pool2d(luma(x), (9, 16)).flatten()
+        found = cells.flatten(1).sort(1).values[:, int(DARKEST * CELLS[0] * CELLS[1])] ** LIGHT
+        weights = self.luma.flatten()
+        found = found * (float(self.veil["most"]) / (found @ weights).clamp_min(SMALLEST)).clamp_max(1)
+        light = (((cells ** LIGHT) - found.view(3, 1, 1)).clamp_min(0) * self.luma).sum(0).mean()
+        base, by_veil, by_light = GAIN
+        gain = torch.exp(base + by_veil * torch.log((found @ weights).clamp_min(SMALLEST)) + by_light * torch.log(light.clamp_min(SMALLEST))).clamp(LEAST_GAIN, 1)
+        now = torch.cat([found, gain[None]])
+        if self.scene is None:
+            self.scene = now
+        else:
+            cut = (small - self.last).abs().sum() > CUT * (small.sum() + 2)
+            self.scene = torch.where(cut, now, torch.lerp(self.scene, now, FOLLOW_SCENE))
+        self.last = small
+        share = float(self.veil["share"])
+        veil, gain = self.scene[:3].view(1, 3, 1, 1) * share, self.scene[3] ** share
+
+        # Around the veil's own level noise would come out as black specks: there, only
+        # what stands out from its surroundings by more than the noise is kept.
+        l = luma(x)
+        noise = self.noise(l)
+        much = smoothstep(LEAST_NOISE * 1.5, MUCH_NOISE, noise)
+        if float(much) > 0:
+            h, w = x.shape[-2:]
+            wide, near = F.pad(x, (3, 3, 3, 3), mode="replicate"), F.pad(l, (3, 3, 3, 3), mode="replicate")
+            reach = 0.03 + 2.5 * noise
+            total, mean = torch.zeros_like(l), torch.zeros_like(x)
+            for dx, dy in AROUND:
+                e = (near[:, :, 3 + dy:3 + dy + h, 3 + dx:3 + dx + w] - l) / reach
+                k = torch.exp(-e * e - (dx * dx + dy * dy) * 0.12)
+                mean += k * wide[:, :, 3 + dy:3 + dy + h, 3 + dx:3 + dx + w]
+                total += k
+            mean /= total
+            d = x - mean
+            q = d * d
+            x = mean + d * q / (q + CORE * CORE * noise * noise * much + 1e-9)
+        return ((x.clamp_min(0) ** LIGHT - veil).clamp_min(0) * gain) ** (1 / LIGHT)
+
+    @staticmethod
+    def noise(l):
+        """How much noise there is, from the calmest parts of the picture."""
+        rough = l - F.avg_pool2d(F.pad(l, (1, 1, 1, 1), mode="replicate"), 3, 1)
+        blocks = F.avg_pool2d(rough * rough, 16).flatten()
+        return (blocks.kthvalue(max(1, blocks.numel() // 4)).values.sqrt() * 1.06).clamp_min(LEAST_NOISE)
+
+    def correct(self, x):
+        white, span, gamma, saturation = self.color
+        x = x / white
+        x = (x * (1 + (1 / span - 1) * (x.amax(1, True) / span).clamp_max(1.2))).clamp(0, 1.35) ** gamma
+        l = luma(x)
+        x = l + (x - l) * saturation
+        x = torch.where(x <= 1, torch.lerp(x, x * x * (3 - 2 * x), 0.05), x)
+        over = (x - 0.9).clamp_min(0)
+        return (x.clamp_max(0.9) + over / (1 + over * 6)).clamp(0, 1)
+
+
+# ── After the AI ────────────────────────────────────────────────────────────
+
+
+def blur(x, sigma):
+    reach = max(1, int(3 * sigma + 0.5))
+    at = torch.arange(-reach, reach + 1, device=x.device, dtype=x.dtype)
+    k = torch.exp(-at * at / (2 * sigma * sigma))
+    k = k / k.sum()
+    return F.conv2d(F.conv2d(F.pad(x, (reach,) * 4, mode="replicate"), k.view(1, 1, 1, -1)), k.view(1, 1, -1, 1))
+
+
+def strength(x, sigma):
+    """How strong something is around each spot; worked out at a quarter of the size."""
+    small = F.avg_pool2d(x, 4, ceil_mode=True, count_include_pad=False)
+    return F.interpolate(blur(small, sigma / 4), size=x.shape[-2:], mode="bilinear", align_corners=False)
+
+
+SIZES = (1.15, 2.6, 5.6)  # of detail, in pixels of a picture 1920 wide
+SHARE = (0.7, 0.56)  # of the copy's own detail, at most
+
+
+@torch.no_grad()
+def own_detail(made, copy):
+    """The copy's own detail back into the AI's picture: only where the two agree, and
+    never where it is mostly noise. Trials: closer to the real film at every size of
+    detail up to 840 pixels wide, and less flicker."""
+    scale = made.shape[-1] / 1920
+    sizes = [s * scale for s in SIZES]
+    a, r = luma(made) * 255, luma(copy) * 255
+    soft_a, soft_r = [blur(a, s) for s in sizes], [blur(r, s) for s in sizes]
+    fine_a, fine_r = a - soft_a[0], r - soft_r[0]
+    # At the finest size there is nothing true in such a copy: much more there than the
+    # AI made is noise.
+    quiet = (1.6 - torch.sqrt(strength(fine_r * fine_r, 6 * scale) / (strength(fine_a * fine_a, 6 * scale) + 0.6))).clamp(0, 1)
+    change = 0
+    for i, share in enumerate(SHARE):
+        x, y = soft_a[i] - soft_a[i + 1], soft_r[i] - soft_r[i + 1]
+        s = sizes[i + 1] * 2.2
+        xx, yy, xy = strength(x * x, s) + 0.05, strength(y * y, s) + 0.05, strength(x * y, s)
+        weight = share * ((xy / torch.sqrt(xx * yy) - 0.35) / 0.35).clamp(0, 1) * quiet
+        mixed = (1 - weight) * x + weight * y * torch.sqrt((xx / yy).clamp(0.25, 6))
+        change = change + mixed * torch.sqrt((xx / (strength(mixed * mixed, s) + 0.05)).clamp(1, 1.6)) - x
+    return (made + change / 255).clamp(0, 1)

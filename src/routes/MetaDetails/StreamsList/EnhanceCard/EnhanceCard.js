@@ -1,5 +1,6 @@
 // Above the streams of a title 4K Enhance is on for: which copy it is about,
-// how far that is, and the button that plays it.
+// how far that is, and the button that plays it. Below that, Remaster: the
+// same copy, redrawn by an AI ahead of time.
 
 const React = require('react');
 const PropTypes = require('prop-types');
@@ -9,10 +10,13 @@ const EnhanceIcon = require('stremio/components/EnhanceIcon');
 const { enhanceQueue, useEnhanceItem, playRequest } = require('stremio/services/enhance');
 const { setEnhanced } = require('stremio/services/enhance/settings');
 const { statusText, currentCopy, percentOf, isReady } = require('stremio/services/enhance/status');
+const { isRemastered } = require('stremio/services/remaster');
+const RemasterPart = require('./RemasterPart');
 const styles = require('./styles');
 
 // `missing`: Play was pressed and the copy is not among the streams.
-const EnhanceCard = ({ title, starting, missing }) => {
+const EnhanceCard = ({ title, starting, missing, seconds, download, onRemaster }) => {
+    const remastered = isRemastered(download);
     const item = useEnhanceItem(title.type, title.videoId);
     const copy = currentCopy(item);
     const chosen = item !== null && item.chosen === true;
@@ -52,7 +56,7 @@ const EnhanceCard = ({ title, starting, missing }) => {
                     :
                     null
             }
-            <div className={styles['footer']}>
+            {remastered ? null : <div className={styles['footer']}>
                 <div className={styles['status']} data-ready={ready}>{status}</div>
                 {
                     gone ?
@@ -63,7 +67,8 @@ const EnhanceCard = ({ title, starting, missing }) => {
                             <span>{ready ? 'Play' : 'Play now'}</span>
                         </Button>
                 }
-            </div>
+            </div>}
+            <RemasterPart title={title} seconds={seconds} download={download} onRemaster={onRemaster} onPlay={() => playRequest.ask(title)} />
             <div className={styles['hint']}>To use another copy, press <EnhanceIcon className={styles['hint-icon']} /> next to it.</div>
         </div>
     );
@@ -73,6 +78,9 @@ EnhanceCard.propTypes = {
     title: PropTypes.object.isRequired,
     starting: PropTypes.bool,
     missing: PropTypes.bool,
+    seconds: PropTypes.number,
+    download: PropTypes.object,
+    onRemaster: PropTypes.func,
 };
 
 module.exports = EnhanceCard;

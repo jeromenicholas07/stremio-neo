@@ -1,0 +1,143 @@
+:import('~stremio/components/ModalDialog/styles.less') {
+    modal-dialog-container: modal-dialog-container;
+    modal-dialog-content: modal-dialog-content;
+    title-container: title-container;
+    body-container: body-container;
+    buttons-container: buttons-container;
+}
+
+.remaster-dialog {
+    // Four levels and what to know about them: Start has to stay in sight.
+    .modal-dialog-container {
+        max-height: 94%;
+
+        .modal-dialog-content {
+            .title-container {
+                height: 4rem;
+            }
+
+            .body-container {
+                padding: 0;
+            }
+
+            .buttons-container {
+                position: sticky;
+                bottom: 0;
+                z-index: 1;
+                margin: 0;
+                padding: 1.25rem 0 1.5rem;
+                background-color: var(--modal-background-color);
+            }
+        }
+    }
+
+    .content {
+        width: 34rem;
+        max-width: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+        line-height: 1.45;
+        color: var(--primary-foreground-color);
+    }
+
+    .levels {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+    }
+
+    .level {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 0.85rem;
+        padding: 0.6rem 0.9rem;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 0.45rem;
+        background-color: rgba(255, 255, 255, 0.03);
+
+        &:hover,
+        &:focus {
+            background-color: rgba(255, 255, 255, 0.08);
+        }
+
+        .dot {
+            flex: none;
+            width: 1.05rem;
+            height: 1.05rem;
+            border: 2px solid rgba(255, 255, 255, 0.4);
+            border-radius: 50%;
+        }
+
+        .words {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 0.1rem;
+        }
+
+        .level-name {
+            display: flex;
+            flex-direction: row;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.6rem;
+            font-size: 1.05rem;
+            font-weight: 600;
+        }
+
+        .tag {
+            font-size: 0.78rem;
+            font-weight: 400;
+            color: var(--enhance-color-light);
+        }
+
+        .gives {
+            font-size: 0.88rem;
+            color: rgba(255, 255, 255, 0.6);
+        }
+
+        .time {
+            flex: none;
+            font-size: 0.95rem;
+            font-variant-numeric: tabular-nums;
+            color: rgba(255, 255, 255, 0.85);
+        }
+
+        &.chosen {
+            border-color: var(--enhance-color-light);
+            background-color: rgba(114, 180, 255, 0.1);
+
+            .dot {
+                border-color: var(--enhance-color-light);
+                background-color: var(--enhance-color-light);
+                box-shadow: inset 0 0 0 0.16rem #1b1b1b;
+            }
+        }
+    }
+
+    .facts {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        padding-left: 1.1rem;
+        font-size: 0.88rem;
+        color: rgba(255, 255, 255, 0.6);
+
+        li {
+            overflow: visible; // the dots stand outside
+            list-style: disc;
+        }
+    }
+
+    .note {
+        color: rgba(255, 255, 255, 0.6);
+    }
+
+    .cancel {
+        flex: 0 1 8rem;
+        background-color: rgba(255, 255, 255, 0.1);
+    }
+}

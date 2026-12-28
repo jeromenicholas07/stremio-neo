@@ -22,7 +22,8 @@ const isHdr = (stream) => HDR.test(`${stream.name || ''} ${stream.description ||
  */
 async function findCopies({ type, metaId, videoId }, { addons, downloadOf = () => null }) {
     const download = downloadOf(type, videoId);
-    const own = download && download.play ? [download.play] : [];
+    // The film as it was downloaded, not what was made of it.
+    const own = download && download.play ? [download.playOriginal || download.play] : [];
     const { streams, asked, failed } = await fetchStreams(addons, type, videoId, { accepts: (stream) => Boolean(stream) });
     const ranked = rankStreams(streams, getEffectiveAutoPickSettings(type, metaId), { anySource: true });
     const plain = (list) => list.filter((stream) => isReadable(stream) && !isHdr(stream));

@@ -17,7 +17,8 @@ function useStartDownload({ type, metaId, name, releaseInfo }) {
         toast.show({ type: 'error', title: 'Not downloaded', message, timeout: 5000 });
     }, [toast]);
 
-    // `stream`: one the person picked, with `addon: { id, name }` on it.
+    // `stream`: one the person picked, with `addon: { id, name }` on it. Gives
+    // the download's id, or null when there is none.
     const start = React.useCallback(async (video, stream) => {
         const label = [name, episodeLabel(video)].filter(Boolean).join(' ');
         try {
@@ -33,7 +34,10 @@ function useStartDownload({ type, metaId, name, releaseInfo }) {
                 ...forEngine(stream),
             }]);
             const [result] = results;
-            if (result.error) return fail(reasonText(result.error));
+            if (result.error) {
+                fail(reasonText(result.error));
+                return null;
+            }
             const item = state.items.find(({ id }) => id === result.id);
             if (result.existing && item && streamKey(item.stream) !== streamKey(stream)) {
                 toast.show({
@@ -42,7 +46,7 @@ function useStartDownload({ type, metaId, name, releaseInfo }) {
                     message: 'It uses another stream. Delete it on the Downloads page first to use this one.',
                     timeout: 6000,
                 });
-                return;
+                return result.id;
             }
             const size = sizeOf(stream);
             const over = size === null ? 0 : state.committedBytes + size - state.settings.limitBytes;
@@ -53,8 +57,10 @@ function useStartDownload({ type, metaId, name, releaseInfo }) {
                     : size === null ? undefined : formatBytes(size),
                 timeout: over > 0 ? 7000 : 3000,
             });
+            return result.id;
         } catch (error) {
             fail(reasonText(error.code));
+            return null;
         }
     }, [type, metaId, name, releaseInfo, toast, fail]);
 

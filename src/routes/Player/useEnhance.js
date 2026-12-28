@@ -8,6 +8,7 @@ const createEnhancer = require('stremio/services/enhance/enhancer');
 const { buildFilter } = require('stremio/services/enhance/shader');
 const { enhanceQueue } = require('stremio/services/enhance');
 const { studyCopy } = require('stremio/services/enhance/sampler');
+const { isRemasteredStream } = require('stremio/services/remaster/text');
 const { CHANGE_EVENT, STUDY_EVENT, isEnhanced, setEnhanced, studyKeyOf, loadStudy, saveStudy } = require('stremio/services/enhance/settings');
 
 // Played this long before the film is sampled: the start needs the connection.
@@ -19,7 +20,8 @@ const SETTLE_SECONDS = 8;
  */
 const useEnhance = ({ shell, windows, title, stream, streamingServerUrl, time, duration, onReady }) => {
     const titleId = title !== null ? title.metaId : null;
-    const supported = Boolean(shell && shell.active && windows);
+    // A remastered copy has all of it done already, and better.
+    const supported = Boolean(shell && shell.active && windows) && !isRemasteredStream(stream);
     const [enabled, setEnabled] = React.useState(() => isEnhanced(titleId));
     React.useEffect(() => {
         const update = () => setEnabled(isEnhanced(titleId));

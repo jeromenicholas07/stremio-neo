@@ -178,7 +178,7 @@ class StremioLauncher
         // Without it GitHub Pages' max-age=600 pins a stale bundle for up to 10
         // minutes after every deploy (the service worker often does not control
         // navigations inside the Stremio shell webview).
-        const string WEB_UI_CACHE_VERSION = "2026-12-26-quick-close";
+        const string WEB_UI_CACHE_VERSION = "2026-12-28-remaster";
         string webuiUrl = "https://jeromenicholas07.github.io/stremio-neo/?v="
             + Uri.EscapeDataString(WEB_UI_CACHE_VERSION)
             + "#/?streamingServerUrl=" + Uri.EscapeDataString("http://127.0.0.1:12470/");
@@ -2370,7 +2370,6 @@ class StremioLauncher
     // closes, so it can't outlive this process however that ends.
 
     const int ENGINE_PORT = 12472;
-    static readonly string[] EngineFiles = { "server.js", "engine.js", "net.js", "policy.js", "streamKey.js" };
     static Process _engineProc;
     static string _engineSecret;
 
@@ -2383,6 +2382,14 @@ class StremioLauncher
         return Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "StremioLauncherFULL", "shared", "downloads");
+    }
+
+    // Not under "shared": it is 15 GB, and can be fetched again.
+    static string AiDir()
+    {
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "StremioLauncherFULL", "ai");
     }
 
     // The Videos folder, unless OneDrive has taken it over: it would upload
@@ -2418,7 +2425,7 @@ class StremioLauncher
         byte[] random = new byte[32];
         using (var rng = new RNGCryptoServiceProvider()) rng.GetBytes(random);
         _engineSecret = BitConverter.ToString(random).Replace("-", "").ToLowerInvariant();
-        new Thread(() => RunDownloadEngine(runtime, script)) { IsBackground = true }.Start();
+        new Thread(() => RunDownloadEngine(runtime, script, stremioDir)) { IsBackground = true }.Start();
     }
 
     // Written out at every start, so an updated launcher brings its own engine.
@@ -2427,20 +2434,24 @@ class StremioLauncher
         string dir = Path.Combine(DownloadsDataDir(), "engine");
         Directory.CreateDirectory(dir);
         var assembly = System.Reflection.Assembly.GetExecutingAssembly();
-        foreach (string name in EngineFiles)
+        const string prefix = "downloads.";
+        // All that downloads/launcher.rsp put in; "ai/worker.py" goes in a folder.
+        foreach (string resourceName in assembly.GetManifestResourceNames())
         {
-            using (var resource = assembly.GetManifestResourceStream("downloads." + name))
-            {
-                if (resource == null) throw new InvalidOperationException("this build has no download engine (" + name + ")");
-                using (var file = File.Create(Path.Combine(dir, name))) resource.CopyTo(file);
-            }
+            if (!resourceName.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            string target = Path.Combine(dir, resourceName.Substring(prefix.Length).Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            using (var resource = assembly.GetManifestResourceStream(resourceName))
+            using (var file = File.Create(target)) resource.CopyTo(file);
         }
-        return Path.Combine(dir, "server.js");
+        string script = Path.Combine(dir, "server.js");
+        if (assembly.GetManifestResourceInfo(prefix + "server.js") == null) throw new InvalidOperationException("this build has no download engine");
+        return script;
     }
 
     // Keeps the engine running: KillStremioShell can take it down with the
     // rest of Stremio's processes, and a crash should only cost a few seconds.
-    static void RunDownloadEngine(string runtime, string script)
+    static void RunDownloadEngine(string runtime, string script, string stremioDir)
     {
         int quickExits = 0;
         while (_shutdown == 0 && quickExits < 6)
@@ -2461,6 +2472,9 @@ class StremioLauncher
                 psi.EnvironmentVariables["NEO_SECRET"] = _engineSecret;
                 psi.EnvironmentVariables["NEO_DATA_DIR"] = DownloadsDataDir();
                 psi.EnvironmentVariables["NEO_DOWNLOADS_DIR"] = DefaultDownloadsDir();
+                // Remaster (downloads/remaster.js): where its AI goes, and ffmpeg.
+                psi.EnvironmentVariables["NEO_AI_DIR"] = AiDir();
+                psi.EnvironmentVariables["NEO_TOOLS_DIR"] = stremioDir;
                 var proc = Process.Start(psi);
                 _engineProc = proc;
                 new Thread(() =>
@@ -2634,6 +2648,7 @@ class StremioLauncher
     {
         active = 0;
         percent = 0;
+        _trayText = null;
         string json;
         if (CallEngine("GET", "summary", null, out json) != 200) return false;
         Match count = Regex.Match(json, "\"active\":(\\d+)");
@@ -2641,11 +2656,17 @@ class StremioLauncher
         if (!count.Success || !Regex.IsMatch(json, "\"keepRunning\":true")) return false;
         active = int.Parse(count.Groups[1].Value);
         if (done.Success) percent = int.Parse(done.Groups[1].Value);
+        Match text = Regex.Match(json, "\"text\":\"([\\w ,%.]{1,50})\"");
+        if (text.Success) _trayText = "Stremio Neo: " + text.Groups[1].Value;
         return active > 0;
     }
 
+    // What the engine wants said instead: a remaster takes hours and is no download.
+    static string _trayText;
+
     static string TrayText(int active, int percent)
     {
+        if (_trayText != null) return _trayText;
         return "Stremio Neo: " + active + (active == 1 ? " download" : " downloads") + " left, " + percent + "%";
     }
 
@@ -2670,14 +2691,14 @@ class StremioLauncher
                     catch (Exception ex) { Console.WriteLine("[WARN] Could not open Neo: " + ex.Message); }
                 };
                 menu.Items.Add("Open Stremio Neo", null, delegate { openNeo(); });
-                menu.Items.Add("Stop downloading and quit", null, delegate { System.Windows.Forms.Application.ExitThread(); });
+                menu.Items.Add("Stop and quit", null, delegate { System.Windows.Forms.Application.ExitThread(); });
                 try { icon.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Process.GetCurrentProcess().MainModule.FileName); }
                 catch { icon.Icon = System.Drawing.SystemIcons.Application; }
                 icon.ContextMenuStrip = menu;
                 icon.Text = TrayText(active, percent);
                 icon.DoubleClick += delegate { openNeo(); };
                 icon.Visible = true;
-                icon.ShowBalloonTip(5000, "Still downloading", TrayText(active, percent), System.Windows.Forms.ToolTipIcon.None);
+                icon.ShowBalloonTip(5000, _trayText != null ? "Still remastering" : "Still downloading", TrayText(active, percent), System.Windows.Forms.ToolTipIcon.None);
                 int misses = 0;
                 timer.Interval = 5000;
                 timer.Tick += delegate

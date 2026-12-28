@@ -79,7 +79,9 @@ function createClient({ supported = isSupportedHere } = {}) {
 
     function nextDelay() {
         if (snapshot.phase === 'ready') {
-            const active = snapshot.state.items.some((item) => ACTIVE.includes(item.status));
+            const { remaster } = snapshot.state;
+            const active = snapshot.state.items.some((item) => ACTIVE.includes(item.status) || (item.remaster && ['waiting', 'working'].includes(item.remaster.status)))
+                || Boolean(remaster && (remaster.setup.running || remaster.testing));
             if (active) return watchers > 0 ? 1000 : 4000;
             return watchers > 0 ? 5000 : SLOW_MS;
         }
@@ -134,6 +136,8 @@ function createClient({ supported = isSupportedHere } = {}) {
         act: (id, action, body) => change('POST', `items/${id}/${action}`, body || {}),
         setSettings: (patch) => change('POST', 'settings', patch),
         chooseFolder: () => change('POST', 'choose-folder', {}),
+        /** 'setup', 'setup-stop' or 'setup-remove': the AI of Remaster. */
+        remaster: (action) => change('POST', `remaster/${action}`, {}),
         saveMeta: (body) => call('POST', 'meta', body),
         setPlaying: (body) => call('POST', 'playing', body),
     };

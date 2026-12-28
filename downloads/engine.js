@@ -15,6 +15,7 @@ const path = require('path');
 const { NetError, openPublic, readPublic, openLocal, readLocalJson, parsePublicUrl, cleanHeaders } = require('./net');
 const policy = require('./policy');
 const streamKey = require('./streamKey');
+const { Remaster, readRemaster } = require('./remaster');
 
 const { MB } = policy;
 
@@ -165,7 +166,8 @@ class Engine {
      *   freeSpace: (folder: string) => Promise<number>,
      *   log?: (line: string) => void, now?: () => number,
      *   net?: object, isOnline?: () => Promise<boolean>, version?: string,
-     * }} options - `net` and `now` are replaced in tests
+     *   remaster?: object,
+     * }} options - `net` and `now` are replaced in tests; `remaster`: see remaster.js
      */
     constructor(options) {
         this.options = options;
@@ -199,6 +201,7 @@ class Engine {
         this.metaIndex = new Map();
         this.recovered = null;
         this.choosing = Promise.resolve();
+        this.remaster = options.remaster ? new Remaster(this, options.remaster) : null;
     }
 
     // ─── Start, stop, index ──────────────────────────────────────────────
@@ -215,6 +218,7 @@ class Engine {
         await this.loadMetaIndex();
         for (const item of this.items) await this.recover(item);
         await this.checkFiles();
+        if (this.remaster) await this.remaster.start();
         await this.save();
         this.started = true;
         if (timer) {
@@ -228,7 +232,7 @@ class Engine {
         clearInterval(this.timer);
         // Stopped while still starting: there may be nothing loaded to save yet.
         if (!this.started) return;
-        await Promise.all(Array.from(this.jobs.keys()).map((id) => this.stopJob(id, 'shutdown')));
+        await Promise.all(Array.from(this.jobs.keys()).map((id) => this.stopJob(id, 'shutdown')).concat(this.remaster ? this.remaster.stop() : []));
         await this.save();
         await this.imageWork.catch(() => { /* pictures are optional */ });
     }
@@ -337,6 +341,7 @@ class Engine {
                     && /\.(?:srt|vtt)$/i.test(entry.file) && policy.isInside(raw.root, path.join(raw.root, entry.file)))
                 .map(({ lang, file }) => ({ lang, file })),
             subtitlesChecked: raw.subtitlesChecked === true,
+            remaster: readRemaster(raw.remaster, raw.root),
         };
     }
 
@@ -637,6 +642,8 @@ class Engine {
     }
 
     async deleteItem(item) {
+        if (this.remaster) await this.remaster.forget(item);
+        else if (item.remaster && item.remaster.file) await this.deleteFile(item, path.join(item.root, item.remaster.file));
         await this.deleteFile(item, this.partPath(item));
         for (const { file } of item.subtitles) await this.deleteFile(item, path.join(item.root, file));
         if (item.status === 'done') await this.deleteFile(item, this.filePath(item));
@@ -655,7 +662,8 @@ class Engine {
     // below a folder downloads were saved to, and reached without a link
     // leading out of it.
     async deleteFile(item, file) {
-        const own = [this.filePath(item), this.partPath(item), ...item.subtitles.map((entry) => path.join(item.root, entry.file))];
+        const made = item.remaster && item.remaster.file ? path.join(item.root, item.remaster.file) : null;
+        const own = [this.filePath(item), this.partPath(item), ...item.subtitles.map((entry) => path.join(item.root, entry.file)), ...(made ? [made, `${made}.part`] : [])];
         const kind = /\.(?:srt|vtt)$/i.test(file) || policy.videoExtension(file.replace(/\.part$/, ''));
         if (!own.includes(file) || !kind || !this.roots.includes(item.root) || !policy.isInside(item.root, file)) {
             throw new DownloadsError('unsafe-delete');
@@ -743,6 +751,7 @@ class Engine {
             .filter((id) => !this.jobs.has(id))
             .forEach((id) => this.startJob(this.find(id)));
         this.dropTorrents();
+        if (this.remaster) this.remaster.tick();
         if (this.jobs.size > 0 && now - this.lastSave > SAVE_PROGRESS_MS) this.save();
         if (now - this.lastCheck > CHECK_FILES_MS) this.checkFiles();
     }
@@ -1076,6 +1085,8 @@ class Engine {
             const size = await fsp.stat(this.filePath(item)).then((stat) => stat.size, () => null);
             if (size !== null) item.missing = size === item.size ? undefined : 'file';
             else item.missing = await fsp.stat(item.root).then(() => 'file', () => 'drive');
+            // A remastered copy that was deleted by hand; not one on a drive that is away.
+            if (item.remaster && item.remaster.status === 'done' && item.missing !== 'drive' && !await exists(path.join(item.root, item.remaster.file))) item.remaster = null;
         }
         this.free = await this.freeSpace(this.folder);
     }
@@ -1261,6 +1272,7 @@ class Engine {
             committedBytes: policy.committedBytes(this.items),
             freeBytes: Number.isFinite(this.free) ? this.free : null,
             torrentsWork: this.torrentsWork,
+            remaster: this.remaster ? this.remaster.state() : null,
             recovered: this.recovered,
             libraryToken: this.libraryToken,
             items: this.items.map((item) => ({
@@ -1296,6 +1308,7 @@ class Engine {
                 tried: item.tried,
                 subtitles: item.subtitles.map(({ lang }) => lang),
                 subtitlesChecked: item.subtitlesChecked,
+                remaster: this.remaster ? this.remaster.itemState(item) : null,
                 hasDetails: this.hasMeta(item),
                 offline: item.status === 'done' && !item.missing && this.hasMeta(item),
             })),
@@ -1308,10 +1321,19 @@ class Engine {
             || (item.status === 'waiting' && item.reason === 'preparing'));
         const total = active.reduce((sum, item) => sum + (item.size || 0), 0);
         const received = active.reduce((sum, item) => sum + (item.size ? item.received : 0), 0);
+        const percent = total > 0 ? Math.floor(received / total * 100) : 0;
+        // Asked for by hand and hours long: it goes on after the window is
+        // closed, whatever is set for downloads. So does the download it waits for.
+        const remastering = this.remaster ? this.remaster.left() : [];
+        const wanted = this.remaster ? active.filter(({ remaster }) => remaster && remaster.status === 'waiting') : [];
+        const setup = this.remaster !== null && this.remaster.setup.work !== null;
+        const goesOn = remastering.length + wanted.length > 0 || setup;
+        const now = remastering.map((item) => this.remaster.itemState(item)).find(({ status }) => status === 'working');
         return {
-            active: active.length,
-            percent: total > 0 ? Math.floor(received / total * 100) : 0,
-            keepRunning: this.settings.keepRunning,
+            active: (this.settings.keepRunning ? active.length : wanted.length) + remastering.length + (setup ? 1 : 0),
+            percent: now ? now.percent : percent,
+            keepRunning: this.settings.keepRunning || goesOn,
+            ...(goesOn ? { text: now ? `Remastering, ${now.percent}%` : wanted.length > 0 ? `Downloading a film to remaster, ${percent}%` : 'Remaster is waiting' } : {}),
         };
     }
 }

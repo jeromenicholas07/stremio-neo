@@ -208,6 +208,7 @@ const MetaDetails = ({ urlParams, queryParams }) => {
                             onEpisodeSearch={handleEpisodeSearch}
                             queryParams={queryParams}
                             enhanceTitle={enhanceTitle}
+                            runtime={video?.runtime || meta?.runtime}
                         />
                         :
                         metaPath !== null ?

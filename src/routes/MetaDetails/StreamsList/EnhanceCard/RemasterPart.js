@@ -1,0 +1,101 @@
+// The lower half of the 4K Enhance card: having the AI redraw the film ahead of
+// time, from offering it to playing what came out.
+
+const React = require('react');
+const PropTypes = require('prop-types');
+const { default: Icon } = require('@stremio/stremio-icons/react');
+const { Button } = require('stremio/components');
+const RemasterDialog = require('stremio/components/RemasterDialog');
+const { useRemasterEngine, useRemasterActions, estimate, aboutText, statusText, levelName, isActive, setupFailed } = require('stremio/services/remaster');
+const styles = require('./styles');
+
+const RemasterPart = ({ title, seconds, download, onRemaster, onPlay }) => {
+    const engine = useRemasterEngine({ watch: true });
+    const { pause, resume, remove, setUp } = useRemasterActions();
+    const [choosing, setChoosing] = React.useState(false);
+    const onStart = React.useCallback(async (level) => {
+        const started = await onRemaster(level);
+        if (started) setChoosing(false);
+        return started;
+    }, [onRemaster]);
+    if (engine === null || engine.unfit === 'no-card') return null;
+    const item = download !== null && download.remaster !== null && download.remaster !== undefined ? download : null;
+    const film = { seconds, type: title.type };
+    const { status, percent } = item !== null ? item.remaster : { status: null, percent: 0 };
+    const downloading = item !== null && item.status !== 'done' && item.size > 0;
+    const setup = engine.setup.running && engine.setup.size > 0;
+    const progress = downloading ? item.received / item.size * 100 : setup ? engine.setup.received / engine.setup.size * 100 : percent;
+    return (
+        <div className={styles['remaster']}>
+            <div className={styles['remaster-row']}>
+                <div className={styles['remaster-words']}>
+                    <div className={styles['remaster-name']}>{status === 'done' ? 'Remastered' : 'Remaster'}</div>
+                    <div className={styles['remaster-status']} data-ready={status === 'done'}>
+                        {item === null ?
+                            `Better than live: an AI redraws the film ahead of time. Ready in ${aboutText(estimate('standard', film, engine.speeds))}.`
+                            :
+                            status === 'done' ? `${levelName(item.remaster.level)}. Play uses it by itself.` : statusText(item, engine)}
+                    </div>
+                </div>
+                {
+                    status === 'done' ?
+                        <Button className={styles['play']} title={'Play the remastered film'} onClick={onPlay}>
+                            <Icon className={styles['play-icon']} name={'play'} />
+                            <span>Play</span>
+                        </Button>
+                        :
+                        item === null ?
+                            <Button className={styles['remaster-start']} title={'Choose how good, and see how long it takes'} onClick={() => setChoosing(true)}>Remaster</Button>
+                            :
+                            null
+                }
+            </div>
+            {
+                isActive(item) || status === 'paused' ?
+                    <div className={styles['bar']}>
+                        <div className={styles['fill']} style={{ width: `${Math.min(100, progress)}%` }} />
+                    </div>
+                    :
+                    null
+            }
+            {
+                item !== null ?
+                    <div className={styles['remaster-links']}>
+                        {setupFailed(engine) && status === 'waiting' ? <Button className={styles['link']} title={'Install the AI again'} onClick={setUp}>Try again</Button> : null}
+                        {isActive(item) ? <Button className={styles['link']} title={'Pause the remaster'} onClick={() => pause(item.id)}>Pause</Button> : null}
+                        {status === 'paused' ? <Button className={styles['link']} title={'Go on with the remaster'} onClick={() => resume(item.id)}>Resume</Button> : null}
+                        {status === 'error' ? <Button className={styles['link']} title={'Try the remaster again'} onClick={() => resume(item.id)}>Try again</Button> : null}
+                        <Button className={styles['link']} title={'Do it at another level'} onClick={() => setChoosing(true)}>Change level</Button>
+                        {status !== 'done' ? <Button className={styles['link']} title={'Stop it. The downloaded film stays.'} onClick={() => remove(item.id)}>Cancel</Button> : null}
+                    </div>
+                    :
+                    null
+            }
+            {
+                choosing ?
+                    <RemasterDialog
+                        name={title.name || 'this film'}
+                        type={title.type}
+                        seconds={seconds}
+                        engine={engine}
+                        current={item !== null ? item.remaster.level : null}
+                        downloaded={download !== null && download.status === 'done'}
+                        onStart={onStart}
+                        onClose={() => setChoosing(false)}
+                    />
+                    :
+                    null
+            }
+        </div>
+    );
+};
+
+RemasterPart.propTypes = {
+    title: PropTypes.object.isRequired,
+    seconds: PropTypes.number,
+    download: PropTypes.object,
+    onRemaster: PropTypes.func.isRequired,
+    onPlay: PropTypes.func.isRequired,
+};
+
+module.exports = RemasterPart;

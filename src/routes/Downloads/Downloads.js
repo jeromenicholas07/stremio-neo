@@ -15,9 +15,13 @@ const EnhanceIcon = require('stremio/components/EnhanceIcon');
 const { enhanceQueue, useEnhanceQueue, playRequest } = require('stremio/services/enhance');
 const { setEnhanced } = require('stremio/services/enhance/settings');
 const { statusText: enhanceText, percentOf: enhancePercent, currentCopy, isReady } = require('stremio/services/enhance/status');
+const RemasterDialog = require('stremio/components/RemasterDialog');
+const { useRemasterEngine, useRemasterActions, statusText: remasterText, setupFailed, isRemastered, isActive } = require('stremio/services/remaster');
 const styles = require('./styles');
 
 const LIMITS_GB = [10, 25, 50, 100, 200, 500, 1000, 2000];
+// Unpacked: the model, and the libraries it runs on.
+const AI_INSTALLED = 14 * GB;
 const RUNNING = ['downloading', 'queued', 'waiting', 'needs-stream'];
 
 // The icon set has no pause or folder.
@@ -40,14 +44,47 @@ const Action = ({ title, icon, onClick, children }) => (
 
 Action.propTypes = { title: PropTypes.string, icon: PropTypes.string, onClick: PropTypes.func, children: PropTypes.node };
 
-const DownloadRow = React.memo(({ item, onPlay, onAct, onDelete }) => {
+// How far the AI is with one film, below its row.
+const RemasterLine = ({ item, engine, onAct }) => {
+    const { setUp } = useRemasterActions();
+    const { status, percent } = item.remaster;
+    const setup = engine.setup.running;
+    const progress = setup ? engine.setup.received / engine.setup.size * 100 : percent;
+    const text = remasterText(item, engine);
+    return (
+        <div className={classnames(styles['row'], styles['remaster'])}>
+            <EnhanceIcon className={styles['remaster-wand']} />
+            <div className={styles['remaster-main']}>
+                <div className={classnames(styles['row-status'], { [styles['problem']]: status === 'error' })}>{text}</div>
+                <div className={styles['bar']}>
+                    <div className={styles['fill']} style={{ width: `${Math.min(100, progress)}%` }} />
+                </div>
+            </div>
+            <div className={styles['actions']}>
+                {setupFailed(engine) && status === 'waiting' ? <Action title={'Install the AI again'} icon={'reset'} onClick={setUp} /> : null}
+                {isActive(item) ? <Action title={'Pause the remaster'} onClick={() => onAct(item, 'remaster-pause')}><PauseIcon /></Action> : null}
+                {status === 'paused' ? <Action title={'Go on with the remaster'} icon={'play'} onClick={() => onAct(item, 'remaster-resume')} /> : null}
+                {status === 'error' ? <Action title={'Try the remaster again'} icon={'reset'} onClick={() => onAct(item, 'remaster-resume')} /> : null}
+                <Action title={'Cancel the remaster. The film stays.'} icon={'close'} onClick={() => onAct(item, 'remaster-remove')} />
+            </div>
+        </div>
+    );
+};
+
+RemasterLine.propTypes = { item: PropTypes.object, engine: PropTypes.object, onAct: PropTypes.func };
+
+// What a finished one takes on this PC, with what was remastered beside it.
+const takes = (item) => (item.size || item.stream.videoSize || 0) + (isRemastered(item) ? item.remaster.size : 0);
+
+const DownloadRow = React.memo(({ item, engine, onPlay, onAct, onDelete, onRemaster }) => {
     const done = item.status === 'done' && !item.missing;
+    const remastered = isRemastered(item);
     const lost = item.status === 'done' && item.missing === 'file';
     const label = episodeLabel(item);
     const name = [label, item.title || (label ? null : item.name)].filter(Boolean).join(' · ');
     const size = item.size || item.stream.videoSize;
     const problem = item.status === 'error' || item.status === 'waiting' || Boolean(item.missing);
-    return (
+    const row = (
         <div className={styles['row']}>
             <Button
                 className={classnames(styles['row-main'], { [styles['playable']]: done })}
@@ -59,13 +96,14 @@ const DownloadRow = React.memo(({ item, onPlay, onAct, onDelete }) => {
                     <span className={styles['row-name']}>{name}</span>
                     {item.watchedAt ? <span className={styles['tag']}>Watched</span> : null}
                     {item.auto ? <span className={styles['tag']}>Automatic</span> : null}
+                    {remastered ? <span className={classnames(styles['tag'], styles['remastered'])}>{remasterText(item, null)}</span> : null}
                 </div>
                 <div className={classnames(styles['row-status'], { [styles['ready']]: done, [styles['problem']]: problem })}>
                     {statusText(item)}
                     {
                         size ?
                             <span className={styles['row-size']}>
-                                {item.status === 'done' ? formatBytes(size) : `${formatBytes(item.received)} of ${formatBytes(size)}`}
+                                {item.status === 'done' ? formatBytes(takes(item)) : `${formatBytes(item.received)} of ${formatBytes(size)}`}
                             </span>
                             :
                             null
@@ -81,7 +119,9 @@ const DownloadRow = React.memo(({ item, onPlay, onAct, onDelete }) => {
                 }
             </Button>
             <div className={styles['actions']}>
-                {done ? <Action title={'Play'} icon={'play'} onClick={() => onPlay(item)} /> : null}
+                {done ? <Action title={remastered ? 'Play the remastered film' : 'Play'} icon={'play'} onClick={() => onPlay(item)} /> : null}
+                {remastered ? <Button className={styles['link']} title={'Play the film as it was downloaded'} onClick={() => onPlay(item, true)}>Original</Button> : null}
+                {done && engine !== null && engine.unfit === null && (remastered || !item.remaster) ? <Action title={remastered ? 'Remaster it at another level' : 'Remaster: have an AI redraw it, in real detail'} onClick={() => onRemaster(item)}><EnhanceIcon className={styles['icon']} /></Action> : null}
                 {RUNNING.includes(item.status) ? <Action title={'Pause'} onClick={() => onAct(item, 'pause')}><PauseIcon /></Action> : null}
                 {item.status === 'paused' ? <Action title={'Resume'} icon={'download'} onClick={() => onAct(item, 'resume')} /> : null}
                 {item.status === 'error' || lost ? <Action title={lost ? 'Download again' : 'Try again'} icon={'reset'} onClick={() => onAct(item, 'resume')} /> : null}
@@ -90,18 +130,25 @@ const DownloadRow = React.memo(({ item, onPlay, onAct, onDelete }) => {
             </div>
         </div>
     );
+    if (!item.remaster || item.remaster.status === 'done' || engine === null) return row;
+    return (
+        <React.Fragment>
+            {row}
+            <RemasterLine item={item} engine={engine} onAct={onAct} />
+        </React.Fragment>
+    );
 });
 
 DownloadRow.displayName = 'DownloadRow';
-DownloadRow.propTypes = { item: PropTypes.object, onPlay: PropTypes.func, onAct: PropTypes.func, onDelete: PropTypes.func };
+DownloadRow.propTypes = { item: PropTypes.object, engine: PropTypes.object, onPlay: PropTypes.func, onAct: PropTypes.func, onDelete: PropTypes.func, onRemaster: PropTypes.func };
 
 // Everything downloaded of one title.
-const DownloadGroup = ({ entries, onPlay, onAct, onActAll, onDelete }) => {
+const DownloadGroup = ({ entries, engine, onPlay, onAct, onActAll, onDelete, onRemaster }) => {
     const [first] = entries;
     const ready = entries.filter((item) => item.status === 'done' && !item.missing).length;
     const running = entries.filter((item) => RUNNING.includes(item.status));
     const paused = entries.filter((item) => item.status === 'paused');
-    const bytes = entries.reduce((total, item) => total + (item.size || item.stream.videoSize || 0), 0);
+    const bytes = entries.reduce((total, item) => total + takes(item), 0);
     const page = `#/detail/${encodeURIComponent(first.type)}/${encodeURIComponent(first.metaId)}`;
     return (
         <div className={styles['group']}>
@@ -137,15 +184,18 @@ const DownloadGroup = ({ entries, onPlay, onAct, onActAll, onDelete }) => {
                             null
                     }
                 </div>
-                {entries.map((item) => <DownloadRow key={item.id} item={item} onPlay={onPlay} onAct={onAct} onDelete={onDelete} />)}
+                {entries.map((item) => <DownloadRow key={item.id} item={item} engine={engine} onPlay={onPlay} onAct={onAct} onDelete={onDelete} onRemaster={onRemaster} />)}
             </div>
         </div>
     );
 };
 
-DownloadGroup.propTypes = { entries: PropTypes.array, onPlay: PropTypes.func, onAct: PropTypes.func, onActAll: PropTypes.func, onDelete: PropTypes.func };
+DownloadGroup.propTypes = { entries: PropTypes.array, engine: PropTypes.object, onRemaster: PropTypes.func, onPlay: PropTypes.func, onAct: PropTypes.func, onActAll: PropTypes.func, onDelete: PropTypes.func };
 
 const Storage = ({ state, attempt }) => {
+    const { removeAi } = useRemasterActions();
+    const [removing, setRemoving] = React.useState(false);
+    const ai = state.remaster && (state.remaster.setup.installed || state.remaster.setup.received > 0) && !state.remaster.setup.running ? state.remaster.setup : null;
     const { limitBytes } = state.settings;
     const limits = Array.from(new Set(LIMITS_GB.map((size) => size * GB).concat(limitBytes))).sort((a, b) => a - b);
     const setLimit = (event) => {
@@ -172,6 +222,30 @@ const Storage = ({ state, attempt }) => {
                 <span className={styles['folder-path']} title={state.folder}>{state.folder}</span>
                 <Button className={styles['link']} title={'Choose where new downloads go'} onClick={() => attempt(() => downloads.chooseFolder())}>Change folder</Button>
             </div>
+            {
+                ai !== null ?
+                    <div className={styles['folder']}>
+                        <span className={styles['folder-path']}>{`Remaster’s AI takes about ${formatBytes(ai.installed ? AI_INSTALLED : ai.received)} more, on the Windows drive`}</span>
+                        <Button className={styles['link']} title={'Remove the AI from this PC. Remastered films stay.'} onClick={() => setRemoving(true)}>Remove</Button>
+                    </div>
+                    :
+                    null
+            }
+            {
+                removing ?
+                    <ModalDialog
+                        title={'Remove Remaster’s AI?'}
+                        buttons={[
+                            { label: 'Keep', className: styles['keep'], props: { onClick: () => setRemoving(false) } },
+                            { label: 'Remove', props: { onClick: () => { setRemoving(false); removeAi(); } } },
+                        ]}
+                        onCloseRequest={() => setRemoving(false)}
+                    >
+                        <div className={styles['dialog-text']}>Remastered films stay and play as before. A remaster that isn’t finished is cancelled. To remaster again, the AI is downloaded again.</div>
+                    </ModalDialog>
+                    :
+                    null
+            }
             {state.recovered ? <div className={styles['notice']}>The list of downloads was damaged, so an earlier copy was restored.</div> : null}
             {
                 state.torrentsWork === false ?
@@ -217,9 +291,11 @@ const Automatic = ({ state, attempt }) => {
 Automatic.propTypes = { state: PropTypes.object, attempt: PropTypes.func };
 
 // "4K Enhance": the titles it is on for, and how far their copies are. They
-// are looked at one title at a time, from the top.
-const Enhance = () => {
-    const { items, held } = useEnhanceQueue();
+// are looked at one title at a time, from the top. Remastered ones are below,
+// with the other films on this PC.
+const Enhance = ({ downloaded }) => {
+    const { items: all, held } = useEnhanceQueue();
+    const items = all.filter((item) => !downloaded.some((other) => other.type === item.type && other.videoId === item.videoId && isRemastered(other)));
     if (items.length === 0) return null;
     return (
         <div className={styles['enhance']}>
@@ -232,6 +308,8 @@ const Enhance = () => {
         </div>
     );
 };
+
+Enhance.propTypes = { downloaded: PropTypes.array };
 
 const EnhanceRow = ({ item, held }) => {
     const name = [item.name, episodeLabel(item), item.title].filter(Boolean).join(' · ') || 'A title';
@@ -306,9 +384,17 @@ const Downloads = () => {
     const onActAll = React.useCallback((items, action) => attempt(async () => {
         for (const item of items) await downloads.act(item.id, action);
     }), [attempt]);
-    const onPlay = React.useCallback((item) => attempt(async () => {
-        window.location = await playerLink(item, downloads.get().state.offlineUrl);
+    const onPlay = React.useCallback((item, original) => attempt(async () => {
+        window.location = await playerLink(original === true ? { ...item, play: item.playOriginal } : item, downloads.get().state.offlineUrl);
     }), [attempt]);
+    const engine = useRemasterEngine();
+    const { start: startRemaster } = useRemasterActions();
+    const [remastering, setRemastering] = React.useState(null);
+    const onStartRemaster = React.useCallback(async (level) => {
+        const started = await startRemaster(remastering.id, level);
+        if (started) setRemastering(null);
+        return started;
+    }, [remastering, startRemaster]);
     const deleteNow = React.useCallback((items) => attempt(async () => {
         setDeleting(null);
         for (const item of items) await removeDownload(item);
@@ -345,8 +431,8 @@ const Downloads = () => {
                 <h1 className={styles['page-title']}>Downloads</h1>
                 {phase === 'ready' ? <Storage state={state} attempt={attempt} /> : null}
                 {phase === 'ready' ? <Automatic state={state} attempt={attempt} /> : null}
-                <Enhance />
-                {groups.map(({ key, entries }) => <DownloadGroup key={key} entries={entries} onPlay={onPlay} onAct={onAct} onActAll={onActAll} onDelete={onDelete} />)}
+                <Enhance downloaded={items || []} />
+                {groups.map(({ key, entries }) => <DownloadGroup key={key} entries={entries} engine={engine} onPlay={onPlay} onAct={onAct} onActAll={onActAll} onDelete={onDelete} onRemaster={setRemastering} />)}
                 {
                     phase === 'ready' && groups.length === 0 ?
                         <div className={styles['empty']}>
@@ -367,6 +453,21 @@ const Downloads = () => {
                 }
             </div>
             {
+                remastering !== null && engine !== null ?
+                    <RemasterDialog
+                        name={[remastering.name, episodeLabel(remastering)].filter(Boolean).join(' ')}
+                        type={remastering.type}
+                        seconds={null}
+                        engine={engine}
+                        current={remastering.remaster ? remastering.remaster.level : null}
+                        downloaded={true}
+                        onStart={onStartRemaster}
+                        onClose={() => setRemastering(null)}
+                    />
+                    :
+                    null
+            }
+            {
                 deleting !== null ?
                     <ModalDialog
                         title={deleting.length > 1 ? `Delete ${deleting.length} downloads of ${deleting[0].name}?` : `Delete ${[deleting[0].name, episodeLabel(deleting[0])].filter(Boolean).join(' ')}?`}
@@ -377,7 +478,7 @@ const Downloads = () => {
                         onCloseRequest={() => setDeleting(null)}
                     >
                         <div className={styles['dialog-text']}>
-                            {`This removes ${formatBytes(deleting.reduce((total, item) => total + item.received, 0))} from this PC. You can download it again later.`}
+                            {`This removes ${formatBytes(deleting.reduce((total, item) => total + item.received + (isRemastered(item) ? item.remaster.size : 0), 0))} from this PC${deleting.some(isRemastered) ? ', with what was remastered' : ''}. You can download it again later.`}
                         </div>
                     </ModalDialog>
                     :

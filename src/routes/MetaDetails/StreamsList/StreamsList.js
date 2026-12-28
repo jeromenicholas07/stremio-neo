@@ -10,7 +10,7 @@ const { Button, Image, MultiselectMenu, AutoPickEditor, Toggle } = require('stre
 const { useServices } = require('stremio/services');
 const Stream = require('./Stream');
 const styles = require('./styles');
-const { usePlatform, useProfile, useStreamingServer } = require('stremio/common');
+const { usePlatform, useProfile, useStreamingServer, useToast } = require('stremio/common');
 const {
     clearAutoPickFailures,
     clearAutoPickFailure,
@@ -45,6 +45,7 @@ const { useDownload, useDownloadsReady, downloads, playerLink, failureKey, isDow
 const { enhanceQueue, useEnhanceCopies, useEnhanced, playRequest, usePlayRequest } = require('stremio/services/enhance');
 const { canEnhance } = require('stremio/services/enhance/copies');
 const { setEnhanced, studyKeyOf } = require('stremio/services/enhance/settings');
+const { useRemasterActions, secondsOf, isRemastered } = require('stremio/services/remaster');
 const { default: SeasonEpisodePicker } = require('../EpisodePicker');
 const useStartDownload = require('../useStartDownload');
 const EnhanceCard = require('./EnhanceCard');
@@ -95,10 +96,11 @@ function markAutoPickPlayedFromHistoryEntry() {
 // nothing about them is reported to core — no StreamClicked analytics and no
 // MarkVideoAsWatched. Nothing is offered for download there either.
 // `enhanceTitle`: the title as 4K Enhance's queue wants it, where that is there.
-const StreamsList = ({ className, video, type, metaId, videoId, metaName, releaseInfo, metaLoading, isResumeVideo, onEpisodeSearch, queryParams, privateMode, enhanceTitle = null, ...props }) => {
+const StreamsList = ({ className, video, type, metaId, videoId, metaName, releaseInfo, metaLoading, isResumeVideo, onEpisodeSearch, queryParams, privateMode, enhanceTitle = null, runtime, ...props }) => {
     const { t } = useTranslation();
     const { core } = useServices();
     const platform = usePlatform();
+    const toast = useToast();
     const profile = useProfile();
     const streamingServer = useStreamingServer();
     const routeFocused = useRouteFocused();
@@ -320,12 +322,10 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
     const { start: startDownload } = useStartDownload({ type, metaId, name: metaName, releaseInfo });
     // The details name the file and the folder, so not before they are here.
     const canDownload = downloadsReady && !privateMode && typeof videoId === 'string' && typeof metaName === 'string';
-    const onDownload = React.useCallback((stream) => {
-        startDownload(
-            { id: videoId, season: video?.season, episode: video?.episode, title: typeof video?.season === 'number' ? video.title : null },
-            { ...stream, addon: { id: stream.addonId, name: stream.addonName } }
-        );
-    }, [startDownload, videoId, video]);
+    const onDownload = React.useCallback((stream) => startDownload(
+        { id: videoId, season: video?.season, episode: video?.episode, title: typeof video?.season === 'number' ? video.title : null },
+        { ...stream, addon: { id: stream.addonId, name: stream.addonName } }
+    ), [startDownload, videoId, video]);
     // A finished copy on this PC, with its player link.
     const download = useDownload(type, privateMode ? null : videoId);
     const [downloadedCopy, setDownloadedCopy] = React.useState(null);
@@ -336,7 +336,7 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
         }
         let cancelled = false;
         playerLink(download, downloads.get().state.offlineUrl).then((player) => {
-            if (!cancelled) setDownloadedCopy({ key: failureKey(download), size: download.size, deepLinks: { player } });
+            if (!cancelled) setDownloadedCopy({ key: failureKey(download), size: isRemastered(download) ? download.remaster.size : download.size, deepLinks: { player } });
         }, () => { /* the list below still works */ });
         return () => { cancelled = true; };
     }, [download]);
@@ -363,6 +363,16 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
         if (downloadedCopy !== null && download !== null && download.play !== null) byCopy.set(studyKeyOf(enhanceMetaId, download.play), downloadedCopy);
         return byCopy;
     }, [streamsByAddon, enhanceTitle, enhanceMetaId, downloadedCopy, download]);
+    // Remaster works on the film as it is on this PC: the copy the card is
+    // about is downloaded first, if nothing is yet.
+    const { start: startRemaster } = useRemasterActions();
+    const onRemaster = async (level) => {
+        const settled = enhanceCopies.keys.map((key) => streamsByCopy.get(key)).find((stream) => stream && stream !== downloadedCopy);
+        const copy = settled || pickBestStream(autoPickStreams.filter(canEnhance), effectiveAutoPickSettings) || autoPickStreams.find(canEnhance);
+        const id = download !== null ? download.id : copy ? await onDownload(copy) : null;
+        if (id === null && !copy) toast.show({ type: 'error', title: 'No copy to remaster yet', message: 'Wait until streams are found, or choose one.', timeout: 5000 });
+        return id !== null && startRemaster(id, level);
+    };
     // Picked by hand, it goes before whatever Auto-Pick would choose. In a ref:
     // picking one is no reason for Auto-Pick to start over.
     const enhancePick = React.useRef({ key: null, stream: null });
@@ -693,7 +703,8 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
         const settled = enhanceWaited || (countLoadingAddons === 0 && !metaLoading);
         const { chosen, keys } = enhanceCopies;
         const find = (key) => streamsByCopy.get(key) || null;
-        const own = keys.length === 0 || (metaLoading && !enhanceWaited) ? null : find(keys[0]);
+        // What was remastered is better than anything done while it plays.
+        const own = isRemastered(download) && downloadedCopy !== null ? downloadedCopy : keys.length === 0 || (metaLoading && !enhanceWaited) ? null : find(keys[0]);
         // Another one only when it is not the person's own pick that is gone.
         const best = own || (settled && !chosen ?
             keys.map(find).find((stream) => stream !== null) || pickBestStream(autoPickStreams.filter(canEnhance), effectiveAutoPickSettings) || autoPickStreams.find(canEnhance)
@@ -710,7 +721,7 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
             playRequest.clear();
             setEnhanceMissing(keys[0] || '');
         }
-    }, [enhancePlayAsked, enhanceWaited, routeFocused, enhanceTitle, enhanceCopies, streamsByCopy, countLoadingAddons, metaLoading, autoPickStreams, effectiveAutoPickSettings, onManualStreamClick]);
+    }, [enhancePlayAsked, enhanceWaited, routeFocused, enhanceTitle, enhanceCopies, streamsByCopy, countLoadingAddons, metaLoading, autoPickStreams, effectiveAutoPickSettings, onManualStreamClick, download, downloadedCopy]);
 
     const handleEpisodePicker = React.useCallback((season, episode) => {
         onEpisodeSearch(season, episode);
@@ -980,7 +991,14 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
             }
             {
                 enhanceTitle !== null && enhanceOn ?
-                    <EnhanceCard title={enhanceTitle} starting={enhancePlayAsked} missing={enhanceMissing !== null && enhanceMissing === (enhanceCopies.keys[0] || '')} />
+                    <EnhanceCard
+                        title={enhanceTitle}
+                        starting={enhancePlayAsked}
+                        missing={enhanceMissing !== null && enhanceMissing === (enhanceCopies.keys[0] || '')}
+                        seconds={secondsOf(runtime)}
+                        download={download}
+                        onRemaster={onRemaster}
+                    />
                     :
                     null
             }
@@ -992,7 +1010,7 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
                             videoId={videoId}
                             videoReleased={video?.released}
                             addonName={'Downloaded'}
-                            name={'Downloaded'}
+                            name={isRemastered(download) ? 'Remastered' : 'Downloaded'}
                             description={`On this PC \u00b7 ${formatBytes(downloadedCopy.size)}\nPlays without internet`}
                             deepLinks={downloadedCopy.deepLinks}
                             stream={download?.play}
@@ -1112,6 +1130,7 @@ StreamsList.propTypes = {
     queryParams: PropTypes.instanceOf(URLSearchParams),
     privateMode: PropTypes.bool,
     enhanceTitle: PropTypes.object,
+    runtime: PropTypes.string,
 };
 
 module.exports = StreamsList;

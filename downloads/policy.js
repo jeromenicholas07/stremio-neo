@@ -73,7 +73,8 @@ function mergeSettings(current, patch) {
 // Bytes of a download that are on the disk now.
 function bytesOnDisk(item) {
     if (!item || item.missing) return 0;
-    return item.status === 'done' ? item.size || 0 : item.received || 0;
+    const made = item.remaster && item.remaster.status === 'done' ? item.remaster.size || 0 : 0;
+    return (item.status === 'done' ? item.size || 0 : item.received || 0) + made;
 }
 
 // A download that has been given its room and still counts for its full size,

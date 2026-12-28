@@ -105,6 +105,24 @@ On Windows, the blue **4K Enhance** button at the bottom left of a title's page 
 - It runs on the graphics card (about a quarter of an RTX 5070 Ti) and needs a reasonably fast one. With only the graphics built into the processor the video can stutter: leave it off there. Without one that can do it, the video plays as it is.
 - It can't bring back detail a copy never had. Logos and subtitles printed into a copy stay, and HDR video is left as it is.
 
+### Remaster
+
+4K Enhance works while you watch, so it can only do so much. **Remaster**, in the same card and next to every film in **Downloads**, takes its time instead: an AI redraws the whole film on your PC, clean and in much finer detail. When it's done, **Play** uses it by itself.
+
+| Level | A 1.5-hour film on an RTX 5070 Ti | |
+|---|---|---|
+| Quick | 1.5 to 2 h | Clean and steady, with less fine detail |
+| **Standard** | 2 to 2.5 h | Natural faces and fabric. Right for most films |
+| High | 3 to 4 h | More true detail, 2560 wide |
+| Best | 6 to 7 h | A little more again, 3200 wide. Not for very noisy copies |
+
+- **What it needs:** Windows and an NVIDIA RTX card with 8 GB or more. The first time, Neo downloads the AI (about 12 GB, once) and tries each level for a few seconds, so the times you see are for your PC.
+- **How it goes:** the film is downloaded first, then remastered. **Downloads** shows how far it is and how long it still takes, with pause and cancel. Closing Neo leaves it running, with an icon by the clock; after a restart it carries on where it was.
+- **Your PC stays yours:** it runs behind everything else, on half of the processor, and only starts when there's enough free memory, always leaving some for other programs. It steps aside while you watch something, while a game or anything else is full screen, on battery, and when the graphics card gets hot, then goes on by itself. With plenty of free memory it works faster; when it says it's waiting for memory, close a few apps. While it works, the PC doesn't go to sleep.
+- **What it can't do:** what a copy barely shows, the AI has to guess, small faces far away most of all. Logos and subtitles printed into a copy stay. HDR copies are left as they are.
+- The film as it was downloaded stays too: press **Original** in Downloads. The AI itself can be removed there (**Remove**).
+- The AI is [RelayVSR](https://github.com/kopperx/RelayVSR) (Apache 2.0).
+
 ## Optional extras
 
 Off by default, under **Settings → Modern UI**: torrent search results in Search, and a PIN-locked private section. Windows only; they download extra components when switched on.

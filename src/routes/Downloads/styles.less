@@ -439,6 +439,7 @@
         flex: none;
         display: flex;
         flex-direction: row;
+        align-items: center;
     }
 
     .action {
@@ -488,4 +489,40 @@
     .group .poster {
         display: none;
     }
+}
+
+// What the AI is doing with the film in the row above.
+.row.remaster {
+    border-top: none;
+    margin: -0.35rem 0 0.4rem;
+    padding: 0.45rem 0 0.55rem 0.75rem;
+    border-radius: 0.4rem;
+    background-color: rgba(114, 180, 255, 0.06);
+
+    .remaster-wand {
+        flex: none;
+        width: 1.3rem;
+        height: 1.3rem;
+        margin-right: 0.3rem;
+        color: var(--enhance-color-light);
+    }
+
+    .remaster-main {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .row-status {
+        margin-top: 0;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .fill {
+        background-color: var(--enhance-color-light);
+    }
+}
+
+.row .tag.remastered {
+    color: #0f1d2e;
+    background-color: var(--enhance-color-light);
 }

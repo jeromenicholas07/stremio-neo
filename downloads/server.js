@@ -21,8 +21,9 @@ const path = require('path');
 const { spawn } = require('child_process');
 const readline = require('readline');
 const { Engine, DownloadsError } = require('./engine');
+const { RemasterError } = require('./remaster');
 
-const VERSION = '2026-12-22';
+const VERSION = '2026-12-28';
 const DEFAULT_PORT = 12472;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
@@ -65,19 +66,24 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
     const offlineUrl = () => `${base()}/offline/${engine.libraryToken}`;
     const localImage = (url, images) => (typeof url === 'string' && Object.prototype.hasOwnProperty.call(images, url) ? `${offlineUrl()}/image/${images[url]}` : url);
 
-    function streamOf(item) {
+    const isRemastered = (item) => Boolean(item.remaster) && item.remaster.status === 'done';
+
+    // The remastered copy, or the film as it was downloaded. Add-ons and Skip
+    // Intro know both by the original file: they run exactly alike.
+    function streamOf(item, remastered = isRemastered(item)) {
+        const file = remastered ? path.basename(item.remaster.file) : path.basename(item.file);
         return {
-            name: 'Downloaded',
-            description: path.basename(item.file),
-            url: fileUrl(item),
-            subtitles: item.subtitles.map(({ lang, file }, index) => ({
+            name: remastered ? 'Remastered' : 'Downloaded',
+            description: file,
+            url: remastered ? `${base()}/file/${item.token}/remastered/${encodeURIComponent(file)}` : fileUrl(item),
+            subtitles: item.subtitles.map(({ lang, file: subtitles }, index) => ({
                 id: `neo-download-${index}`,
                 lang,
-                url: `${base()}/file/${item.token}/subtitles/${index}/${encodeURIComponent(path.basename(file))}`,
+                url: `${base()}/file/${item.token}/subtitles/${index}/${encodeURIComponent(path.basename(subtitles))}`,
             })),
             behaviorHints: {
                 notWebReady: true,
-                bingeGroup: 'neo-downloads',
+                bingeGroup: remastered ? 'neo-remastered' : 'neo-downloads',
                 // The original file's name and size: Skip Intro files its
                 // results under them, so what it found while streaming counts
                 // for the downloaded copy too.
@@ -144,6 +150,10 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
             return sendFile(request, response, path.join(item.root, entry.file), extensionOf(entry.file) === 'vtt' ? 'text/vtt; charset=utf-8' : 'application/x-subrip; charset=utf-8');
         }
         if (item.status !== 'done') return send(request, response, 404);
+        if (parts[2] === 'remastered') {
+            if (!isRemastered(item)) return send(request, response, 404);
+            return sendFile(request, response, path.join(item.root, item.remaster.file), VIDEO_TYPES.mkv);
+        }
         return sendFile(request, response, engine.filePath(item), VIDEO_TYPES[extensionOf(item.file)] || 'application/octet-stream');
     }
 
@@ -180,7 +190,7 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
         }
         if (resource === 'stream') {
             const items = engine.items.filter((item) => item.type === type && item.videoId === id && item.status === 'done' && !item.missing);
-            return sendJson(request, response, 200, { streams: items.map(streamOf) });
+            return sendJson(request, response, 200, { streams: items.flatMap((item) => (isRemastered(item) ? [streamOf(item), streamOf(item, false)] : [streamOf(item)])) });
         }
         return send(request, response, 404);
     }
@@ -227,9 +237,33 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
                     poster: localImage(poster, images),
                     thumbnail: localImage(thumbnail, images),
                     play: item.status === 'done' && !item.missing ? streamOf(own) : null,
+                    playOriginal: item.status === 'done' && !item.missing && isRemastered(own) ? streamOf(own, false) : null,
                 };
             }),
         };
+    }
+
+    async function remasterItem(item, action, body) {
+        const { remaster } = engine;
+        if (!remaster) throw new DownloadsError('not-found');
+        const playing = engine.playingNow();
+        if (['remaster', 'remaster-remove'].includes(action) && playing && playing.id === item.id && isRemastered(item)) throw new DownloadsError('playing');
+        if (action === 'remaster') await remaster.request(item, body.level);
+        else if (action === 'remaster-pause') await remaster.pause(item);
+        else if (action === 'remaster-resume') await remaster.resume(item);
+        else if (action === 'remaster-remove') {
+            await remaster.forget(item);
+            await engine.save();
+        } else throw new DownloadsError('not-found');
+    }
+
+    async function remasterSetup(action) {
+        const { remaster } = engine;
+        if (!remaster) throw new DownloadsError('not-found');
+        if (action === 'setup') remaster.beginSetup();
+        else if (action === 'setup-stop') await remaster.setup.stop();
+        else if (action === 'setup-remove') await remaster.removeAi();
+        else throw new DownloadsError('not-found');
     }
 
     async function control(request, parts) {
@@ -262,13 +296,17 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
             else if (action === 'watched') await engine.setWatched(id, body.watched !== false);
             else if (action === 'subtitles') await engine.saveSubtitles(id, body.subtitles);
             else if (action === 'open') openFolder(engine.filePath(engine.find(id)));
+            else if (action.startsWith('remaster')) await remasterItem(engine.find(id), action, body);
             else throw new DownloadsError('not-found');
             return state();
         }
         if (name === 'meta') await engine.saveMeta(body);
         else if (name === 'settings') await engine.setSettings(body);
         else if (name === 'playing') engine.setPlaying(body);
-        else throw new DownloadsError('not-found');
+        else if (name === 'remaster') {
+            await remasterSetup(id);
+            return state();
+        } else throw new DownloadsError('not-found');
         return name === 'settings' ? state() : { ok: true };
     }
 
@@ -287,7 +325,7 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
         }
         const failed = (error) => {
             if (response.headersSent) return response.destroy();
-            const code = error instanceof DownloadsError ? error.code : 'failed';
+            const code = error instanceof DownloadsError || error instanceof RemasterError ? error.code : 'failed';
             if (code === 'failed') engine.log(`request failed (${error.code || error.name})`);
             sendJson(request, response, STATUS_OF[code] || (code === 'failed' ? 500 : 400), { error: code });
         };
@@ -358,7 +396,7 @@ function showInExplorer(file) {
 }
 
 async function main() {
-    const { NEO_SECRET: secret, NEO_DATA_DIR: dataDir, NEO_DOWNLOADS_DIR: defaultFolder } = process.env;
+    const { NEO_SECRET: secret, NEO_DATA_DIR: dataDir, NEO_DOWNLOADS_DIR: defaultFolder, NEO_AI_DIR: aiDir, NEO_TOOLS_DIR: tools } = process.env;
     delete process.env.NEO_SECRET;
     if (!secret || !dataDir || !defaultFolder) {
         console.error('Started without its settings; the launcher runs this.');
@@ -380,6 +418,7 @@ async function main() {
         freeSpace,
         log,
         version: VERSION,
+        remaster: aiDir && tools ? { dir: aiDir, tools } : null,
         isOnline: () => new Promise((resolve) => { dns.lookup('strem.io', (error) => resolve(!error)); }),
     });
     const { listen } = createServer({ engine, secret, port: Number(process.env.NEO_PORT) || DEFAULT_PORT, openFolder: showInExplorer });
