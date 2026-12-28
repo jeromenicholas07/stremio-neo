@@ -47,6 +47,43 @@
         gap: 0.4rem;
     }
 
+    .words {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 0.1rem;
+    }
+
+    .level-name {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.6rem;
+        font-size: 1.05rem;
+        font-weight: 600;
+    }
+
+    .tag {
+        font-size: 0.78rem;
+        font-weight: 400;
+        color: var(--enhance-color-light);
+    }
+
+    .gives {
+        font-size: 0.88rem;
+        color: rgba(255, 255, 255, 0.6);
+    }
+
+    .time {
+        flex: none;
+        white-space: nowrap;
+        font-size: 0.95rem;
+        font-variant-numeric: tabular-nums;
+        color: rgba(255, 255, 255, 0.85);
+    }
+
     .level {
         display: flex;
         flex-direction: row;
@@ -68,42 +105,6 @@
             height: 1.05rem;
             border: 2px solid rgba(255, 255, 255, 0.4);
             border-radius: 50%;
-        }
-
-        .words {
-            flex: 1;
-            min-width: 0;
-            display: flex;
-            flex-direction: column;
-            gap: 0.1rem;
-        }
-
-        .level-name {
-            display: flex;
-            flex-direction: row;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 0.6rem;
-            font-size: 1.05rem;
-            font-weight: 600;
-        }
-
-        .tag {
-            font-size: 0.78rem;
-            font-weight: 400;
-            color: var(--enhance-color-light);
-        }
-
-        .gives {
-            font-size: 0.88rem;
-            color: rgba(255, 255, 255, 0.6);
-        }
-
-        .time {
-            flex: none;
-            font-size: 0.95rem;
-            font-variant-numeric: tabular-nums;
-            color: rgba(255, 255, 255, 0.85);
         }
 
         &.chosen {
@@ -133,7 +134,7 @@
     }
 
     .sound > div {
-        flex: none;
+        flex: none; // the switch itself
     }
 
     .facts {

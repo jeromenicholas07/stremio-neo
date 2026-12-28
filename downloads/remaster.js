@@ -192,11 +192,26 @@ class Remaster {
     async request(item, level, sound = false) {
         if (!(level in LEVELS)) throw new RemasterError('bad-request');
         if (this.unfit) throw new RemasterError(this.unfit);
-        if (item.remaster && item.remaster.level === level && item.remaster.status !== 'error') return this.resume(item);
+        if (item.remaster && item.remaster.level === level && item.remaster.status !== 'error') return this.changeSound(item, Boolean(sound));
         await this.forget(item);
         item.remaster = { level, sound: Boolean(sound), status: 'waiting', reason: null, done: 0, total: 0, file: null, size: 0, attempt: 0 };
         // Asked for by hand: it is not cleaned up by itself after watching.
         item.auto = false;
+        this.setUpWhatWaits();
+        await this.engine.save();
+        this.tick();
+        return undefined;
+    }
+
+    // The same picture: what there is of it stays, and only the sound is done or left out.
+    async changeSound(item, sound) {
+        if (item.remaster.sound === sound) return this.resume(item);
+        if (this.job && this.job.item === item) await this.stopJob('paused');
+        const { remaster } = item;
+        remaster.sound = sound;
+        remaster.attempt = 0;
+        // Finished: its picture is taken from there.
+        this.set(item, 'waiting', null);
         this.setUpWhatWaits();
         await this.engine.save();
         this.tick();
@@ -333,8 +348,9 @@ class Remaster {
         await this.requireSpace(item, about, work);
         if (remaster.sound) await this.cleanSound(item, job, about, work);
         const saved = await readJson(path.join(work, 'pieces.json'));
-        remaster.done = saved ? saved.frames.reduce((sum, count) => sum + count, 0) : 0;
-        if (!saved || !saved.whole) {
+        const finished = !saved && remaster.file !== null && await exists(path.join(item.root, remaster.file));
+        remaster.done = finished ? about.frames : saved ? saved.frames.reduce((sum, count) => sum + count, 0) : 0;
+        if (!finished && (!saved || !saved.whole)) {
             remaster.reason = 'starting';
             const told = await this.guard(path.join(work, 'job.json'), job, (line) => {
                 if (line.started) remaster.reason = null;
@@ -347,7 +363,7 @@ class Remaster {
         }
         job.joining = true;
         remaster.reason = 'finishing';
-        await this.join(item, about, source, work, job.controller.signal);
+        await this.join(item, about, source, work, job.controller.signal, finished);
         this.set(item, 'done', null);
         remaster.done = remaster.total;
         this.log(`remastered ${this.engine.label(item)} (${remaster.level})`);
@@ -443,12 +459,13 @@ class Remaster {
         });
     }
 
-    async join(item, about, source, work, signal) {
-        const saved = await readJson(path.join(work, 'pieces.json'));
+    /** `finished`: the picture comes from the film that was joined before. */
+    async join(item, about, source, work, signal, finished = false) {
+        const saved = finished ? null : await readJson(path.join(work, 'pieces.json'));
         const frames = saved ? saved.frames : [];
         const made = frames.reduce((sum, count) => sum + count, 0);
         // The end of a damaged film may be missing, but not much of it.
-        if (made < about.frames * 0.9) throw new RemasterError('incomplete');
+        if (!finished && made < about.frames * 0.9) throw new RemasterError('incomplete');
         // With its length written next to each piece: added up from the files
         // themselves, rounding would pull picture and sound apart.
         const list = frames.map((count, index) => `file '${String(index).padStart(5, '0')}.mkv'\nduration ${(count / about.rate).toFixed(6)}`).join('\n');
@@ -460,14 +477,16 @@ class Remaster {
         const streams = await this.streamsOf(source, signal);
         const subtitles = streams.filter(({ codec_type: type }) => type === 'subtitle');
         // The cleaned sound comes first; the film's own stays there to choose.
-        const cleaned = await exists(path.join(work, 'sound.mka'));
+        const cleaned = item.remaster.sound && await exists(path.join(work, 'sound.mka'));
         const spoken = streams.find(({ codec_type: type }) => type === 'audio');
         const language = spoken && spoken.tags && /^[a-z]{2,3}$/.test(spoken.tags.language) ? spoken.tags.language : null;
         const sound = cleaned ? ['-metadata:s:a:0', 'title=Cleaned up', ...(language ? ['-metadata:s:a:0', `language=${language}`] : []), '-disposition:a', '0', '-disposition:a:0', 'default'] : [];
         const args = (withSubtitles, withFonts) => [
             '-nostdin', '-y', '-loglevel', 'error',
-            ...(Math.abs(about.late) > 0.001 ? ['-itsoffset', about.late.toFixed(6)] : []),
-            '-f', 'concat', '-safe', '0', '-i', 'list.txt', '-i', source, ...(cleaned ? ['-i', 'sound.mka'] : []),
+            ...(finished ? ['-i', target] : [
+                ...(Math.abs(about.late) > 0.001 ? ['-itsoffset', about.late.toFixed(6)] : []),
+                '-f', 'concat', '-safe', '0', '-i', 'list.txt',
+            ]), '-i', source, ...(cleaned ? ['-i', 'sound.mka'] : []),
             '-map', '0:v:0', ...(cleaned ? ['-map', '2:a:0'] : []), '-map', '1:a?', ...(withSubtitles ? ['-map', '1:s?'] : []), ...(withFonts ? ['-map', '1:t?'] : []),
             '-map_metadata', '1', '-map_chapters', '1', '-c', 'copy',
             // Subtitles as MP4 keeps them don't go into this kind of file as they are.

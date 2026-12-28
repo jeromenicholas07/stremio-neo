@@ -40,7 +40,7 @@ const RemasterDialog = ({ name, type, seconds, engine, current, sound: currentSo
                 :
                 [
                     { label: 'Cancel', className: styles['cancel'], props: { onClick: onClose } },
-                    { label: starting ? 'Starting' : 'Start', props: { onClick: start, disabled: starting || level === current } },
+                    { label: starting ? 'Starting' : 'Start', props: { onClick: start, disabled: starting || level === current && sound === currentSound } },
                 ]}
             onCloseRequest={onClose}
         >
@@ -78,7 +78,7 @@ const RemasterDialog = ({ name, type, seconds, engine, current, sound: currentSo
                         <Toggle className={styles['sound']} checked={sound} title={'Clean up the sound'} onClick={() => setSound((on) => !on)}>
                             <span className={styles['words']}>
                                 <span className={styles['level-name']}>Clean up the sound</span>
-                                <span className={styles['gives']}>For a recording from a cinema: less echo, hiss and audience, clearer voices. The original stays as a second track.</span>
+                                <span className={styles['gives']}>For a cinema recording: less echo, hiss and audience, clearer voices. The original stays as a second track.</span>
                             </span>
                             <span className={styles['time']}>{`+ ${aboutText(estimateSound({ seconds }, engine.speeds)).replace('about ', '')}`}</span>
                         </Toggle>

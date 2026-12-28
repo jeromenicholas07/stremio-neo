@@ -180,6 +180,31 @@ describe('a remaster', () => {
         expect(line).toContain('-disposition:a 0 -disposition:a:0 default');
     });
 
+    test('the sound can be asked for later, and the picture is not done again', async () => {
+        const joined = [];
+        const tasks = [];
+        const engine = await makeEngine({
+            joined,
+            guard: (jobFile, ...rest) => {
+                tasks.push(JSON.parse(fs.readFileSync(jobFile, 'utf8')).task || 'picture');
+                return finishes(jobFile, ...rest);
+            },
+        });
+        await engine.remaster.request(engine.find(ID), 'best');
+        await until(() => now(engine).status === 'done', 'done');
+        await engine.remaster.request(engine.find(ID), 'best', true);
+        await until(() => now(engine).status === 'done' && joined.length === 2, 'done with its sound');
+        expect(tasks).toEqual(['picture', 'sound']);
+        expect(joined[1].join(' ')).toContain(`-i ${made()} -i ${film()} -i sound.mka -map 0:v:0 -map 2:a:0 -map 1:a?`);
+        expect(now(engine)).toMatchObject({ level: 'best', sound: true, percent: 100 });
+        // And left out again, without any AI.
+        await engine.remaster.request(engine.find(ID), 'best', false);
+        await until(() => now(engine).status === 'done' && joined.length === 3, 'done without it');
+        expect(tasks).toHaveLength(2);
+        expect(joined[2]).not.toContain('sound.mka');
+        expect(fs.existsSync(made())).toBe(true);
+    });
+
     test('a sound that can’t be cleaned stays as it was, and the picture is done', async () => {
         const joined = [];
         const engine = await makeEngine({
