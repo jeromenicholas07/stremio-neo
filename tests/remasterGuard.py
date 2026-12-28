@@ -135,6 +135,17 @@ class Running(unittest.TestCase):
         time.sleep(0.4)
         self.assertEqual(os.path.getmtime(mark), last)
 
+    def test_leaves_nothing_big_behind_when_stopped(self):
+        mark = os.path.join(self.folder, "away.bin")
+        process = self.start(f"import time\nfile = open({mark!r}, 'wb')\nfile.write(b'x' * 1000)\nfile.flush()\ntime.sleep(60)")
+        for _ in range(100):
+            if os.path.exists(mark):
+                break
+            time.sleep(0.05)
+        process.stdin.close()
+        self.assertEqual(self.lines(process)[-1]["stopped"], "asked")
+        self.assertEqual(sorted(os.listdir(self.folder)), ["guard.py", "job.json", "worker.py"])
+
     def test_one_at_a_time(self):
         first = self.start("import time\ntime.sleep(20)")
         time.sleep(1.5)

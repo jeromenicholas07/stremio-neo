@@ -331,10 +331,12 @@ def do(path):
             worker.wait()
             break
     [thread.join(5) for thread in threads]
-    try:
-        os.remove(own)
-    except OSError:
-        pass
+    # The blocks that waited (model.py) are 5 GB, and written anew at every start.
+    for name in (own, os.path.join(job.get("work", os.path.dirname(path)), "away.bin")):
+        try:
+            os.remove(name)
+        except OSError:
+            pass
     ended = {"peak": round(box.peak(), 1), "low": {name: round(value, 1) for name, value in low.items()}, "heat": hottest}
     if why:
         say(stopped=why, **ended)
