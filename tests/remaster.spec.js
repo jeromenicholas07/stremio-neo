@@ -14,7 +14,7 @@ const text = require('../src/services/remaster/text');
 jest.setTimeout(30000);
 
 const CARD = { name: 'NVIDIA GeForce RTX 5070 Ti', memory: 16, driver: '621.47' };
-const MANIFEST = { version: 'test', files: [] };
+const MANIFEST = { version: 'test', files: [{ kind: 'model', for: 'relay', name: 'wan.safetensors', size: 3 }, { kind: 'model', for: 'detail', name: 'detail.safetensors', size: 3 }] };
 const ABOUT = { seconds: 100, rate: 24, fps: '24', frames: 2400, late: 0, width: 1920, height: 800, study: null };
 const ID = '0123456789abcdef';
 
@@ -45,7 +45,7 @@ function item(patch) {
 
 // The engine with one film on the disk. `guard` stands in for the AI: it gets
 // the job, a function for what the worker says, and how to be told to stop.
-async function makeEngine({ items = [item()], guard, installed = true, joined = [], remaster = {}, card = CARD } = {}) {
+async function makeEngine({ items = [item()], guard, installed = ['relay', 'detail'], joined = [], remaster = {}, card = CARD } = {}) {
     fs.mkdirSync(path.dirname(film()), { recursive: true });
     if (!fs.existsSync(film())) fs.writeFileSync(film(), Buffer.alloc(1000, 1));
     const data = path.join(dir, 'data');
@@ -56,6 +56,8 @@ async function makeEngine({ items = [item()], guard, installed = true, joined = 
         fs.mkdirSync(path.join(ai, 'python'), { recursive: true });
         fs.writeFileSync(path.join(ai, 'python', 'python.exe'), '');
         fs.writeFileSync(path.join(ai, 'installed.json'), JSON.stringify({ version: 'test' }));
+        fs.mkdirSync(path.join(ai, 'models'), { recursive: true });
+        MANIFEST.files.filter((file) => installed.includes(file.for)).forEach(({ name }) => fs.writeFileSync(path.join(ai, 'models', name), 'abc'));
     }
     const engine = new Engine({
         dataDir: data, defaultFolder: films(), serverUrl: 'http://127.0.0.1:1', freeSpace: async () => 1000 * GB, now: () => Date.now() + skew,
@@ -77,8 +79,13 @@ async function makeEngine({ items = [item()], guard, installed = true, joined = 
 
 // An AI that does what it is asked, in pieces of 1200 frames.
 const finishes = async (jobFile, job, onLine) => {
-    const { work, frames } = JSON.parse(fs.readFileSync(jobFile, 'utf8'));
+    const { work, frames, task } = JSON.parse(fs.readFileSync(jobFile, 'utf8'));
     onLine({ started: true });
+    if (task === 'sound') {
+        onLine({ sound: 40 });
+        fs.writeFileSync(path.join(work, 'sound.mka'), 'x');
+        return { fps: null };
+    }
     onLine({ at: 1200, of: frames, fps: 20 });
     fs.writeFileSync(path.join(work, 'pieces.json'), JSON.stringify({ frames: [1200, 1200], whole: true }));
     return { fps: 20 };
@@ -150,6 +157,83 @@ describe('a remaster', () => {
         expect(list).toContain('file \'00000.mkv\'\nduration 50.050000\nfile \'00001.mkv\'\nduration 50.050000');
     });
 
+    test('the sound is cleaned first, and joined before the film’s own', async () => {
+        const joined = [];
+        const told = [];
+        const engine = await makeEngine({
+            joined,
+            guard: async (jobFile, job, onLine) => {
+                const { task } = JSON.parse(fs.readFileSync(jobFile, 'utf8'));
+                const result = await finishes(jobFile, job, onLine);
+                told.push([task || 'picture', text.statusText(engine.state().items[0], engine.state().remaster)]);
+                return result;
+            },
+        });
+        engine.remaster.streamsOf = async () => [{ codec_type: 'audio', codec_name: 'aac', tags: { language: 'eng' } }];
+        await engine.remaster.request(engine.find(ID), 'best', true);
+        await until(() => now(engine).status === 'done', 'done');
+        expect(told.map(([task]) => task)).toEqual(['sound', 'picture']);
+        expect(told[0][1]).toBe('Cleaning the sound, 40%');
+        const line = joined[0].join(' ');
+        expect(line).toContain('-i sound.mka -map 0:v:0 -map 2:a:0 -map 1:a?');
+        expect(line).toContain('language=eng');
+        expect(line).toContain('-disposition:a 0 -disposition:a:0 default');
+    });
+
+    test('a sound that can’t be cleaned stays as it was, and the picture is done', async () => {
+        const joined = [];
+        const engine = await makeEngine({
+            joined,
+            guard: async (jobFile, ...rest) => (JSON.parse(fs.readFileSync(jobFile, 'utf8')).task === 'sound' ? fails('sound')() : finishes(jobFile, ...rest)),
+        });
+        await engine.remaster.request(engine.find(ID), 'standard', true);
+        await until(() => now(engine).status === 'done', 'done');
+        expect(joined[0]).not.toContain('sound.mka');
+        expect(joined[0].join(' ')).toContain('-map 0:v:0 -map 1:a?');
+    });
+
+    test('cleaning the sound waits for memory like the rest', async () => {
+        const engine = await makeEngine({ guard: fails('memory', { short: { ram: 1 } }) });
+        await engine.remaster.request(engine.find(ID), 'standard', true);
+        await until(() => now(engine).reason === 'memory', 'short of memory');
+        engine.remaster.guard = finishes;
+        skew += 61000;
+        engine.tick();
+        await until(() => now(engine).status === 'done', 'done');
+    });
+
+    test('only the AI a level needs is fetched, also after a restart', async () => {
+        const started = [];
+        const engine = await makeEngine({ installed: ['relay'], guard: finishes });
+        engine.remaster.tryOut = async () => { /* not here */ };
+        engine.remaster.setup.start = (part) => {
+            started.push(part);
+            engine.remaster.setup.have.add(part);
+            return Promise.resolve();
+        };
+        expect(engine.state().remaster.setup.needs).toEqual({ quick: 0, standard: 0, best: 3, ultra: 3 });
+        await engine.remaster.request(engine.find(ID), 'standard');
+        await until(() => now(engine).status === 'done', 'done');
+        expect(started).toEqual([]);
+        await engine.remaster.request(engine.find(ID), 'ultra');
+        await until(() => now(engine).status === 'done', 'done again');
+        expect(started).toEqual(['detail']);
+
+        // Neo ended while it was being fetched: that goes on by itself.
+        const waiting = await makeEngine({ items: [item({ remaster: { level: 'best', sound: false, status: 'waiting', reason: null, done: 0, total: 0, file: null, size: 0 } })], installed: [], guard: finishes });
+        expect(waiting.state().remaster.setup.running).toBe(true);
+        expect(Array.from(waiting.remaster.setup.wanted)).toEqual(['detail']);
+        expect(now(waiting).status).toBe('waiting');
+    });
+
+    test('how fast Best is comes from the level done by the same AI', async () => {
+        const engine = await makeEngine();
+        engine.remaster.speeds = { quick: 30, standard: 20, ultra: 2.6 };
+        const { best, standard } = engine.state().remaster.speeds;
+        expect(standard).toBe(20);
+        expect(best).toBeCloseTo(4.6, 1);
+    });
+
     test('odd subtitles are no reason to lose the work', async () => {
         const joined = [];
         const engine = await makeEngine({
@@ -219,12 +303,13 @@ describe('a remaster', () => {
     });
 
     test('goes on after a restart, and keeps what was asked for', async () => {
-        const first = await makeEngine({ guard: untilStopped([]) });
-        await first.remaster.request(first.find(ID), 'high');
-        await until(() => now(first).percent === 25, 'a quarter');
+        const seen = [];
+        const first = await makeEngine({ guard: untilStopped(seen) });
+        await first.remaster.request(first.find(ID), 'ultra', true);
+        await until(() => seen.length === 1, 'under way');
         await first.stop();
         const second = await makeEngine({ items: null, guard: finishes });
-        expect(now(second)).toMatchObject({ level: 'high', status: 'waiting' });
+        expect(now(second)).toMatchObject({ level: 'ultra', sound: true, status: 'waiting' });
         second.tick();
         await until(() => now(second).status === 'done', 'done');
     });
@@ -304,8 +389,8 @@ describe('a remaster', () => {
     });
 
     test('what is saved is checked before it is believed', () => {
-        const good = { level: 'high', status: 'working', reason: null, done: 5, total: 10, file: null, size: 0 };
-        expect(readRemaster(good, films())).toMatchObject({ level: 'high', status: 'waiting', done: 5 });
+        const good = { level: 'ultra', sound: true, status: 'working', reason: null, done: 5, total: 10, file: null, size: 0 };
+        expect(readRemaster(good, films())).toMatchObject({ level: 'ultra', sound: true, status: 'waiting', done: 5 });
         expect(readRemaster({ ...good, level: 'x' }, films())).toBe(null);
         expect(readRemaster({ ...good, status: 'done' }, films())).toBe(null);
         expect(readRemaster({ ...good, status: 'done', file: '../../secret.mkv' }, films())).toBe(null);
@@ -325,10 +410,11 @@ test('the card and its driver', () => {
 });
 
 describe('the setup', () => {
-    const files = { python: Buffer.from('python'), library: Buffer.from('a library'), model: crypto.randomBytes(5000) };
+    const files = { python: Buffer.from('python'), library: Buffer.from('a library'), model: crypto.randomBytes(5000), source: crypto.randomBytes(700) };
     const manifest = (patch) => ({
         version: 'v1',
-        files: Object.entries(files).map(([kind, body]) => ({ kind, name: `${kind}.bin`, url: `https://x/${kind}`, size: body.length, sha256: sha(body), ...(patch && patch[kind]) })),
+        made: [{ for: 'extra', name: 'made.bin', size: 4, with: 'convert.py' }],
+        files: Object.entries(files).map(([kind, body]) => ({ kind, name: `${kind}.bin`, url: `https://x/${kind}`, size: body.length, sha256: sha(body), ...(kind === 'source' ? { for: 'extra' } : {}), ...(patch && patch[kind]) })),
     });
     const make = (options = {}) => {
         const asked = [];
@@ -343,6 +429,7 @@ describe('the setup', () => {
             run: async (program, args) => {
                 if (args[0] === '-xf') fs.writeFileSync(path.join(args[3], 'python.exe'), '');
                 else if (args.includes('-c') && options.broken) throw new Error('no dll');
+                else if (args[2] && args[2].endsWith('convert.py')) fs.writeFileSync(args[4], fs.existsSync(path.join(args[3], 'source.bin')) ? 'made' : '');
             },
         });
         return { setup, asked };
@@ -350,55 +437,90 @@ describe('the setup', () => {
 
     test('fetches everything, checks it and is done once', async () => {
         const { setup, asked } = make();
-        await setup.start();
-        expect(setup.state()).toMatchObject({ installed: true, running: false, failure: null });
+        await setup.start('base');
+        expect(setup.has('base')).toBe(true);
+        expect(setup.state()).toMatchObject({ running: false, failure: null });
         expect(asked).toHaveLength(3);
         expect(fs.readFileSync(setup.model('model.bin')).equals(files.model)).toBe(true);
         expect(fs.existsSync(path.join(dir, 'ai', 'downloads'))).toBe(false);
-        await setup.start();
+        await setup.start('base');
         const again = make();
-        expect(await again.setup.check()).toBe(true);
-        await again.setup.start();
+        expect((await again.setup.check()).has('base')).toBe(true);
+        await again.setup.start('base');
         expect(asked.length + again.asked.length).toBe(3);
         await again.setup.remove();
-        expect(await again.setup.check()).toBe(false);
+        expect((await again.setup.check()).size).toBe(0);
+    });
+
+    test('a part comes later, is made into one file, and its sources go', async () => {
+        const { setup, asked } = make();
+        await setup.start('base');
+        expect(setup.sizeFor('extra')).toBe(files.source.length);
+        const work = setup.start('extra');
+        expect(setup.state()).toMatchObject({ running: true, size: files.source.length });
+        await work;
+        expect(asked.map(([url]) => url.split('/').pop())).toEqual(['python', 'library', 'model', 'source']);
+        expect(fs.readFileSync(setup.model('made.bin'), 'utf8')).toBe('made');
+        expect(fs.existsSync(path.join(dir, 'ai', 'downloads'))).toBe(false);
+        expect([setup.has('extra'), setup.sizeFor('extra')]).toEqual([true, 0]);
+        const again = make();
+        expect((await again.setup.check()).has('extra')).toBe(true);
+        fs.unlinkSync(again.setup.model('made.bin'));
+        expect((await again.setup.check()).has('extra')).toBe(false);
+    });
+
+    test('a part asked for at once brings the base along', async () => {
+        const { setup, asked } = make();
+        const whole = Object.values(files).reduce((sum, body) => sum + body.length, 0);
+        expect(setup.sizeFor('extra')).toBe(whole);
+        const work = setup.start('extra');
+        expect(setup.state().size).toBe(whole);
+        await work;
+        expect(setup.has('extra')).toBe(true);
+        expect(setup.state().received).toBe(whole);
+        expect(asked).toHaveLength(4);
     });
 
     test('goes on where the connection broke', async () => {
         const { setup, asked } = make({ cut: [0, 0, 2000] });
-        await setup.start();
-        expect(setup.installed).toBe(true);
+        await setup.start('base');
+        expect(setup.has('base')).toBe(true);
         expect(asked.filter(([url]) => url.endsWith('model'))).toEqual([['https://x/model', 0], ['https://x/model', 2000]]);
     });
 
     test('never keeps a file that is not the right one', async () => {
         const { setup } = make({ patch: { model: { sha256: 'f'.repeat(64) } } });
-        await setup.start();
-        expect(setup.state()).toMatchObject({ installed: false, failure: 'damaged' });
+        await setup.start('base');
+        expect(setup.has('base')).toBe(false);
+        expect(setup.state().failure).toBe('damaged');
         expect(fs.readdirSync(path.join(dir, 'ai', 'models'))).toEqual([]);
     });
 
     test('says so when there is no space, or Windows lacks something', async () => {
         const full = make({ free: GB });
-        await full.setup.start();
+        await full.setup.start('base');
         expect(full.setup.state().failure).toBe('space');
         expect(full.asked).toEqual([]);
         const broken = make({ broken: true });
-        await broken.setup.start();
-        expect(broken.setup.state()).toMatchObject({ installed: false, failure: 'libraries' });
+        await broken.setup.start('base');
+        expect(broken.setup.has('base')).toBe(false);
+        expect(broken.setup.state().failure).toBe('libraries');
     });
 
     test('the real list names exact files', () => {
         const { files: listed } = require('../downloads/ai/setup.json');
         expect(listed.filter(({ kind }) => kind === 'python')).toHaveLength(1);
-        expect(listed.filter(({ kind }) => kind === 'model').map(({ name }) => name).sort()).toEqual(['flash.safetensors', 'wan.safetensors']);
+        expect(listed.filter(({ kind }) => kind === 'model').map(({ name }) => name).sort()).toEqual(['flash.safetensors', 'voice.safetensors', 'wan.safetensors']);
+        // What convert.py looks for is what is fetched for it.
+        const sources = Array.from(fs.readFileSync(path.join(__dirname, '../downloads/ai/convert.py'), 'utf8').matchAll(/"(\w+\.pth?)"/g), ([, name]) => name);
+        expect(listed.filter(({ kind }) => kind === 'source').map(({ name }) => name).sort()).toEqual(sources.sort());
         listed.forEach(({ url, size, sha256 }) => {
-            expect(url).toMatch(/^https:\/\/(www\.python\.org|download\.pytorch\.org|download-r2\.pytorch\.org|files\.pythonhosted\.org|huggingface\.co)\//);
+            expect(url).toMatch(/^https:\/\/(www\.python\.org|download\.pytorch\.org|download-r2\.pytorch\.org|files\.pythonhosted\.org|huggingface\.co|dl\.fbaipublicfiles\.com)\//);
             expect(size).toBeGreaterThan(0);
             expect(sha256).toMatch(/^[0-9a-f]{64}$/);
         });
         // One version of the model, whatever is published later.
-        listed.filter(({ kind }) => kind === 'model').forEach(({ url }) => expect(url).toMatch(/\/resolve\/[0-9a-f]{40}\//));
+        listed.filter(({ url }) => url.includes('huggingface.co')).forEach(({ url }) => expect(url).toMatch(/\/resolve\/[0-9a-f]{40}\//));
     });
 });
 
@@ -472,7 +594,7 @@ describe('in words', () => {
 
     test('how long it takes', () => {
         const film = { seconds: 5400, type: 'movie' };
-        const speeds = { quick: 20, standard: 14, high: 9, best: 5 };
+        const speeds = { quick: 20, standard: 14, best: 6, ultra: 3 };
         const times = text.LEVELS.map(({ id }) => text.estimate(id, film, speeds));
         expect(times).toEqual(times.slice().sort((a, b) => a - b));
         expect(text.aboutText(times[1])).toBe('about 2 h');
@@ -480,6 +602,7 @@ describe('in words', () => {
         expect(text.aboutText(47 * 60)).toBe('about 45 min');
         // Before anything is known of this PC there are still numbers.
         expect(text.estimate('standard', { seconds: null, type: 'series' }, null)).toBeGreaterThan(3600);
+        expect(text.aboutText(text.estimateSound(film, null))).toBe('about 8 min');
     });
 
     test('where it is', () => {

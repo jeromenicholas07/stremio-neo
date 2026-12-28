@@ -16,12 +16,11 @@ const { enhanceQueue, useEnhanceQueue, playRequest } = require('stremio/services
 const { setEnhanced } = require('stremio/services/enhance/settings');
 const { statusText: enhanceText, percentOf: enhancePercent, currentCopy, isReady } = require('stremio/services/enhance/status');
 const RemasterDialog = require('stremio/components/RemasterDialog');
+const { fromCinema } = require('stremio/services/downloads/rightFile');
 const { useRemasterEngine, useRemasterActions, statusText: remasterText, setupFailed, isRemastered, isActive } = require('stremio/services/remaster');
 const styles = require('./styles');
 
 const LIMITS_GB = [10, 25, 50, 100, 200, 500, 1000, 2000];
-// Unpacked: the model, and the libraries it runs on.
-const AI_INSTALLED = 14 * GB;
 const RUNNING = ['downloading', 'queued', 'waiting', 'needs-stream'];
 
 // The icon set has no pause or folder.
@@ -195,7 +194,7 @@ DownloadGroup.propTypes = { entries: PropTypes.array, engine: PropTypes.object, 
 const Storage = ({ state, attempt }) => {
     const { removeAi } = useRemasterActions();
     const [removing, setRemoving] = React.useState(false);
-    const ai = state.remaster && (state.remaster.setup.installed || state.remaster.setup.received > 0) && !state.remaster.setup.running ? state.remaster.setup : null;
+    const ai = state.remaster && state.remaster.setup.takes > 0 && !state.remaster.setup.running ? state.remaster.setup : null;
     const { limitBytes } = state.settings;
     const limits = Array.from(new Set(LIMITS_GB.map((size) => size * GB).concat(limitBytes))).sort((a, b) => a - b);
     const setLimit = (event) => {
@@ -225,7 +224,7 @@ const Storage = ({ state, attempt }) => {
             {
                 ai !== null ?
                     <div className={styles['folder']}>
-                        <span className={styles['folder-path']}>{`Remaster’s AI takes about ${formatBytes(ai.installed ? AI_INSTALLED : ai.received)} more, on the Windows drive`}</span>
+                        <span className={styles['folder-path']}>{`Remaster’s AI takes about ${formatBytes(ai.takes)} more, on the Windows drive`}</span>
                         <Button className={styles['link']} title={'Remove the AI from this PC. Remastered films stay.'} onClick={() => setRemoving(true)}>Remove</Button>
                     </div>
                     :
@@ -290,7 +289,7 @@ const Automatic = ({ state, attempt }) => {
 
 Automatic.propTypes = { state: PropTypes.object, attempt: PropTypes.func };
 
-// "4K Enhance": the titles it is on for, and how far their copies are. They
+// "AI Enhance": the titles it is on for, and how far their copies are. They
 // are looked at one title at a time, from the top. Remastered ones are below,
 // with the other films on this PC.
 const Enhance = ({ downloaded }) => {
@@ -301,7 +300,7 @@ const Enhance = ({ downloaded }) => {
         <div className={styles['enhance']}>
             <div className={styles['enhance-header']}>
                 <EnhanceIcon className={styles['enhance-wand']} />
-                <span className={styles['enhance-title']}>4K Enhance</span>
+                <span className={styles['enhance-title']}>AI Enhance</span>
                 <span className={styles['enhance-info']}>Prepared in the background, one title at a time</span>
             </div>
             {items.map((item) => <EnhanceRow key={item.id} item={item} held={held} />)}
@@ -358,7 +357,7 @@ const EnhanceRow = ({ item, held }) => {
                 </Button>
                 <Button className={styles['link']} title={'Choose another copy of it'} href={page}>Change copy</Button>
                 {item.status === 'failed' || item.status === 'later' ? <Action title={'Look again'} icon={'reset'} onClick={() => enhanceQueue.retry(item.id)} /> : null}
-                <Action title={`Turn 4K Enhance off for ${item.name || 'this title'}`} icon={'close'} onClick={() => setEnhanced(item.metaId, false)} />
+                <Action title={`Turn AI Enhance off for ${item.name || 'this title'}`} icon={'close'} onClick={() => setEnhanced(item.metaId, false)} />
             </div>
         </div>
     );
@@ -390,8 +389,8 @@ const Downloads = () => {
     const engine = useRemasterEngine();
     const { start: startRemaster } = useRemasterActions();
     const [remastering, setRemastering] = React.useState(null);
-    const onStartRemaster = React.useCallback(async (level) => {
-        const started = await startRemaster(remastering.id, level);
+    const onStartRemaster = React.useCallback(async (level, sound) => {
+        const started = await startRemaster(remastering.id, level, sound);
         if (started) setRemastering(null);
         return started;
     }, [remastering, startRemaster]);
@@ -460,6 +459,8 @@ const Downloads = () => {
                         seconds={null}
                         engine={engine}
                         current={remastering.remaster ? remastering.remaster.level : null}
+                        sound={remastering.remaster ? remastering.remaster.sound : undefined}
+                        cinema={fromCinema(remastering.sourceName || remastering.stream.filename)}
                         downloaded={true}
                         onStart={onStartRemaster}
                         onClose={() => setRemastering(null)}

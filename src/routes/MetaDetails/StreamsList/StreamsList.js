@@ -72,7 +72,7 @@ function isPlaybackOrStreamsHash(hash) {
 // no state, and auto-picks normally.
 const AUTOPICK_PLAYED_STATE_KEY = 'autoPickPlayed';
 
-// A stream started by hand, or the Play of 4K Enhance, was quicker.
+// A stream started by hand, or the Play of AI Enhance, was quicker.
 const isInPlayer = () => /^#\/player\//.test(window.location.hash);
 
 function hasAutoPickPlayedFromHistoryEntry() {
@@ -95,7 +95,7 @@ function markAutoPickPlayedFromHistoryEntry() {
 // `privateMode` (the Incognito tab): streams don't come from stremio-core, so
 // nothing about them is reported to core — no StreamClicked analytics and no
 // MarkVideoAsWatched. Nothing is offered for download there either.
-// `enhanceTitle`: the title as 4K Enhance's queue wants it, where that is there.
+// `enhanceTitle`: the title as AI Enhance's queue wants it, where that is there.
 const StreamsList = ({ className, video, type, metaId, videoId, metaName, releaseInfo, metaLoading, isResumeVideo, onEpisodeSearch, queryParams, privateMode, enhanceTitle = null, runtime, ...props }) => {
     const { t } = useTranslation();
     const { core } = useServices();
@@ -341,7 +341,7 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
         return () => { cancelled = true; };
     }, [download]);
 
-    // ─── 4K Enhance ───
+    // ─── AI Enhance ───
     const enhanceId = enhanceTitle !== null ? videoId : null;
     const enhanceMetaId = enhanceTitle !== null ? enhanceTitle.metaId : null;
     const enhanceOn = useEnhanced(enhanceMetaId);
@@ -366,12 +366,12 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
     // Remaster works on the film as it is on this PC: the copy the card is
     // about is downloaded first, if nothing is yet.
     const { start: startRemaster } = useRemasterActions();
-    const onRemaster = async (level) => {
+    const onRemaster = async (level, sound) => {
         const settled = enhanceCopies.keys.map((key) => streamsByCopy.get(key)).find((stream) => stream && stream !== downloadedCopy);
         const copy = settled || pickBestStream(autoPickStreams.filter(canEnhance), effectiveAutoPickSettings) || autoPickStreams.find(canEnhance);
         const id = download !== null ? download.id : copy ? await onDownload(copy) : null;
         if (id === null && !copy) toast.show({ type: 'error', title: 'No copy to remaster yet', message: 'Wait until streams are found, or choose one.', timeout: 5000 });
-        return id !== null && startRemaster(id, level);
+        return id !== null && startRemaster(id, level, sound);
     };
     // Picked by hand, it goes before whatever Auto-Pick would choose. In a ref:
     // picking one is no reason for Auto-Pick to start over.
@@ -930,7 +930,7 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
                                             autoPickInfo.downloaded ?
                                                 'Playing the downloaded copy'
                                                 :
-                                                [autoPickInfo.own ? 'Playing your choice for 4K Enhance' : autoPickInfo.resumed ? 'Resuming last played' : `Playing #${autoPickInfo.attempt}`, autoPickInfo.qualityLabel, autoPickInfo.sourceLabel].join(' \u00b7 ')
+                                                [autoPickInfo.own ? 'Playing your choice for AI Enhance' : autoPickInfo.resumed ? 'Resuming last played' : `Playing #${autoPickInfo.attempt}`, autoPickInfo.qualityLabel, autoPickInfo.sourceLabel].join(' \u00b7 ')
                                         }
                                     </span>
                                     {

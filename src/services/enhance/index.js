@@ -1,4 +1,4 @@
-// "4K Enhance": the queue of this page, and hooks on it.
+// "AI Enhance": the queue of this page, and hooks on it.
 
 const React = require('react');
 const { createQueue, idOf } = require('./queue');

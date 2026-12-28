@@ -6,7 +6,7 @@
 In the trials a test used up Windows' memory allowance (RAM and page file together;
 what lies on the graphics card counts too) and the PC froze. So:
   - it starts only when the job fits, with a reserve left for everything else, in the
-    largest of the ways that do (the whole picture at once, in halves, in thirds);
+    fastest of the ways that do;
   - Windows itself refuses the worker anything past its limit, and the worker's own
     ceiling on the card gives it an error there, not the PC's memory;
   - it is stopped at once when the PC gets short of memory, the card gets hot, the
@@ -29,22 +29,27 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 GB = 2**30
 
-# How each level can run, the fastest first: in how many parts the picture is done, how
-# many frames of a shot at a time where it is (worker.py), how many of the big model's 30
-# blocks wait in a file (model.py's Away), then the card's memory with none waiting: so
-# much whatever the picture, and so much for a full 1920 x 1080 one. Measured.
+# How each level can run, the fastest first: what the worker is told, then GB on the card
+# (so much whatever the picture, and so much for a full 1920 x 1080 one) and GB of the
+# allowance besides, for the program itself and the two ffmpegs. Measured.
+#   away: blocks of the big model, out of 30, that wait in a file (model.py)
+#   rows, tile: pictures drawn in a row, and the largest side of a tile (redraw.py)
+BLOCK, ROOMS = 0.1525, 0.35  # GB on the card for one block, and for the ones whose turn it is
+
+
+def relayed(base, more):
+    return [({"away": away}, base - (away * BLOCK - ROOMS if away else 0), more, 3.9 if away else 3.4) for away in (0, 14, 30)]
+
+
+DETAILED = [({"rows": 33, "tile": 560}, 3.3, 2.0, 5.4), ({"rows": 17, "tile": 432}, 3.3, 1.3, 4.5)]
 WAYS = {
-    "quick": [(1, 0, 0, 4.9, 1.9), (1, 0, 14, 4.9, 1.9), (1, 0, 30, 4.9, 1.9)],
-    "standard": [(1, 0, 0, 5.0, 2.5), (1, 0, 14, 5.0, 2.5), (1, 0, 30, 5.0, 2.5)],
-    "high": [(1, 0, 0, 5.6, 3.5), (1, 0, 14, 5.6, 3.5), (1, 0, 30, 5.6, 3.5), (2, 71, 30, 5.4, 3.1)],
-    "best": [(1, 0, 14, 5.9, 6.2), (1, 0, 30, 5.9, 6.2), (2, 71, 30, 5.8, 3.4), (2, 36, 30, 5.8, 3.4), (3, 36, 30, 5.6, 3.0)],
+    "quick": relayed(4.9, 1.9),
+    "standard": relayed(5.0, 2.5),
+    "best": DETAILED,
+    "ultra": DETAILED,
+    "sound": [({}, 2.4, 0, 3.4)],
 }
-BLOCK = 0.1525  # GB on the card for one block
-ROOMS = 0.35  # GB there for the ones whose turn it is
-CARRIER = 0.5  # GB of the allowance for bringing them in
 EASE = 1.0  # GB more must be free for the ways that take more than they have to
-STARTS = {"quick": 320, "standard": 480, "high": 640, "best": 800}  # worker.py's LEVELS
-BESIDES = 3.4  # GB of the allowance for the program itself and the two ffmpegs
 OWN = 0.6  # GB on the card that a program using it takes before anything else
 HOT = 84
 FULL_SCREEN = (2, 3, 4)  # an app over the whole screen, a game, a presentation
@@ -56,27 +61,23 @@ def reserves(ram, allowance, card):
     return max(2.0, ram * 0.1), max(3.0, allowance * 0.075), max(1.0, card * 0.08)
 
 
-def needs(level, way, width, height):
+def needs(way, width, height):
     """GB on the card and of the allowance for one way of doing a level."""
-    parts, run, away, base, more = way
-    card = base + more * width * height / (1920 * 1080) - (away * BLOCK - ROOMS if away else 0)
-    # Done in parts, all but the last wait in the PC's memory, with the frames themselves.
-    share = (1 + 0.14 * (parts - 1)) / parts * (parts - 1)
-    drawn = (STARTS[level] * 4 / 1920) ** 2 * share
-    waiting = run * width * height * 3 * (1 + drawn) * 1.15 / GB if parts > 1 else 0
-    return round(card, 1), round(card + BESIDES + (CARRIER if away else 0) + waiting, 1)
+    _, base, more, besides = way
+    card = base + more * width * height / (1920 * 1080)
+    return round(card, 1), round(card + besides, 1)
 
 
 def choose(level, free, total, width=1920, height=1080):
-    """The way to run a level: {"parts", "run", "card", "memory"}, or what it is short of.
+    """The way to run a level: {"options", "card", "memory"}, or what it is short of.
 
     `free` and `total`: GB of "ram", "allowance" and "card".
     """
     keep_ram, keep_allowance, keep_card = reserves(total["ram"], total["allowance"], total["card"])
     short, possible = None, False
     for way in WAYS[level]:
-        card, memory = needs(level, way, width, height)
-        ease = EASE if way[2] < 30 else 0
+        card, memory = needs(way, width, height)
+        ease = 0 if way is WAYS[level][-1] else EASE
         missing = {
             "card": round(card + OWN + keep_card + ease - free["card"], 1),
             "allowance": round(memory + keep_allowance + ease - free["allowance"], 1),
@@ -84,7 +85,7 @@ def choose(level, free, total, width=1920, height=1080):
         }
         lacking = {name: value for name, value in missing.items() if value > 0}
         if not lacking:
-            return {"parts": way[0], "run": way[1], "away": way[2], "card": card, "memory": memory}
+            return {"options": way[0], "card": card, "memory": memory}
         # What is told is what the smallest of them lacks.
         if short is None or sum(lacking.values()) <= sum(short.values()):
             short = lacking
@@ -261,11 +262,11 @@ def do(path):
         say(stopped=wait)
         return 10
     free, total = free_and_total(card)
-    way = choose(job["level"], free, total, job["width"], job["height"])
+    way = choose(job.get("task") or job["level"], free, total, job.get("width", 1920), job.get("height", 1080))
     if "short" in way:
         say(stopped="card" if way["never"] else "memory", short=way["short"])
         return 10
-    job.update({name: way[name] for name in ("parts", "run", "away")})
+    job.update(way["options"])
     own = path + ".run"
     with open(own, "w", encoding="utf8") as file:
         json.dump(job, file)
@@ -275,7 +276,7 @@ def do(path):
         env.pop(name, None)
     box = Box(way["memory"])
     worker = box.start([sys.executable, "-I", "-B", "-X", "utf8", os.path.join(HERE, "worker.py"), own], env)
-    say(started=True, parts=way["parts"], run=way["run"], away=way["away"], card=way["card"], memory=round(way["memory"], 1))
+    say(started=True, **way["options"], card=way["card"], memory=way["memory"])
     # The PC must not go to sleep over it. The screen may.
     ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)
 

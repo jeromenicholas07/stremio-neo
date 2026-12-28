@@ -25,7 +25,7 @@ function useRemasterActions() {
             }
         };
         return {
-            start: attempt((id, level) => downloads.act(id, 'remaster', { level })),
+            start: attempt((id, level, sound) => downloads.act(id, 'remaster', { level, sound })),
             pause: attempt((id) => downloads.act(id, 'remaster-pause')),
             resume: attempt((id) => downloads.act(id, 'remaster-resume')),
             remove: attempt((id) => downloads.act(id, 'remaster-remove')),

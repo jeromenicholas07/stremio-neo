@@ -37,6 +37,9 @@ function episodesIn(text) {
     return found;
 }
 
+/** Whether a file's name says it was recorded in a cinema. */
+const fromCinema = (name) => CINEMA.test(plain(name));
+
 /**
  * @param {object} stream - as an add-on gives it
  * @param {{ type: string, name?: string, year?: string, season?: number,
@@ -95,4 +98,4 @@ function doubtsAbout(stream, want, { englishOnly = true } = {}) {
     return doubts;
 }
 
-module.exports = { doubtsAbout, MAX_DOUBTS };
+module.exports = { fromCinema, doubtsAbout, MAX_DOUBTS };

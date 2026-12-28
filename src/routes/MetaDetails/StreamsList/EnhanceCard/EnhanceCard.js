@@ -1,4 +1,4 @@
-// Above the streams of a title 4K Enhance is on for: which copy it is about,
+// Above the streams of a title AI Enhance is on for: which copy it is about,
 // how far that is, and the button that plays it. Below that, Remaster: the
 // same copy, redrawn by an AI ahead of time.
 
@@ -28,8 +28,8 @@ const EnhanceCard = ({ title, starting, missing, seconds, download, onRemaster }
         <div className={styles['enhance-card']}>
             <div className={styles['header']}>
                 <EnhanceIcon className={styles['wand']} />
-                <span className={styles['heading']}>4K Enhance</span>
-                <Button className={styles['link']} title={'Turn 4K Enhance off for this title'} onClick={() => setEnhanced(title.metaId, false)}>Turn off</Button>
+                <span className={styles['heading']}>AI Enhance</span>
+                <Button className={styles['link']} title={'Turn AI Enhance off for this title'} onClick={() => setEnhanced(title.metaId, false)}>Turn off</Button>
             </div>
             {
                 copy !== null ?
@@ -68,7 +68,7 @@ const EnhanceCard = ({ title, starting, missing, seconds, download, onRemaster }
                         </Button>
                 }
             </div>}
-            <RemasterPart title={title} seconds={seconds} download={download} onRemaster={onRemaster} onPlay={() => playRequest.ask(title)} />
+            <RemasterPart title={title} seconds={seconds} download={download} copyName={download !== null ? download.sourceName || download.stream.filename : copy !== null ? copy.detail || copy.name : null} onRemaster={onRemaster} onPlay={() => playRequest.ask(title)} />
             <div className={styles['hint']}>To use another copy, press <EnhanceIcon className={styles['hint-icon']} /> next to it.</div>
         </div>
     );

@@ -131,7 +131,7 @@ const OptionsMenu = ({ className, stream, playbackDevices, extraSubtitlesTracks,
                 enhance && enhance.supported ?
                     <Option
                         renderIcon={renderEnhanceIcon}
-                        label={enhance.enabled ? `4K Enhance: on${enhance.adjusting !== null ? ` (adjusting ${enhance.adjusting}%)` : ''}` : '4K Enhance: off'}
+                        label={enhance.enabled ? `AI Enhance: on${enhance.adjusting !== null ? ` (adjusting ${enhance.adjusting}%)` : ''}` : 'AI Enhance: off'}
                         disabled={stream === null}
                         onClick={enhance.toggle}
                     />

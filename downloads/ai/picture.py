@@ -1,6 +1,6 @@
 """What happens to the picture before and after the AI, on the graphics card.
 
-Before: the corrections 4K Enhance makes live (src/services/enhance/shader.js and
+Before: the corrections AI Enhance makes live (src/services/enhance/shader.js and
 veil.js), so a remastered film has the same colors and the same dark nights: the light
 held steady, a tilted screen straightened, the grey veil taken off scene by scene, the
 film's color correction. The numbers come from the same study of the copy.

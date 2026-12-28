@@ -1,5 +1,14 @@
 {
- "version": "1",
+ "version": "2",
+ "unpacked": 5100000000,
+ "made": [
+  {
+   "for": "detail",
+   "name": "detail.safetensors",
+   "size": 3240547304,
+   "with": "convert.py"
+  }
+ ],
  "files": [
   {
    "kind": "python",
@@ -21,6 +30,13 @@
    "url": "https://files.pythonhosted.org/packages/90/8c/140a40398a66b4471211be1affdb6ed24c486d581bd28d07b7f2fcb69540/numpy-2.5.4-cp313-cp313-win_amd64.whl",
    "size": 12566113,
    "sha256": "8b4d2fd2d34e5f8c9235ee787de5631a37a28402b15cb80814df973d2be54129"
+  },
+  {
+   "kind": "library",
+   "name": "opencv_python_headless-5.1.0.95-cp37-abi3-win_amd64.whl",
+   "url": "https://files.pythonhosted.org/packages/26/d1/a52c8d8e1cecf86725930170dfba1c7c1f59674ac8f131e96583aa41433d/opencv_python_headless-5.1.0.95-cp37-abi3-win_amd64.whl",
+   "size": 47789463,
+   "sha256": "2fd11ce2e88feb28869ad5762a31546ce0062e7c55c130c425ccd3918a19e4fa"
   },
   {
    "kind": "library",
@@ -251,14 +267,55 @@
    "name": "flash.safetensors",
    "url": "https://huggingface.co/kopper/RelayVSR/resolve/751954dc8adf34aa1d636a39fc548b9089703c85/flash.safetensors",
    "size": 127759784,
-   "sha256": "7b8b8c99275fd5c4501b0589cc7b4c4506456a5df83160ef4e207e147b30f714"
+   "sha256": "7b8b8c99275fd5c4501b0589cc7b4c4506456a5df83160ef4e207e147b30f714",
+   "for": "relay"
   },
   {
    "kind": "model",
    "name": "wan.safetensors",
    "url": "https://huggingface.co/kopper/RelayVSR/resolve/751954dc8adf34aa1d636a39fc548b9089703c85/wan.safetensors",
    "size": 10066399024,
-   "sha256": "638acb6a27c17ba87b2e66a1770f17e61a99ad87cfff6fa3d3e05c2d57f2eb98"
+   "sha256": "638acb6a27c17ba87b2e66a1770f17e61a99ad87cfff6fa3d3e05c2d57f2eb98",
+   "for": "relay"
+  },
+  {
+   "kind": "model",
+   "name": "voice.safetensors",
+   "url": "https://huggingface.co/inworld/voice-isolator-v1.5/resolve/14391577db79d697cd9128bf04d0cb8ce511c2b9/denoiser.safetensors",
+   "size": 523727752,
+   "sha256": "1cd585365e4a1666c8ea6b016eaabf083bba4bf580ba97ef1f44965e0c890744"
+  },
+  {
+   "kind": "source",
+   "for": "detail",
+   "name": "dinov2_vitb14_pretrain.pth",
+   "url": "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_pretrain.pth",
+   "size": 346378731,
+   "sha256": "0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73"
+  },
+  {
+   "kind": "source",
+   "for": "detail",
+   "name": "tae_bi_ema.pt",
+   "url": "https://huggingface.co/VCLab-PolyU/VOVR/resolve/525d81109ca516d555732b3c3ba673502e7e50b8/release/tae_bi_ema.pt",
+   "size": 83116848,
+   "sha256": "f7a3d49cb5458a314855eb2f78e90338101aa1f301725276d6724aadd0725414"
+  },
+  {
+   "kind": "source",
+   "for": "detail",
+   "name": "lrdec_4k_ema.pt",
+   "url": "https://huggingface.co/VCLab-PolyU/VOVR/resolve/525d81109ca516d555732b3c3ba673502e7e50b8/release/lrdec_4k_ema.pt",
+   "size": 110414296,
+   "sha256": "7aa8adcf73dbaafed17e0e0daba26ba8820a29ba80aeffede48b032c28c09fbb"
+  },
+  {
+   "kind": "source",
+   "for": "detail",
+   "name": "dit_g02_2k_ema.pt",
+   "url": "https://huggingface.co/VCLab-PolyU/VOVR/resolve/525d81109ca516d555732b3c3ba673502e7e50b8/release/dit_g02_2k_ema.pt",
+   "size": 5824307520,
+   "sha256": "99faf81bca34ab6351fcce2a60f1d9b2299bdb7d4638a304e5fdeb35df1636fe"
   }
  ]
 }

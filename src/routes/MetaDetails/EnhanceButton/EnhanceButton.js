@@ -1,4 +1,4 @@
-// "4K Enhance" on a title's page. Off, it turns it on, and a copy is got ready
+// "AI Enhance" on a title's page. Off, it turns it on, and a copy is got ready
 // in the background right away. On, it plays that copy. It is turned off in the
 // card above the streams, so nobody turns off what they wanted to watch.
 
@@ -33,11 +33,11 @@ const EnhanceButton = ({ className, title }) => {
     return (
         <Button
             className={classnames(className, styles['enhance-button'], { 'on': on })}
-            title={on ? (remastered || isActive(download) ? remasterText(download, null) : statusText(item, false)) : 'Cleans up a poor copy while it plays: less noise, corrected colors, sharp in 4K'}
+            title={on ? (remastered || isActive(download) ? remasterText(download, null) : statusText(item, false)) : 'Makes a poor copy look better, while it plays or redrawn by an AI ahead of time'}
             onClick={onClick}
         >
             {on ? <Icon className={styles['icon']} name={'play'} /> : <EnhanceIcon className={styles['icon']} />}
-            <span className={styles['name']}>{on ? (remastered ? 'Play remastered' : 'Play enhanced') : '4K Enhance'}</span>
+            <span className={styles['name']}>{on ? (remastered ? 'Play remastered' : 'Play enhanced') : 'AI Enhance'}</span>
             {working ? <span className={styles['percent']}>{`${percentOf(item)}%`}</span> : null}
         </Button>
     );

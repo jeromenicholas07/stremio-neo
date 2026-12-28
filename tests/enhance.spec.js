@@ -1,4 +1,4 @@
-// "4K Enhance": a poor copy of a film gets its colors corrected from samples
+// "AI Enhance": a poor copy of a film gets its colors corrected from samples
 // taken across the whole film, and is cleaned, sharpened and scaled to 4K by
 // the player's own filter chain.
 const mockStorage = new Map();

@@ -1,4 +1,4 @@
-// The lower half of the 4K Enhance card: having the AI redraw the film ahead of
+// The lower half of the AI Enhance card: having the AI redraw the film ahead of
 // time, from offering it to playing what came out.
 
 const React = require('react');
@@ -6,15 +6,17 @@ const PropTypes = require('prop-types');
 const { default: Icon } = require('@stremio/stremio-icons/react');
 const { Button } = require('stremio/components');
 const RemasterDialog = require('stremio/components/RemasterDialog');
+const { fromCinema } = require('stremio/services/downloads/rightFile');
 const { useRemasterEngine, useRemasterActions, estimate, aboutText, statusText, levelName, isActive, setupFailed } = require('stremio/services/remaster');
 const styles = require('./styles');
 
-const RemasterPart = ({ title, seconds, download, onRemaster, onPlay }) => {
+// `copyName`: of the file it is about, downloaded or not.
+const RemasterPart = ({ title, seconds, download, copyName, onRemaster, onPlay }) => {
     const engine = useRemasterEngine({ watch: true });
     const { pause, resume, remove, setUp } = useRemasterActions();
     const [choosing, setChoosing] = React.useState(false);
-    const onStart = React.useCallback(async (level) => {
-        const started = await onRemaster(level);
+    const onStart = React.useCallback(async (level, sound) => {
+        const started = await onRemaster(level, sound);
         if (started) setChoosing(false);
         return started;
     }, [onRemaster]);
@@ -79,6 +81,8 @@ const RemasterPart = ({ title, seconds, download, onRemaster, onPlay }) => {
                         seconds={seconds}
                         engine={engine}
                         current={item !== null ? item.remaster.level : null}
+                        sound={item !== null ? item.remaster.sound : undefined}
+                        cinema={fromCinema(copyName)}
                         downloaded={download !== null && download.status === 'done'}
                         onStart={onStart}
                         onClose={() => setChoosing(false)}
@@ -94,6 +98,7 @@ RemasterPart.propTypes = {
     title: PropTypes.object.isRequired,
     seconds: PropTypes.number,
     download: PropTypes.object,
+    copyName: PropTypes.string,
     onRemaster: PropTypes.func.isRequired,
     onPlay: PropTypes.func.isRequired,
 };

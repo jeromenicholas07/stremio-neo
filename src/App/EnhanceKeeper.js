@@ -1,4 +1,4 @@
-// Runs "4K Enhance"'s queue (see services/enhance/queue) while Neo is open.
+// Runs "AI Enhance"'s queue (see services/enhance/queue) while Neo is open.
 // Renders nothing. Only in Neo's own window, on Windows: nowhere else can the
 // player do it.
 

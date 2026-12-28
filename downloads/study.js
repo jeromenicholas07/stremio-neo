@@ -1,5 +1,5 @@
 // Remaster: what kind of copy a downloaded film is, before the AI starts on it.
-// The same look 4K Enhance takes at a copy in the page, with the same code
+// The same look AI Enhance takes at a copy in the page, with the same code
 // (src/services/enhance), from the file on this PC. Also what the worker needs
 // to know about the video itself: its rate, its colors, its black bars.
 

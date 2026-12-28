@@ -10,5 +10,21 @@ Changed for Neo: import paths; the keyframe model keeps only the picture before 
 memory is two pictures long (`models/wan/transformer.py`); a stream gives its memory back when
 its shot ends (`runtime/streaming.py`). Everything outside `relay/` is Neo's own.
 
-The model itself is not part of Neo. The setup downloads it from its authors' page
-(`kopper/RelayVSR` on Hugging Face) and checks it against a fixed checksum.
+`vovr/` is made from the inference code of **VOVR** (<https://huggingface.co/VCLab-PolyU/VOVR>,
+MIT License, Copyright (c) 2026 VOVR Authors; `vovr/LICENSE`). In it, the transformer
+(`dit.py`) comes from **Wan** by the Alibaba Wan Team (Apache License 2.0), the encoder and
+decoder (`codec.py`) from **TAEHV** (MIT License, Copyright (c) 2025 Ollin Boer Bohan), its
+use of the copy in the decoder follows **FastVR** (Apache License 2.0), and `dino.py` is the
+part it uses of **DINOv2** by Meta Platforms, Inc. and affiliates (Apache License 2.0).
+Rewritten for Neo to only what is used, a chunk or a frame at a time; the pictures are the same.
+
+`voice/` is made from the **Inworld Voice Isolator** (Copyright 2026 Inworld AI, Apache
+License 2.0; `voice/LICENSE`), reduced to its network for speech. Its model was trained, among
+others, on VocalSet and IndicVoices-R (CC BY 4.0) and VCTK (ODC-By 1.0).
+
+The echo removal in `sound.py` is Neo's own form of Weighted Prediction Error (Nakatani et al.,
+2010). The motion in `carry.py` is found by OpenCV (Apache License 2.0).
+
+The models themselves are not part of Neo. The setup downloads them from their authors' pages
+and checks them against fixed checksums (`setup.json`); `convert.py` makes one lean file of
+VOVR's and DINOv2's.

@@ -250,9 +250,9 @@ const Stream = ({ className, videoId, videoReleased, addonName, name, descriptio
                 }
                 {
                     onEnhance &&
-                        <Button className={styles['context-menu-option-container']} title={'Use for 4K Enhance'} onClick={enhanceStream}>
+                        <Button className={styles['context-menu-option-container']} title={'Use for AI Enhance'} onClick={enhanceStream}>
                             <EnhanceIcon className={styles['menu-icon']} />
-                            <div className={styles['context-menu-option-label']}>Use for 4K Enhance</div>
+                            <div className={styles['context-menu-option-label']}>Use for AI Enhance</div>
                         </Button>
                 }
                 {
@@ -324,7 +324,7 @@ Stream.propTypes = {
     type: PropTypes.string,
     stream: PropTypes.object,
     onDownload: PropTypes.func,
-    // 4K Enhance: the title it is on for, and what uses it on this stream;
+    // AI Enhance: the title it is on for, and what uses it on this stream;
     // neither where it can't be used.
     enhanceTitle: PropTypes.object,
     onEnhance: PropTypes.func,

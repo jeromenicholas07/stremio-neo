@@ -1,14 +1,16 @@
-# Remaster: 4K Enhance prepared by AI
+# Remaster: AI Enhance prepared by AI
 
 Goal: a poor copy gets a truly better picture. The live filter stays for "now"; Remaster takes
-1.5 to 7 hours in the background and leaves a finished film on the PC.
+1.5 to 12 hours in the background and leaves a finished film on the PC.
 Tried and measured first (RTX 5070 Ti, 1920x800 film of 1.5 h); numbers in the memory notes.
 
 ## What people see
-- Title page, 4K Enhance card: **Play** (live, now) and **Remaster** (better, later).
+- Title page, AI Enhance card: **Play** (live, now) and **Remaster** (better, later).
 - A dialog picks the level. Each says what it gives and how long it takes *on this PC for this film*:
-  Quick (1.5-2 h), **Standard** (default, 2-2.5 h), High (3-4 h, 2560 wide), Best (6-7 h, 3200 wide).
-- First time only: the AI is downloaded (12.3 GB), then tried out on this PC for the real times.
+  Quick (1.5 h), **Standard** (default, 2.5 h), Best (4.5-6 h), Ultra (9-12 h). A switch has the sound
+  cleaned, too (8 min); on by itself when the name says it's a recording from a cinema.
+- The first time a level needs it, its AI is downloaded (base 3.5 GB, RelayVSR 10.2 GB, VOVR 6.4 GB),
+  then tried out on this PC for the real times.
 - Downloads shows it from start to end: downloading the film, remastering 34 %, about 1 h 20 min left,
   ready. Pause, continue, cancel. Then **Play** plays the remastered film, everywhere in Neo.
 - Closing Neo's window leaves it running by the clock; after a restart it goes on where it was.
@@ -18,7 +20,11 @@ Tried and measured first (RTX 5070 Ti, 1920x800 film of 1.5 h); numbers in the m
 |---|---|---|
 | worker | `downloads/ai/worker.py` | film in, finished pieces out: crop, color and veil correction, cuts, RelayVSR, own detail back in, HEVC 10 bit |
 | guard | `downloads/ai/guard.py` | starts the worker inside hard limits, stops it before the PC suffers |
-| model code | `downloads/ai/relay/` | RelayVSR (Apache-2.0), loaded piece by piece |
+| model code | `downloads/ai/relay/` | RelayVSR (Apache-2.0), loaded piece by piece: Quick and Standard |
+| second AI | `downloads/ai/vovr/`, `detail.py` | VOVR (MIT), rewritten lean: makes up believable detail, in tiles of about 512 |
+| paces | `downloads/ai/redraw.py`, `carry.py` | Best: draws every 1st, 2nd or 4th frame by how fast things move; carries the detail to the rest |
+| sound | `downloads/ai/sound.py`, `voice/` | echo removal, voices apart from the rest (Inworld, Apache-2.0), hiss, level, tone, width |
+| conversion | `downloads/ai/convert.py` | VOVR's 6.4 GB of files into one of 3.2 GB, tensor by tensor, nothing in them can run |
 | jobs | `downloads/remaster.js` | queue, setup, resume, joining the pieces with the film's own sound and subtitles |
 | study | `downloads/study.js` | the same look at the copy the page makes (`grade.js`, `look.js`, `veil.js`) |
 | launcher | `StremioLauncher.cs` | brings the files, tells where ffmpeg and the AI folder are, tray text |
@@ -27,7 +33,7 @@ Tried and measured first (RTX 5070 Ti, 1920x800 film of 1.5 h); numbers in the m
 ## Never freeze the PC (it happened in the trials)
 Cause: Windows' memory allowance (RAM + page file) ran out; memory on the card counts too.
 1. Starts only when it fits: free allowance, RAM, card and disk are checked, always leaving a reserve.
-   Every level has several ways to run (whole, in halves, in thirds): the largest that fits is taken.
+   Every level has several ways to run: the fastest that fits is taken.
 2. Windows refuses the worker anything past its limit (job object); the card has a hard ceiling too.
 3. Watched five times a second: short of memory, a hot card or a full-screen game stops it at once.
 4. It works in pieces of about half a minute, so a stop costs little, and it goes on by itself later.
@@ -41,5 +47,11 @@ Cause: Windows' memory allowance (RAM + page file) ran out; memory on the card c
 - Cross-frame sampling before the AI: tried, +0.01, RelayVSR does it itself. Left out.
 - Full-size pictures on keyframes, one keyframe in 35, detail mix: in.
 - Not above 800 wide input: no truer. Marks printed into a copy stay as they are.
+- High and the old Best (RelayVSR at 2560 and 3200 wide) are gone: slower than the new Best and plainly
+  worse by eye. A score of faithfulness had said otherwise; judge by eye first.
+- Best draws fewer frames only where little moves: every 4th one in fast scenes smeared faces, lost
+  colors and put dots on skin. The copy's own broad color goes back in, the AI drifts.
+- Drawn at 1080p, not 720p (smaller faces got wrong mouths) and not at 4K (4 times the time for little).
+- Cuts are found patch by patch, following the motion: 128 of 129 found in the trials, none invented.
 - Windows with an NVIDIA RTX card of 8 GB or more (run inside that limit on a 16 GB card, not
   tried on a real 8 GB one). Elsewhere it is not offered.

@@ -89,11 +89,11 @@ Before a flight, let the downloads finish, then open Neo once with Wi-Fi off to 
 
 Under **Settings → Modern UI → Downloads** you can also let downloads finish after Neo is closed, and switch on **automatic downloads** (also on the Downloads page). They fetch what you're watching and the next episodes of each show, from the top of Continue Watching down, until the space you set is used up. Titles you haven't watched for a month or only opened are left out until you watch them again. Which files they pick follows your Auto-Pick settings. They are off by default. Without a service like Real-Debrid, downloads are peer-to-peer, so others sharing the same file can see your IP address.
 
-## 4K Enhance
+## AI Enhance
 
-On Windows, the blue **4K Enhance** button at the bottom left of a title's page makes a poor copy look better while it plays: less noise, corrected colors, no rainbow stripes, the camera's blur taken out, steady light, scaled to 4K. A screen filmed at an angle is cut out and straightened. Press it, and a card above the streams shows which copy is used, how far it is, and **Play**. It stays on for that title until you press **Turn off** in the card.
+On Windows, the blue **AI Enhance** button at the bottom left of a title's page makes a poor copy look better while it plays: less noise, corrected colors, no rainbow stripes, the camera's blur taken out, steady light, scaled to 4K. A screen filmed at an angle is cut out and straightened. Press it, and a card above the streams shows which copy is used, how far it is, and **Play**. It stays on for that title until you press **Turn off** in the card.
 
-- **Which copy:** by itself Neo takes a downloaded copy first, then the best three in Auto-Pick's order. Labels are often wrong, so you can choose yourself: press the **wand** next to any stream, whatever it's called, or right-click it and choose **Use for 4K Enhance**. That one is prepared alone, Play and Auto-Pick start it, and it stays your choice for that film or episode. **Choose automatically** goes back.
+- **Which copy:** by itself Neo takes a downloaded copy first, then the best three in Auto-Pick's order. Labels are often wrong, so you can choose yourself: press the **wand** next to any stream, whatever it's called, or right-click it and choose **Use for AI Enhance**. That one is prepared alone, Play and Auto-Pick start it, and it stays your choice for that film or episode. **Choose automatically** goes back.
 - **Playing it:** press **Play** in the card, **Play enhanced** at the bottom left, or **Play** next to the title in **Downloads**. Clicking a stream works as always and is enhanced too; the ones marked **Ready to play enhanced** are adjusted from their first second.
 - Preparing runs in the background, about a minute per copy from a debrid link, and pauses while you watch. You don't have to wait: **Play now** starts with average settings and adjusts in the first minutes.
 - Torrents, files your debrid service doesn't have yet, and other copies you pick by hand are looked at while they play instead, in the first minutes.
@@ -107,21 +107,23 @@ On Windows, the blue **4K Enhance** button at the bottom left of a title's page 
 
 ### Remaster
 
-4K Enhance works while you watch, so it can only do so much. **Remaster**, in the same card and next to every film in **Downloads**, takes its time instead: an AI redraws the whole film on your PC, clean and in much finer detail. When it's done, **Play** uses it by itself.
+What you see while it plays is made by filters, so it can only do so much. **Remaster**, in the same card and next to every film in **Downloads**, takes its time instead: an AI redraws the whole film on your PC, clean and in much finer detail. When it's done, **Play** uses it by itself.
 
 | Level | A 1.5-hour film on an RTX 5070 Ti | |
 |---|---|---|
-| Quick | 1.5 to 2 h | Clean and steady, with less fine detail |
-| **Standard** | 2 to 2.5 h | Natural faces and fabric. Right for most films |
-| High | 3 to 4 h | More true detail, 2560 wide |
-| Best | 6 to 7 h | A little more again, 3200 wide. Not for very noisy copies |
+| Quick | about 1.5 h | Clean and steady, with less fine detail |
+| **Standard** | about 2.5 h | Natural faces and fabric, close to the copy |
+| Best | 4.5 to 6 h | The AI adds lifelike skin, hair and fabric. It draws every frame where things move fast, fewer in calm scenes |
+| Ultra | 9 to 12 h | The same for every single frame. Steadiest in fast action |
 
-- **What it needs:** Windows and an NVIDIA RTX card with 8 GB or more. The first time, Neo downloads the AI (about 12 GB, once) and tries each level for a few seconds, so the times you see are for your PC.
+- **The sound, too:** switch on **Clean up the sound** for a recording from a cinema (it already is when the file's name says it's one). Hall echo, hiss and audience noise go, voices get clearer, and thin sound gets its highs and lows back. It takes about 8 minutes for a 1.5-hour film. The original sound stays as a second track, which you can pick in the player.
+- **What it needs:** Windows and an NVIDIA RTX card with 8 GB or more. The first time, Neo downloads what the level you pick needs, once: about 13 GB for Quick and Standard, about 9 GB for Best and Ultra. Then it tries them for a few seconds, so the times you see are for your PC.
 - **How it goes:** the film is downloaded first, then remastered. **Downloads** shows how far it is and how long it still takes, with pause and cancel. Closing Neo leaves it running, with an icon by the clock; after a restart it carries on where it was.
 - **Your PC stays yours:** it runs behind everything else, on half of the processor, and only starts when there's enough free memory, always leaving some for other programs. It steps aside while you watch something, while a game or anything else is full screen, on battery, and when the graphics card gets hot, then goes on by itself. With plenty of free memory it works faster; when it says it's waiting for memory, close a few apps. While it works, the PC doesn't go to sleep.
-- **What it can't do:** what a copy barely shows, the AI has to guess, small faces far away most of all. Logos and subtitles printed into a copy stay. HDR copies are left as they are.
+- **What it can't do:** what a copy barely shows, the AI has to guess. With Best and Ultra it guesses boldly: a small or blurry face can come out a little different, a plain cloth can get a texture, and tiny things flying past can vanish. Unreadable text stays unreadable. Logos and subtitles printed into a copy stay. HDR copies are left as they are.
+- Remastered films are up to 1920 wide and the player enlarges them to your screen. Having the AI draw them in 4K took about four times as long and looked hardly better.
 - The film as it was downloaded stays too: press **Original** in Downloads. The AI itself can be removed there (**Remove**).
-- The AI is [RelayVSR](https://github.com/kopperx/RelayVSR) (Apache 2.0).
+- The AIs are [RelayVSR](https://github.com/kopperx/RelayVSR) (Apache 2.0) for Quick and Standard, [VOVR](https://huggingface.co/VCLab-PolyU/VOVR) (MIT) with [DINOv2](https://github.com/facebookresearch/dinov2) (Apache 2.0) for Best and Ultra, and [Inworld Voice Isolator](https://huggingface.co/inworld/voice-isolator-v1.5) (Apache 2.0) for the sound.
 
 ## Optional extras
 

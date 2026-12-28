@@ -1,4 +1,4 @@
-// "4K Enhance" gets copies ready in the background: which ones, in what order,
+// "AI Enhance" gets copies ready in the background: which ones, in what order,
 // and never while something plays.
 const mockStorage = new Map();
 global.localStorage = { getItem: (k) => (mockStorage.has(k) ? mockStorage.get(k) : null), setItem: (k, v) => mockStorage.set(k, String(v)), removeItem: (k) => mockStorage.delete(k) };

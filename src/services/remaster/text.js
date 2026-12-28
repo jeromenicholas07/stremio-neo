@@ -5,16 +5,17 @@ const { formatBytes, formatTimeLeft } = require('../downloads/format');
 
 const LEVELS = [
     { id: 'quick', name: 'Quick', gives: 'Clean and steady, with less fine detail' },
-    { id: 'standard', name: 'Standard', gives: 'Natural faces and fabric. Right for most films' },
-    { id: 'high', name: 'High', gives: 'More true detail, sharper on a 4K screen' },
-    { id: 'best', name: 'Best', gives: 'A little more again. For copies that aren’t very noisy' },
+    { id: 'standard', name: 'Standard', gives: 'Natural faces and fabric, close to the copy' },
+    { id: 'best', name: 'Best', gives: 'The AI adds lifelike skin, hair and fabric' },
+    { id: 'ultra', name: 'Ultra', gives: 'The same for every single frame. Steadiest in fast action' },
 ];
 const DEFAULT_LEVEL = 'standard';
 const levelName = (id) => (LEVELS.find((level) => level.id === id) || LEVELS[1]).name;
 
 // Frames a second for a full 1920 x 1080 picture on an RTX 5070 Ti: until Neo
 // has tried this PC itself.
-const REFERENCE = { quick: 16, standard: 12, high: 7.5, best: 4 };
+const REFERENCE = { quick: 18, standard: 12, best: 5.5, ultra: 3.1 };
+const SOUND = 12; // seconds of sound cleaned in one
 const FILM = { seconds: 2 * 3600, rate: 24 };
 // Films are mostly wide, so there is less picture to do than in a show.
 const SHARE = { movie: 0.77, series: 1 };
@@ -41,6 +42,12 @@ function estimate(level, { seconds, type }, speeds) {
     return (seconds || FILM.seconds) * FILM.rate * (SHARE[type] || 1) / speed;
 }
 
+/** How long cleaning the sound takes on top, in seconds. */
+function estimateSound({ seconds }, speeds) {
+    const speed = speeds && speeds.standard ? speeds.standard / REFERENCE.standard : 1;
+    return (seconds || FILM.seconds) / SOUND / speed;
+}
+
 /** "about 2 h 10 min": no more exact than it can be. */
 function aboutText(seconds) {
     const minutes = seconds / 60;
@@ -58,7 +65,7 @@ const UNFIT = {
 const unfitText = (reason) => UNFIT[reason] || null;
 
 const SETUP_FAILURES = {
-    space: 'There isn’t enough space on the drive for the AI. Free about 25 GB, then try again.',
+    space: 'There isn’t enough space on the drive for the AI. Free about 20 GB, then try again.',
     connection: 'The connection was lost while the AI was downloading. It goes on from there when you try again.',
     damaged: 'A file arrived damaged. Try again: only that one is downloaded anew.',
     libraries: 'The AI doesn’t start on this PC. Installing Microsoft’s “Visual C++ Redistributable (x64)” usually helps.',
@@ -94,12 +101,13 @@ const ERRORS = {
  * @param {object | null} engine - the engine's own state (`state.remaster`)
  */
 function statusText(item, engine) {
-    const { status, reason, percent, secondsLeft, missing, level } = item.remaster;
+    const { status, reason, percent, secondsLeft, soundPercent, missing, level } = item.remaster;
     switch (status) {
         case 'done': return `Remastered, ${levelName(level)}`;
         case 'paused': return percent > 0 ? `Paused at ${percent}%` : 'Paused';
         case 'error': return ERRORS[reason] || 'It stopped with an error. Try again, or choose another level.';
         case 'working':
+            if (reason === 'sound') return `Cleaning the sound, ${soundPercent || 0}%`;
             if (WORKING[reason]) return WORKING[reason];
             return [`Remastering, ${percent}%`, secondsLeft !== null ? formatTimeLeft(secondsLeft) : null].filter(Boolean).join(' · ');
         default: {
@@ -114,11 +122,11 @@ function statusText(item, engine) {
 }
 
 /** Whether the AI couldn't be put on this PC: nothing goes on until that is tried again. */
-const setupFailed = (engine) => Boolean(engine && !engine.setup.installed && !engine.setup.running && engine.setup.failure);
+const setupFailed = (engine) => Boolean(engine && !engine.setup.running && engine.setup.failure);
 
 const isRemastered = (item) => Boolean(item && item.remaster && item.remaster.status === 'done' && item.play);
 const isActive = (item) => Boolean(item && item.remaster && ['waiting', 'working'].includes(item.remaster.status));
 /** Whether a stream is a remastered copy: nothing is to be added to that one. */
 const isRemasteredStream = (stream) => Boolean(stream && stream.behaviorHints && stream.behaviorHints.bingeGroup === 'neo-remastered');
 
-module.exports = { LEVELS, DEFAULT_LEVEL, levelName, secondsOf, estimate, aboutText, unfitText, setupText, setupFailed, statusText, isRemastered, isActive, isRemasteredStream };
+module.exports = { LEVELS, DEFAULT_LEVEL, levelName, secondsOf, estimate, estimateSound, aboutText, unfitText, setupText, setupFailed, statusText, isRemastered, isActive, isRemasteredStream };

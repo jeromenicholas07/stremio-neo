@@ -180,7 +180,7 @@ const ControlBar = ({
                         enhance && enhance.supported && enhance.used ?
                             <Button
                                 className={classnames(styles['control-bar-button'], styles['enhance-button'], { 'on': enhance.enabled })}
-                                title={enhance.enabled ? '4K Enhance is on. Press to see the original.' : '4K Enhance is off. Press to turn it on.'}
+                                title={enhance.enabled ? 'AI Enhance is on. Press to see the original.' : 'AI Enhance is off. Press to turn it on.'}
                                 tabIndex={-1}
                                 onClick={enhance.toggle}
                             >

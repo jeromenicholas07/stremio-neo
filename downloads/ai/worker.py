@@ -24,14 +24,11 @@ LEVELS = {  # width the AI starts from (it draws four times that), and the finis
     # for a picture worked on at 1920; study.js makes that less for tall ones
     "quick": (320, 1920),
     "standard": (480, 1920),
-    "high": (640, 2560),
-    "best": (800, 3200),
 }
+DETAILED = ("best", "ultra")  # done by another AI at the picture's own size (redraw.py)
 PIECE = 480  # frames in a piece, then at the next cut: this much is lost at most when stopped
 PIECE_MOST = 900
-SEAM = 0.14  # of the width: two parts share this much (guard.py counts with it)
 SCALE = 4  # the AI's picture, in each direction
-FADE = 6  # frames over which one such run turns into the next
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 
@@ -260,24 +257,11 @@ class Remaster:
         import torch.nn.functional as F
 
         import picture
-        from model import Model
 
-        self.torch, self.F, self.picture = torch, F, picture
+        self.torch, self.F = torch, F
         self.job = job
-        card = float(os.environ["NEO_CARD_GB"])
-        total = torch.cuda.get_device_properties(0).total_memory
-        torch.cuda.set_per_process_memory_fraction(min(1.0, card * 2**30 / total))  # an error, not the PC's memory
-        torch.set_num_threads(2)
-        lowest_priority()
+        card_limit()
         self.width, self.height = job["width"], job["height"]
-        start, keep = (round(width * self.width / 1920 / 8) * 8 for width in LEVELS[job["level"]])
-        self.small = (round(start * self.height / self.width / 2) * 2, start)
-        self.size = (round(keep * self.height / self.width / 2) * 2, keep)
-        self.made = (self.small[0] * SCALE, self.small[1] * SCALE)
-        self.parts = job.get("parts", 1)
-        self.frames_at_once = job.get("run") or 71  # one or two steps of the big model (model.py)
-        self.model = Model(job["weights"]["wan"], job["weights"]["flash"], away=job.get("away", 0), away_path=os.path.join(job["work"], "away.bin"))
-        self.shot = self.model.stream()
         self.colors = picture.Colors(job.get("matrix", "bt709"), "cuda")
         self.correction = picture.Correction(job.get("study"), self.height, self.width, "cuda")
         self.clean = 0.8 * self.correction.need
@@ -286,6 +270,8 @@ class Remaster:
         self.ended = False
         self.ahead = []  # frames read to see whether one before them is a cut
         self.film = None
+        self.level = (Detailed if job["level"] in DETAILED else Relayed)(self)
+        self.size = self.level.size
 
     # ── One frame in ─────────────────────────────────────────────────────────
 
@@ -327,86 +313,6 @@ class Remaster:
             if frame is not None and frame[1]:
                 return
 
-    def shrink(self, whole):
-        x = self.F.interpolate(whole.unsqueeze(0).float(), size=self.small, mode="area")
-        return x.round_().to(self.torch.uint8)[0]
-
-    # ── The AI ───────────────────────────────────────────────────────────────
-
-    def whole_pictures(self, frames, kept):
-        def pairs():
-            for frame in frames:
-                kept.append(frame)
-                yield self.shrink(frame), frame
-        yield from self.shot.enhance(pairs())
-
-    def in_parts(self, frames, kept):
-        """The picture in overlapping halves or thirds, one after the other: the same
-        result with much less memory on the card. All but the last must be kept until
-        that one is done, so a shot is done in runs, which fade into each other."""
-        torch, n = self.torch, self.parts
-        w = self.small[1]
-        part = -(-int(w * (1 + SEAM * (n - 1)) / n) // 8) * 8
-        starts = [round(i * (w - part) / (n - 1) / 8) * 8 for i in range(n - 1)] + [w - part]
-        source = iter(frames)
-        run, before, ended = [], [], False
-        while not ended:
-            while len(run) < self.frames_at_once:
-                frame = next(source, None)
-                if frame is None:
-                    ended = True
-                    break
-                kept.append(frame)
-                run.append(frame.cpu())
-            if ended and len(run) <= len(before):  # nothing the last run did not show
-                yield from (frame.cuda().float().unsqueeze(0) / 255 for frame in before)
-                return
-            done = [self.enhance_part(run, x0, part) for x0 in starts[:-1]]
-            done = [[self.packed(out) for out in outs] for outs in done]
-            after = []
-            for index, out in enumerate(self.enhance_part(run, starts[-1], part)):
-                x = torch.empty((1, 3, out.shape[2], self.made[1]), device="cuda")
-                for outs, x0 in zip(done, starts):
-                    self.lay(x, outs[index].cuda().float().unsqueeze(0) / 255, x0, starts, part)
-                    outs[index] = None
-                self.lay(x, out, starts[-1], starts, part)
-                if index < len(before):
-                    x = torch.lerp(before[index].cuda().float().unsqueeze(0) / 255, x, (index + 1) / (len(before) + 1))
-                if ended or index < len(run) - FADE:
-                    yield x
-                else:
-                    after.append(self.packed(x))
-            before, run = after, run[-FADE:]
-
-    def enhance_part(self, run, x0, part):
-        a, b = round(x0 * self.width / self.small[1]), round((x0 + part) * self.width / self.small[1])
-
-        def pairs():
-            for frame in run:
-                frame = frame.cuda()
-                yield self.shrink(frame)[:, :, x0:x0 + part].contiguous(), frame[:, :, a:b]
-
-        return self.shot.enhance(pairs())
-
-    def packed(self, x):
-        return x[0].mul(255).round_().to(self.torch.uint8).cpu()
-
-    def lay(self, whole, out, x0, starts, part):
-        """One part into the picture, fading over the seam with the one before it."""
-        a, i = x0 * SCALE, starts.index(x0)
-        if i > 0:
-            seam = (starts[i - 1] + part) * SCALE - a
-            out = out.clone()
-            out[..., :seam] = self.torch.lerp(whole[..., a:a + seam], out[..., :seam], self.torch.linspace(0, 1, seam, device="cuda"))
-        whole[..., a:a + part * SCALE] = out
-
-    # ── One frame out ────────────────────────────────────────────────────────
-
-    def complete(self, made, copy):
-        x = self.picture.resize(made[:, :, :self.made[0]], *self.size)
-        x = self.picture.own_detail(x, self.picture.resize(copy.unsqueeze(0).float() / 255, *self.size))
-        return self.colors.to_p010(x).cpu()
-
     def run(self, most=None):
         """Until the film ends, or `most` frames are done (for trying a level out)."""
         torch = self.torch
@@ -417,9 +323,9 @@ class Remaster:
         began, said, done = None, time.time(), 0
         try:
             for shot in self.shots():
-                kept, first = [], True
-                for made in (self.whole_pictures if self.parts == 1 else self.in_parts)(shot, kept):
-                    finished.add(self.complete(made, kept.pop(0)), first)
+                first = True
+                for made in self.level.shot(shot):
+                    finished.add(self.colors.to_p010(made).cpu(), first)
                     first = False
                     done += 1
                     now = time.time()
@@ -443,6 +349,78 @@ class Remaster:
             card=round(torch.cuda.max_memory_allocated() / 2**30, 2))
 
 
+class Relayed:
+    """Quick, Standard and High: RelayVSR (model.py), from a smaller picture."""
+
+    def __init__(self, remaster):
+        import torch
+        import torch.nn.functional as F
+
+        import picture
+        from model import Model
+
+        self.torch, self.F, self.picture = torch, F, picture
+        job = remaster.job
+        self.width, self.height = remaster.width, remaster.height
+        start, keep = (round(width * self.width / 1920 / 8) * 8 for width in LEVELS[job["level"]])
+        self.small = (round(start * self.height / self.width / 2) * 2, start)
+        self.size = (round(keep * self.height / self.width / 2) * 2, keep)
+        self.made = (self.small[0] * SCALE, self.small[1] * SCALE)
+        self.model = Model(job["weights"]["wan"], job["weights"]["flash"], away=job.get("away", 0), away_path=os.path.join(job["work"], "away.bin"))
+        self.stream = self.model.stream()
+
+    def shot(self, frames):
+        kept = []
+
+        def pairs():
+            for frame in frames:
+                kept.append(frame)
+                yield self.shrink(frame), frame
+
+        for made in self.stream.enhance(pairs()):
+            yield self.complete(made, kept.pop(0))
+
+    def shrink(self, whole):
+        x = self.F.interpolate(whole.unsqueeze(0).float(), size=self.small, mode="area")
+        return x.round_().to(self.torch.uint8)[0]
+
+    def complete(self, made, copy):
+        x = self.picture.resize(made[:, :, :self.made[0]], *self.size)
+        return self.picture.own_detail(x, self.picture.resize(copy.unsqueeze(0).float() / 255, *self.size))
+
+
+class Detailed:
+    """Best and Ultra: detail made up where the copy has none (redraw.py)."""
+
+    def __init__(self, remaster):
+        import torch
+
+        from redraw import Redraw
+
+        torch.backends.cuda.matmul.allow_tf32 = True
+        job = remaster.job
+        self.size = (remaster.height, remaster.width)
+        self.shot = Redraw(job["weights"]["detail"], *self.size, every=job["level"] == "ultra", rows=job.get("rows", 33), tile=job.get("tile", 560),
+                           threads=max(2, own_cores())).shot
+
+
+def own_cores():
+    """The processor's cores this program may use (guard.py)."""
+    import psutil
+
+    return len(psutil.Process().cpu_affinity())
+
+
+def card_limit():
+    """So much of the card and no more: past that comes an error, not the PC's memory."""
+    import torch
+
+    total = torch.cuda.get_device_properties(0).total_memory
+    torch.cuda.set_per_process_memory_fraction(min(1.0, float(os.environ["NEO_CARD_GB"]) * 2**30 / total))
+    torch.set_num_threads(2)
+    lowest_priority()
+
+
 def lowest_priority():
     """The desktop, a game or a film being watched always go first on the card."""
     try:
@@ -458,7 +436,8 @@ def main():
     if not job:
         say(error="job")
         return 2
-    if read_json(os.path.join(job["work"], "pieces.json"), {}).get("whole"):
+    sound = job.get("task") == "sound"
+    if not sound and read_json(os.path.join(job["work"], "pieces.json"), {}).get("whole"):
         say(done=True)
         return 0
     try:
@@ -467,14 +446,20 @@ def main():
         if not torch.cuda.is_available():
             say(error="no-card")
             return 3
-        Remaster(job).run(job.get("most"))
+        if sound:
+            card_limit()
+            from sound import Sound
+
+            Sound(job, say).run()
+        else:
+            Remaster(job).run(job.get("most"))
         say(done=True)
         return 0
     except Exception as error:
         name = type(error).__name__
         text = str(error)
         memory = name in ("OutOfMemoryError", "MemoryError") or "out of memory" in text.lower() or "bad allocation" in text.lower()
-        say(error="memory" if memory else "encoder" if text == "encoder" else "failed", detail=f"{name}: {text[:300]}")
+        say(error="memory" if memory else text if text in ("encoder", "sound") else "failed", detail=f"{name}: {text[:300]}")
         import traceback
 
         traceback.print_exc()

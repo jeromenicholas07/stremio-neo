@@ -2,11 +2,12 @@
 // by an AI on the graphics card. It takes hours, so it is a job of its own next
 // to the downloads: one at a time, in pieces, stopped and gone on with at any
 // moment. ai/guard.py runs it and keeps the PC safe; this keeps the queue,
-// looks at the film first (study.js), and joins the finished pieces with the
-// film's own sound and subtitles.
+// looks at the film first (study.js), has its sound cleaned if that was asked
+// for (ai/sound.py), and joins the finished pieces with both sounds and the
+// film's subtitles.
 //
 // What is asked for is kept with the download it is about (`item.remaster`):
-//   { level, status, reason, done, total, file, size, seconds, attempt }
+//   { level, sound, status, reason, done, total, file, size, seconds, attempt }
 
 const { spawn, execFile } = require('child_process');
 const fsp = require('fs/promises');
@@ -16,8 +17,10 @@ const { AiSetup } = require('./aiSetup');
 const { studyFile, probe, StudyError } = require('./study');
 const policy = require('./policy');
 
-// Each level's speed against the default one's, for a PC where only that is known.
-const LEVELS = { quick: 1.55, standard: 1, high: 0.68, best: 0.36 };
+// Each level's speed against the default one's, for a PC where only that is known,
+// and the part of the AI it needs (ai/setup.json).
+const LEVELS = { quick: 1.5, standard: 1, best: 0.46, ultra: 0.26 };
+const PART = { quick: 'relay', standard: 'relay', best: 'detail', ultra: 'detail' };
 const DEFAULT_LEVEL = 'standard';
 const STATUSES = ['waiting', 'working', 'paused', 'error', 'done'];
 
@@ -31,11 +34,15 @@ const CRASH_RETRY_MS = 30000;
 const MOST_CRASHES = 3; // in a row, without a finished piece in between
 const AFTER_WATCHING_MS = 60000;
 // Bytes a second of the finished film, for looking whether it fits. Generous.
-const SIZE_PER_SECOND = { quick: 1300000, standard: 1300000, high: 2000000, best: 2800000 };
+const SIZE_PER_SECOND = { quick: 1300000, standard: 1300000, best: 1900000, ultra: 1900000 };
+// The sound on its way: four files of plain numbers.
+const SOUND_PER_SECOND = 600000;
 const JOIN_MS = 60 * 60 * 1000;
-const JOB_VERSION = 1; // pieces of an older worker are not joined with new ones
+const JOB_VERSION = 2; // pieces of an older worker are not joined with new ones
 // A moving picture with a cut every 3.5 seconds, as a film has: each takes time.
 const TEST = { seconds: 11, most: 252, picture: 'mandelbrot=size=1920x1080:rate=24:maxiter=300,negate=enable=\'between(t,3.5,7)\',noise=alls=12:allf=t' };
+// How fast Best is depends on how much moves: it is worked out from Ultra, which always does the same.
+const TESTED = ['quick', 'standard', 'ultra'];
 const TEST_TRIES = 4;
 const TEST_RETRY_MS = 8000; // the memory of the one before takes a moment to come back
 
@@ -59,6 +66,7 @@ function readRemaster(raw, root) {
     if (raw.status === 'done' && file === null) return null;
     return {
         level: raw.level,
+        sound: raw.sound === true,
         // It was running when everything stopped.
         status: raw.status === 'working' ? 'waiting' : raw.status,
         reason: typeof raw.reason === 'string' ? raw.reason.slice(0, 40) : null,
@@ -169,6 +177,8 @@ class Remaster {
         for (const name of await fsp.readdir(path.join(this.options.dir, 'work')).catch(() => [])) {
             if (!wanted.has(name)) await fsp.rm(this.workOf(name), { recursive: true, force: true }).catch(() => { /* next time */ });
         }
+        // An AI that was still being fetched when Neo ended goes on.
+        this.setUpWhatWaits();
     }
 
     async stop() {
@@ -179,15 +189,15 @@ class Remaster {
     // ─── What the interface asks for ─────────────────────────────────────
 
     /** Remaster a download, or do it over at another level. It starts once the film is here. */
-    async request(item, level) {
+    async request(item, level, sound = false) {
         if (!(level in LEVELS)) throw new RemasterError('bad-request');
         if (this.unfit) throw new RemasterError(this.unfit);
         if (item.remaster && item.remaster.level === level && item.remaster.status !== 'error') return this.resume(item);
         await this.forget(item);
-        item.remaster = { level, status: 'waiting', reason: null, done: 0, total: 0, file: null, size: 0, attempt: 0 };
+        item.remaster = { level, sound: Boolean(sound), status: 'waiting', reason: null, done: 0, total: 0, file: null, size: 0, attempt: 0 };
         // Asked for by hand: it is not cleaned up by itself after watching.
         item.auto = false;
-        if (!this.setup.installed) this.beginSetup();
+        this.setUpWhatWaits();
         await this.engine.save();
         this.tick();
         return undefined;
@@ -206,7 +216,7 @@ class Remaster {
         if (!remaster || !['paused', 'error'].includes(remaster.status)) return;
         remaster.attempt = 0;
         this.set(item, 'waiting', null);
-        if (!this.setup.installed) this.beginSetup();
+        this.setUpWhatWaits();
         await this.engine.save();
         this.tick();
     }
@@ -224,9 +234,21 @@ class Remaster {
         item.remaster = null;
     }
 
-    beginSetup() {
-        if (this.setup.work !== null) return;
-        this.setup.start().then(() => (this.setup.installed && !this.stopped ? this.tryOut() : undefined)).then(() => this.tick());
+    ready(level) { return this.setup.has(PART[level]); }
+
+    // Whatever of the AI the films in the queue need and isn't here.
+    setUpWhatWaits() {
+        if (this.unfit) return;
+        const missing = Object.keys(LEVELS).filter((level) => !this.ready(level) &&
+            this.engine.items.some(({ remaster }) => remaster && remaster.status === 'waiting' && remaster.level === level));
+        for (const part of new Set(missing.map((level) => PART[level]))) this.beginSetup(part);
+    }
+
+    beginSetup(part) {
+        const already = this.setup.work !== null;
+        const work = this.setup.start(part);
+        if (already) return;
+        work.then(() => (this.stopped ? undefined : this.tryOut())).then(() => this.tick());
     }
 
     async removeAi() {
@@ -252,9 +274,10 @@ class Remaster {
             if (quiet && !this.job.stopping && !this.job.joining) this.stopJob('watching');
             return;
         }
-        if (quiet || this.testing || !this.setup.installed) return;
+        if (quiet || this.testing) return;
         const next = this.engine.items
-            .filter((item) => item.status === 'done' && !item.missing && item.remaster && item.remaster.status === 'waiting' && !(item.remaster.retryAt > now))
+            .filter((item) => item.status === 'done' && !item.missing && item.remaster && item.remaster.status === 'waiting' &&
+                this.ready(item.remaster.level) && !(item.remaster.retryAt > now))
             .sort((a, b) => b.remaster.done / (b.remaster.total || 1) - a.remaster.done / (a.remaster.total || 1) || a.order - b.order)[0];
         if (next) this.run(next);
     }
@@ -308,6 +331,7 @@ class Remaster {
         const about = await this.prepare(item, job, source, work);
         remaster.total = about.frames;
         await this.requireSpace(item, about, work);
+        if (remaster.sound) await this.cleanSound(item, job, about, work);
         const saved = await readJson(path.join(work, 'pieces.json'));
         remaster.done = saved ? saved.frames.reduce((sum, count) => sum + count, 0) : 0;
         if (!saved || !saved.whole) {
@@ -330,6 +354,29 @@ class Remaster {
         await fsp.rm(work, { recursive: true, force: true, maxRetries: 5 }).catch(() => { /* cleaned up at the next start */ });
     }
 
+    // A film whose sound can't be cleaned (or has none) keeps its own: no reason to stop.
+    async cleanSound(item, job, about, work) {
+        const { remaster } = item;
+        if (await exists(path.join(work, 'sound.mka')) || await exists(path.join(work, 'no-sound'))) return;
+        const file = path.join(work, 'sound-job.json');
+        const { ffmpeg, weights, input } = about;
+        await fsp.writeFile(file, JSON.stringify({ task: 'sound', input, work, ffmpeg, weights }));
+        remaster.reason = 'starting';
+        try {
+            await this.guard(file, job, (line) => {
+                if (line.sound >= 0) {
+                    remaster.reason = 'sound';
+                    job.sound = Math.min(99, Math.floor(line.sound));
+                }
+            });
+        } catch (error) {
+            if (error.code === 'stopped' || error.code in RETRY_MS) throw error;
+            this.log(`the sound of ${this.engine.label(item)} stays as it was (${error.code}${error.said ? `: ${error.said.trim().split('\n').pop().slice(0, 200)}` : ''})`);
+            await fsp.writeFile(path.join(work, 'no-sound'), '');
+        }
+        job.sound = null;
+    }
+
     // The film looked at, and the job written down. What an earlier start made
     // is gone on with, as long as film, level and worker are the same.
     async prepare(item, job, source, work) {
@@ -348,12 +395,13 @@ class Remaster {
     }
 
     describe(about) {
-        return { ...about, ffmpeg: this.ffmpeg, weights: { wan: this.setup.model('wan.safetensors'), flash: this.setup.model('flash.safetensors') } };
+        const weights = Object.fromEntries(['wan', 'flash', 'detail', 'voice'].map((name) => [name, this.setup.model(`${name}.safetensors`)]));
+        return { ...about, ffmpeg: this.ffmpeg, weights };
     }
 
     // The pieces and the finished film both have to fit for a while.
     async requireSpace(item, about, work) {
-        const size = SIZE_PER_SECOND[item.remaster.level] * about.seconds * about.width * about.height / (1920 * 1080);
+        const size = SIZE_PER_SECOND[item.remaster.level] * about.seconds * about.width * about.height / (1920 * 1080) + (item.remaster.sound ? SOUND_PER_SECOND * about.seconds : 0);
         const [here, there] = await Promise.all([this.engine.freeSpace(work), this.engine.freeSpace(item.root)]);
         const together = path.parse(work).root.toLowerCase() === path.parse(item.root).root.toLowerCase();
         const floor = 2 * policy.GB;
@@ -411,15 +459,20 @@ class Remaster {
         await this.engine.save();
         const streams = await this.streamsOf(source, signal);
         const subtitles = streams.filter(({ codec_type: type }) => type === 'subtitle');
+        // The cleaned sound comes first; the film's own stays there to choose.
+        const cleaned = await exists(path.join(work, 'sound.mka'));
+        const spoken = streams.find(({ codec_type: type }) => type === 'audio');
+        const language = spoken && spoken.tags && /^[a-z]{2,3}$/.test(spoken.tags.language) ? spoken.tags.language : null;
+        const sound = cleaned ? ['-metadata:s:a:0', 'title=Cleaned up', ...(language ? ['-metadata:s:a:0', `language=${language}`] : []), '-disposition:a', '0', '-disposition:a:0', 'default'] : [];
         const args = (withSubtitles, withFonts) => [
             '-nostdin', '-y', '-loglevel', 'error',
             ...(Math.abs(about.late) > 0.001 ? ['-itsoffset', about.late.toFixed(6)] : []),
-            '-f', 'concat', '-safe', '0', '-i', 'list.txt', '-i', source,
-            '-map', '0:v:0', '-map', '1:a?', ...(withSubtitles ? ['-map', '1:s?'] : []), ...(withFonts ? ['-map', '1:t?'] : []),
+            '-f', 'concat', '-safe', '0', '-i', 'list.txt', '-i', source, ...(cleaned ? ['-i', 'sound.mka'] : []),
+            '-map', '0:v:0', ...(cleaned ? ['-map', '2:a:0'] : []), '-map', '1:a?', ...(withSubtitles ? ['-map', '1:s?'] : []), ...(withFonts ? ['-map', '1:t?'] : []),
             '-map_metadata', '1', '-map_chapters', '1', '-c', 'copy',
             // Subtitles as MP4 keeps them don't go into this kind of file as they are.
             ...(withSubtitles && subtitles.some(({ codec_name: name }) => name === 'mov_text') ? ['-c:s', 'srt'] : []),
-            '-disposition:v:0', 'default', '-max_muxing_queue_size', '4096', '-f', 'matroska', `${target}.part`,
+            ...sound, '-disposition:v:0', 'default', '-max_muxing_queue_size', '4096', '-f', 'matroska', `${target}.part`,
         ];
         const options = { cwd: work, signal, timeoutMs: JOIN_MS };
         try {
@@ -438,7 +491,7 @@ class Remaster {
 
     streamsOf(file, signal) {
         return new Promise((resolve, reject) => {
-            execFile(this.ffprobe, ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name', '-of', 'json', file], { windowsHide: true, timeout: 60000, signal }, (error, stdout) => {
+            execFile(this.ffprobe, ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name:stream_tags=language', '-of', 'json', file], { windowsHide: true, timeout: 60000, signal }, (error, stdout) => {
                 if (error) return reject(signal && signal.aborted ? new RemasterError('stopped') : new RemasterError('unreadable'));
                 try { resolve(JSON.parse(stdout).streams || []); } catch { reject(new RemasterError('unreadable')); }
             });
@@ -449,9 +502,10 @@ class Remaster {
 
     /** After the setup: each level for a few seconds, for true times. */
     async tryOut() {
-        if (this.testing) return;
+        const levels = TESTED.filter((level) => this.ready(level) && !(this.speeds[level] > 0));
+        if (this.testing || levels.length === 0) return;
         const controller = new AbortController();
-        this.testing = { step: 0, steps: Object.keys(LEVELS).length };
+        this.testing = { step: 0, steps: levels.length };
         this.job = { item: null, controller, stopping: null, joining: false, ended: null };
         const work = this.workOf('test');
         const test = async () => {
@@ -460,7 +514,7 @@ class Remaster {
             const input = path.join(work, 'test.mkv');
             await this.runToEnd(this.ffmpeg, ['-nostdin', '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', TEST.picture,
                 '-t', String(TEST.seconds), '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '20', input], { signal: controller.signal, timeoutMs: 120000 });
-            for (const level of Object.keys(LEVELS)) {
+            for (const level of levels) {
                 this.testing.step++;
                 const folder = path.join(work, level);
                 await fsp.mkdir(folder, { recursive: true });
@@ -498,8 +552,13 @@ class Remaster {
     speedTable() {
         const known = Object.keys(LEVELS).filter((level) => this.speeds[level] > 0);
         if (known.length === 0) return null;
-        const base = known.reduce((sum, level) => sum + this.speeds[level] / LEVELS[level], 0) / known.length;
-        return Object.fromEntries(Object.keys(LEVELS).map((level) => [level, this.speeds[level] > 0 ? this.speeds[level] : Math.round(base * LEVELS[level] * 100) / 100]));
+        const estimated = (level) => {
+            // Rather from a level done by the same AI.
+            const alike = known.filter((other) => PART[other] === PART[level]);
+            const from = alike.length > 0 ? alike : known;
+            return Math.round(from.reduce((sum, other) => sum + this.speeds[other] / LEVELS[other], 0) / from.length * LEVELS[level] * 100) / 100;
+        };
+        return Object.fromEntries(Object.keys(LEVELS).map((level) => [level, this.speeds[level] > 0 ? this.speeds[level] : estimated(level)]));
     }
 
     // ─── What the interface sees ─────────────────────────────────────────
@@ -508,7 +567,8 @@ class Remaster {
         return {
             unfit: this.unfit,
             card: this.card,
-            setup: this.setup.state(),
+            // `needs`: what each level has to download first, in bytes. `takes`: what is here, on the disk.
+            setup: { ...this.setup.state(), needs: Object.fromEntries(Object.keys(LEVELS).map((level) => [level, this.setup.sizeFor(PART[level])])), takes: this.setup.takes() },
             testing: this.testing,
             speeds: this.speedTable(),
         };
@@ -517,10 +577,11 @@ class Remaster {
     itemState(item) {
         const { remaster } = item;
         if (!remaster) return null;
-        const { level, status, reason, done, total, size } = remaster;
+        const { level, sound, status, reason, done, total, size } = remaster;
         const job = this.job && this.job.item === item ? this.job : null;
         return {
-            level, status, reason, size,
+            level, sound, status, reason, size,
+            soundPercent: job && job.sound >= 0 ? job.sound : null,
             // GB of memory to be freed before it can start.
             missing: remaster.short ? Math.max(remaster.short.allowance || 0, remaster.short.ram || 0, remaster.short.card || 0) : null,
             percent: status === 'done' ? 100 : total > 0 ? Math.min(99, Math.floor(done / total * 100)) : 0,
@@ -530,10 +591,12 @@ class Remaster {
 
     /** Requests that go on by themselves, for the icon by the clock. */
     left() {
-        if (!this.setup.installed && this.setup.work === null) return [];
-        return this.engine.items.filter(({ status, missing, remaster }) => status === 'done' && !missing && remaster && ['waiting', 'working'].includes(remaster.status));
+        return this.engine.items.filter(({ status, missing, remaster }) => status === 'done' && !missing && remaster && ['waiting', 'working'].includes(remaster.status) &&
+            (this.ready(remaster.level) || this.setup.work !== null));
     }
 }
+
+const exists = (file) => fsp.access(file).then(() => true, () => false);
 
 async function readJson(file) {
     try { return JSON.parse(await fsp.readFile(file, 'utf8')); } catch { return null; }

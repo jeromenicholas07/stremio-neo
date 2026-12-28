@@ -1,4 +1,4 @@
-// Gets copies ready for "4K Enhance" ahead of time. Looking through a copy
+// Gets copies ready for "AI Enhance" ahead of time. Looking through a copy
 // takes a minute or two on a debrid link, so turning it on for a title puts
 // the title in a queue: the copies most likely to be played are found and
 // studied in the background, one title at a time, and play right from their
@@ -227,7 +227,7 @@ function createQueue({ find, lengthOf, studyCopy, now = Date.now }) {
             }
         },
         run,
-        /** A title 4K Enhance is on for was opened: it is next. */
+        /** A title AI Enhance is on for was opened: it is next. */
         want(title) {
             const item = items.find(({ id }) => id === idOf(title));
             // Turned off and on again, the work on it may still be stopping.
@@ -285,7 +285,7 @@ function createQueue({ find, lengthOf, studyCopy, now = Date.now }) {
             if (item) put(item, again);
             run();
         },
-        /** 4K Enhance was turned off for a title. The copy picked for it is still
+        /** AI Enhance was turned off for a title. The copy picked for it is still
          *  that when it is turned on again, as for comparing in the player. */
         remove(metaId) {
             items.filter((item) => item.metaId === metaId).forEach(({ id }) => {

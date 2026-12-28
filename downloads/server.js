@@ -248,7 +248,7 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
         if (!remaster) throw new DownloadsError('not-found');
         const playing = engine.playingNow();
         if (['remaster', 'remaster-remove'].includes(action) && playing && playing.id === item.id && isRemastered(item)) throw new DownloadsError('playing');
-        if (action === 'remaster') await remaster.request(item, body.level);
+        if (action === 'remaster') await remaster.request(item, body.level, body.sound === true);
         else if (action === 'remaster-pause') await remaster.pause(item);
         else if (action === 'remaster-resume') await remaster.resume(item);
         else if (action === 'remaster-remove') {
@@ -260,7 +260,7 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
     async function remasterSetup(action) {
         const { remaster } = engine;
         if (!remaster) throw new DownloadsError('not-found');
-        if (action === 'setup') remaster.beginSetup();
+        if (action === 'setup') remaster.setUpWhatWaits();
         else if (action === 'setup-stop') await remaster.setup.stop();
         else if (action === 'setup-remove') await remaster.removeAi();
         else throw new DownloadsError('not-found');

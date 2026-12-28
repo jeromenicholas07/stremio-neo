@@ -92,7 +92,7 @@ const MetaDetails = ({ urlParams, queryParams }) => {
         window.location = searchVideoPath;
     }, [urlParams, window.location]);
 
-    // For "4K Enhance", which the desktop app's player on Windows can do.
+    // For "AI Enhance", which the desktop app's player on Windows can do.
     const meta = metaDetails.metaItem?.content?.type === 'Ready' ? metaDetails.metaItem.content.content : null;
     const canEnhance = streamPath !== null && meta !== null && shell.active && platform.name === 'windows';
     const enhanceTitle = React.useMemo(() => (canEnhance ? {

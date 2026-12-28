@@ -1,4 +1,4 @@
-// The wand that stands for "4K Enhance" everywhere, drawn in the line style of
+// The wand that stands for "AI Enhance" everywhere, drawn in the line style of
 // the app's own icons.
 
 const React = require('react');

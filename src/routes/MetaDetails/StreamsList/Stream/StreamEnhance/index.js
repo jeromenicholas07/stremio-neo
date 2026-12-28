@@ -1,4 +1,4 @@
-// The wand on a stream's row, for a title 4K Enhance is on for: use it on this
+// The wand on a stream's row, for a title AI Enhance is on for: use it on this
 // copy. On the title's copies a ring shows how far they are, like on the
 // download button beside it, and a line under the file says it in words.
 
@@ -19,7 +19,7 @@ function useCopy(title, stream) {
 
 const StreamEnhance = ({ title, stream, onEnhance }) => {
     const { current, ready, percent, chosen } = useCopy(title, stream);
-    const label = chosen ? 'Your choice for 4K Enhance. Press to let Neo choose instead.' : 'Use this copy for 4K Enhance';
+    const label = chosen ? 'Your choice for AI Enhance. Press to let Neo choose instead.' : 'Use this copy for AI Enhance';
     const onClick = React.useCallback((event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -53,7 +53,7 @@ StreamEnhance.propTypes = {
 
 const StreamEnhanceNote = ({ title, stream }) => {
     const { ready, percent, chosen } = useCopy(title, stream);
-    const text = ready ? 'Ready to play enhanced' : percent !== null ? `Preparing, ${percent}%` : chosen ? 'Chosen for 4K Enhance' : null;
+    const text = ready ? 'Ready to play enhanced' : percent !== null ? `Preparing, ${percent}%` : chosen ? 'Chosen for AI Enhance' : null;
     return text !== null ? <div className={classnames(styles['note'], { [styles['ready']]: ready })}>{text}</div> : null;
 };
 

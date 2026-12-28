@@ -1,4 +1,4 @@
-// Which titles "4K Enhance" is on for, and what was found out about
+// Which titles "AI Enhance" is on for, and what was found out about
 // the files played, so a film started again looks right from its first frame.
 
 const { fileKeyOf, sizeOf } = require('../skipSegments/neighbours');

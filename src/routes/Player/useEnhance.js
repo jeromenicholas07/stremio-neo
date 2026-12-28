@@ -1,4 +1,4 @@
-// "4K Enhance" for the video being played: the player's filter chain, fitted
+// "AI Enhance" for the video being played: the player's filter chain, fitted
 // to the copy. Usually that was got ready ahead of time (services/enhance/queue);
 // otherwise it is done once the film has played a little.
 
