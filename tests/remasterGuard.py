@@ -163,5 +163,66 @@ class Running(unittest.TestCase):
         self.assertLessEqual(said["cores"], max(2, os.cpu_count() // 2))
 
 
+def worker():
+    """The AI's own program, for its parts that need no card."""
+    sys.path.insert(0, AI)
+    import worker as module
+
+    return module
+
+
+def scene(seed, frames, speed=0.0, flash=None):
+    """A made-up shot, 64 x 36: patches of color, the camera moving by `speed` a frame."""
+    import torch
+    import torch.nn.functional as F
+
+    random = torch.Generator().manual_seed(seed)
+    wide = 80 + int(abs(speed) * frames)
+    wall = F.interpolate(torch.rand((1, 3, 6, wide // 7), generator=random), size=(36, wide), mode="bilinear", align_corners=False)[0] * 0.7 + 0.02
+    shot = []
+    for index in range(frames):
+        x = round(index * speed)
+        picture = wall[:, :, x:x + 64].clone()
+        if index == flash:
+            picture[:, 6:24, 10:40] += 0.5
+        shot.append((picture + torch.randn((3, 36, 64), generator=random) * 0.01).clamp(0, 1))
+    return shot
+
+
+@unittest.skipUnless(importlib.util.find_spec("torch"), "needs PyTorch")
+class FindingCuts(unittest.TestCase):
+    """The AI must start anew at every cut, and nowhere else."""
+
+    def found(self, *shots):
+        cuts, answers = worker().Cuts(), []
+        for small in (small for shot in shots for small in shot):
+            cuts.add(small)
+            if cuts.ahead > cuts.AHEAD:
+                answers.append(cuts.is_cut())
+        while cuts.ahead:
+            answers.append(cuts.is_cut())
+        return [i for i, cut in enumerate(answers) if cut]
+
+    def test_a_cut_between_quiet_shots(self):
+        self.assertEqual(self.found(scene(1, 30), scene(2, 30), scene(3, 30)), [0, 30, 60])
+
+    def test_a_fast_moving_camera_is_no_cut(self):
+        self.assertEqual(self.found(scene(1, 20), scene(4, 30, speed=9), scene(3, 20)), [0, 20, 50])
+
+    def test_cuts_between_fast_shots(self):
+        self.assertEqual(self.found(scene(5, 25, speed=8), scene(6, 25, speed=10), scene(7, 25, speed=7)), [0, 25, 50])
+
+    def test_a_cut_between_dark_shots(self):
+        dark = [[small * 0.12 for small in scene(seed, 30)] for seed in (8, 9)]
+        self.assertEqual(self.found(*dark), [0, 30])
+
+    def test_a_flash_is_no_cut(self):
+        self.assertEqual(self.found(scene(1, 40, flash=18)), [0])
+
+    def test_a_flash_just_before_a_cut(self):
+        # Starting anew with the flash or with the frame after it: both are fine, twice is not.
+        self.assertIn(self.found(scene(1, 40, flash=39), scene(2, 30)), ([0, 39], [0, 40]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -184,26 +184,74 @@ def write_json(path, value):
 
 
 class Cuts:
-    """Whether a frame begins another shot. Compared at 64 x 36, where neither noise nor a
-    moving camera counts for much: a cut changes far more than the frames just before did."""
+    """Whether a frame begins another shot. Judged at 64 x 36: each patch of the frame may have
+    come from anywhere near it in the frame before. A moving camera, however fast, is explained
+    that way; a cut is not, and stands out from the frames before and after it."""
+
+    AHEAD = 7  # frames after it that must be known, unless the film ends
+    NEAR = 5
+    PATCH = 6
+    REACH = (10, 20)  # rows and columns a patch may have moved
 
     def __init__(self):
-        self.last = None
-        self.usual = []
+        self.small = []  # the last few frames and those ahead, 3,36,64 values from 0 to 1 each
+        self.marks = []  # how much of each the one before doesn't explain
+        self.next = 0  # the one to be judged
+        self.since = 0  # frames since the last cut
 
-    def is_cut(self, small):
-        """`small`: 3,36,64 values from 0 to 1, on the processor."""
-        last, self.last = self.last, small
-        if last is None:
-            return True
-        change = float((small - last).abs().mean() / (0.5 * (small.mean() + last.mean()) + 0.04))
-        usual = sorted(self.usual)[len(self.usual) // 2] if self.usual else 0.0
-        cut = change > 0.2 and change > 3.2 * usual + 0.05
-        if cut:
-            self.usual = []
-        else:
-            self.usual = (self.usual + [change])[-9:]
+    @property
+    def ahead(self):
+        """Frames known and not judged yet."""
+        return len(self.small) - self.next
+
+    def add(self, small):
+        self.marks.append(self.unexplained(small, self.small[-1]) if self.small else None)
+        self.small.append(small)
+
+    def is_cut(self):
+        """Judges the next frame."""
+        index = self.next
+        # The light of a shot can come just before a cut: the greater step is the cut.
+        cut = self.marks[index] is None or self._breaks(index) and not any(
+            self._breaks(later) and self.marks[later] >= self.marks[index] for later in (index + 1, index + 2))
+        if cut and self.marks[index] is not None and self.since < 3:
+            cut = False
+        self.since = 1 if cut else self.since + 1
+        self.next += 1
+        old = self.next - self.NEAR
+        if old > 0:
+            del self.small[:old], self.marks[:old]
+            self.next = self.NEAR
         return cut
+
+    def _breaks(self, index):
+        """Another picture from here on, and not only the light of an explosion: that comes and goes."""
+        return self._stands_out(index) and not any(
+            self.unexplained(new, old) < 0.5 * self.marks[index]
+            for new in self.small[index:index + 3] for old in self.small[max(0, index - 3):index])
+
+    def _stands_out(self, index):
+        if index >= len(self.marks) or self.marks[index] is None:
+            return False
+        near = sorted(m for m in self.marks[max(0, index - self.NEAR):index] + self.marks[index + 1:index + 1 + self.NEAR] if m is not None)
+        usual = (near[(len(near) - 1) // 2] + near[len(near) // 2]) / 2 if near else 0.0
+        mark, above = self.marks[index], self.marks[index] / (usual + 0.05)
+        return mark > 0.42 and above > 1.6 or mark > 0.15 and above > 1.9
+
+    def unexplained(self, new, old):
+        import torch
+        import torch.nn.functional as F
+
+        (down, across), patch = self.REACH, self.PATCH
+        height, width = (size // patch * patch for size in new.shape[1:])
+        around = F.pad(old.unsqueeze(0), (across, across, down, down), mode="replicate")[0]
+        moved = around.unfold(1, height, 1).unfold(2, width, 1)[:, :2 * down + 1, :2 * across + 1]
+        off = (moved - new[:, None, None, :height, :width]).abs().mean(0)
+        off = off.unflatten(3, (-1, patch)).unflatten(2, (-1, patch)).mean((3, 5))
+        far = [torch.arange(-reach, reach + 1, device=new.device).abs() for reach in (down, across)]
+        off = off + 0.0008 * (far[0][:, None] + far[1])[..., None, None]
+        contrast = sum((x - x.mean((1, 2), keepdim=True)).abs().mean() for x in (new, old))
+        return float(off.amin((0, 1)).mean() / (contrast / 2 + 0.03))
 
 
 class Remaster:
@@ -235,20 +283,35 @@ class Remaster:
         self.clean = 0.8 * self.correction.need
         self.cuts = Cuts()
         self.waiting = None  # the first frame of the next shot, already read
+        self.ended = False
+        self.ahead = []  # frames read to see whether one before them is a cut
         self.film = None
 
     # ── One frame in ─────────────────────────────────────────────────────────
 
     def read(self):
         """The next frame, corrected, as uint8 on the card, and whether a shot begins with it."""
+        while len(self.ahead) <= self.cuts.AHEAD:
+            frame = self.read_ahead()
+            if frame is None:
+                break
+            self.ahead.append(frame)
+        if not self.ahead:
+            return None
+        return self.ahead.pop(0), self.cuts.is_cut()
+
+    def read_ahead(self):
+        if self.ended:
+            return None
         data = self.film.next()
         if data is None:
+            self.ended = True
             return None
         planes = self.torch.frombuffer(data, dtype=self.torch.int16).to("cuda")
         x = self.colors.to_rgb(planes, self.height, self.width, self.clean)
-        cut = self.cuts.is_cut(self.F.adaptive_avg_pool2d(x, (36, 64))[0].cpu())
+        self.cuts.add(self.F.adaptive_avg_pool2d(x, (36, 64))[0])
         x = self.correction(x)
-        return x.mul_(255).round_().to(self.torch.uint8)[0], cut
+        return x.mul_(255).round_().to(self.torch.uint8)[0]
 
     def shots(self):
         """The film shot by shot: each a generator that must be read to its end."""
