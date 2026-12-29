@@ -16,7 +16,10 @@ const levelName = (id) => (LEVELS.find((level) => level.id === id) || LEVELS[1])
 // has tried this PC itself.
 const REFERENCE = { quick: 18, standard: 12, best: 5.5, ultra: 3.1 };
 const SOUND = 12; // seconds of sound cleaned in one
-const FILM = { seconds: 2 * 3600, rate: 24 };
+const RATE = 24;
+// Where nobody says how long it is.
+const USUAL = { movie: { seconds: 2 * 3600, name: 'a two-hour film' }, series: { seconds: 45 * 60, name: 'a 45-minute episode' } };
+const usual = (type) => USUAL[type] || USUAL.movie;
 // Films are mostly wide, so there is less picture to do than in a show.
 const SHARE = { movie: 0.77, series: 1 };
 
@@ -39,13 +42,13 @@ function secondsOf(runtime) {
  */
 function estimate(level, { seconds, type }, speeds) {
     const speed = (speeds && speeds[level]) || REFERENCE[level];
-    return (seconds || FILM.seconds) * FILM.rate * (SHARE[type] || 1) / speed;
+    return (seconds || usual(type).seconds) * RATE * (SHARE[type] || 1) / speed;
 }
 
 /** How long cleaning the sound takes on top, in seconds. */
-function estimateSound({ seconds }, speeds) {
+function estimateSound({ seconds, type }, speeds) {
     const speed = speeds && speeds.standard ? speeds.standard / REFERENCE.standard : 1;
-    return (seconds || FILM.seconds) / SOUND / speed;
+    return (seconds || usual(type).seconds) / SOUND / speed;
 }
 
 /** "about 2 h 10 min": no more exact than it can be. */
@@ -124,9 +127,18 @@ function statusText(item, engine) {
 /** Whether the AI couldn't be put on this PC: nothing goes on until that is tried again. */
 const setupFailed = (engine) => Boolean(engine && !engine.setup.running && engine.setup.failure);
 
-const isRemastered = (item) => Boolean(item && item.remaster && item.remaster.status === 'done' && item.play);
+/** Whether there is a finished one to play, also while its sound is being changed. */
+const isRemastered = (item) => Boolean(item && item.remaster && item.remaster.ready && item.play);
+/** How far the bar below a remaster is, in percent. */
+const progressOf = ({ status, reason, percent, soundPercent }, engine) => {
+    const { setup } = engine;
+    if (status === 'waiting' && setup.running && setup.size > 0) return Math.min(100, setup.received / setup.size * 100);
+    return reason === 'sound' && soundPercent !== null ? soundPercent : percent;
+};
+/** Whether cancelling would throw work away. */
+const hasWork = ({ status, ready, percent }) => status !== 'done' && !ready && percent > 0;
 const isActive = (item) => Boolean(item && item.remaster && ['waiting', 'working'].includes(item.remaster.status));
 /** Whether a stream is a remastered copy: nothing is to be added to that one. */
 const isRemasteredStream = (stream) => Boolean(stream && stream.behaviorHints && stream.behaviorHints.bingeGroup === 'neo-remastered');
 
-module.exports = { LEVELS, DEFAULT_LEVEL, levelName, secondsOf, estimate, estimateSound, aboutText, unfitText, setupText, setupFailed, statusText, isRemastered, isActive, isRemasteredStream };
+module.exports = { LEVELS, DEFAULT_LEVEL, levelName, secondsOf, usual, progressOf, hasWork, estimate, estimateSound, aboutText, unfitText, setupText, setupFailed, statusText, isRemastered, isActive, isRemasteredStream };

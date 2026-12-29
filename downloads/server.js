@@ -66,7 +66,7 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
     const offlineUrl = () => `${base()}/offline/${engine.libraryToken}`;
     const localImage = (url, images) => (typeof url === 'string' && Object.prototype.hasOwnProperty.call(images, url) ? `${offlineUrl()}/image/${images[url]}` : url);
 
-    const isRemastered = (item) => Boolean(item.remaster) && item.remaster.status === 'done';
+    const isRemastered = (item) => Boolean(item.remaster && item.remaster.made);
 
     // The remastered copy, or the film as it was downloaded. Add-ons and Skip
     // Intro know both by the original file: they run exactly alike.
@@ -251,10 +251,8 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
         if (action === 'remaster') await remaster.request(item, body.level, body.sound === true);
         else if (action === 'remaster-pause') await remaster.pause(item);
         else if (action === 'remaster-resume') await remaster.resume(item);
-        else if (action === 'remaster-remove') {
-            await remaster.forget(item);
-            await engine.save();
-        } else throw new DownloadsError('not-found');
+        else if (action === 'remaster-remove') await remaster.cancel(item);
+        else throw new DownloadsError('not-found');
     }
 
     async function remasterSetup(action) {

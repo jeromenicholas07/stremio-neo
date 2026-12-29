@@ -1086,7 +1086,8 @@ class Engine {
             if (size !== null) item.missing = size === item.size ? undefined : 'file';
             else item.missing = await fsp.stat(item.root).then(() => 'file', () => 'drive');
             // A remastered copy that was deleted by hand; not one on a drive that is away.
-            if (item.remaster && item.remaster.status === 'done' && item.missing !== 'drive' && !await exists(path.join(item.root, item.remaster.file))) item.remaster = null;
+            const atIt = this.remaster !== null && this.remaster.isAt(item);
+            if (item.remaster && item.remaster.made && item.missing !== 'drive' && !atIt && !await exists(path.join(item.root, item.remaster.file))) item.remaster = null;
         }
         this.free = await this.freeSpace(this.folder);
     }

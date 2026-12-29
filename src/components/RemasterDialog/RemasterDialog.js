@@ -9,16 +9,24 @@ const { default: Button } = require('stremio/components/Button');
 const { default: Toggle } = require('stremio/components/Toggle');
 const ModalDialog = require('stremio/components/ModalDialog');
 const { formatBytes } = require('stremio/services/downloads/format');
-const { LEVELS, DEFAULT_LEVEL, estimate, estimateSound, aboutText, unfitText } = require('stremio/services/remaster/text');
+const { LEVELS, DEFAULT_LEVEL, levelName, usual, estimate, estimateSound, aboutText, unfitText } = require('stremio/services/remaster/text');
 const styles = require('./styles');
 
-// `cinema`: the copy's name says it was recorded in one, so its sound was, too.
-const RemasterDialog = ({ name, type, seconds, engine, current, sound: currentSound, cinema, downloaded, onStart, onClose }) => {
+// `remaster`: the one there is, finished or not. `cinema`: the copy's name says
+// it was recorded in one, so its sound was, too.
+const RemasterDialog = ({ name, type, seconds, engine, remaster, cinema, downloaded, onStart, onClose }) => {
+    // As it was when this opened: it may go on meanwhile.
+    const [{ level: current, sound: currentSound }] = React.useState(remaster || { level: null, sound: null });
     const [level, setLevel] = React.useState(current || DEFAULT_LEVEL);
-    const [sound, setSound] = React.useState(typeof currentSound === 'boolean' ? currentSound : cinema === true);
+    const [sound, setSound] = React.useState(currentSound !== null ? currentSound : cinema === true);
     const [starting, setStarting] = React.useState(false);
     const unfit = unfitText(engine.unfit);
     const known = engine.speeds !== null;
+    // Another level begins from the start.
+    const lost = !remaster || level === current ? null : remaster.ready ?
+        `This replaces the film remastered at ${levelName(current)}. Until it’s done, Play uses the copy as it was.`
+        :
+        remaster.percent > 0 ? `This starts over: the ${remaster.percent}% done at ${levelName(current)} are lost.` : null;
     const start = React.useCallback(async () => {
         setStarting(true);
         if (await onStart(level, sound) === false) setStarting(false);
@@ -80,9 +88,10 @@ const RemasterDialog = ({ name, type, seconds, engine, current, sound: currentSo
                                 <span className={styles['level-name']}>Clean up the sound</span>
                                 <span className={styles['gives']}>For a cinema recording: less echo, hiss and audience, clearer voices. The original stays as a second track.</span>
                             </span>
-                            <span className={styles['time']}>{`+ ${aboutText(estimateSound({ seconds }, engine.speeds)).replace('about ', '')}`}</span>
+                            <span className={styles['time']}>{`+ ${aboutText(estimateSound({ seconds, type }, engine.speeds)).replace('about ', '')}`}</span>
                         </Toggle>
                         <ul className={styles['facts']}>
+                            {lost !== null ? <li className={styles['lost']}>{lost}</li> : null}
                             {downloaded ? null : <li>The film is downloaded to this PC first.</li>}
                             {
                                 engine.setup.needs[level] > 0 ?
@@ -90,7 +99,7 @@ const RemasterDialog = ({ name, type, seconds, engine, current, sound: currentSo
                                     :
                                     null
                             }
-                            <li>{`Times are ${known ? 'for your graphics card' : 'estimates until Neo has tried your graphics card'}${seconds ? '' : ', for a two-hour film'}.`}</li>
+                            <li>{`Times are ${known ? 'for your graphics card' : 'estimates until Neo has tried your graphics card'}${seconds ? '' : `, for ${usual(type).name}`}.`}</li>
                             <li>You can go on using the PC. It pauses while you watch or play a game, and carries on by itself, also after a restart.</li>
                             <li>What the copy barely shows, the AI has to guess{level === 'best' || level === 'ultra' ? ': a small or blurry face can come out a little different' : ''}.</li>
                         </ul>
@@ -105,8 +114,7 @@ RemasterDialog.propTypes = {
     type: PropTypes.string,
     seconds: PropTypes.number,
     engine: PropTypes.object.isRequired,
-    current: PropTypes.string,
-    sound: PropTypes.bool,
+    remaster: PropTypes.object,
     cinema: PropTypes.bool,
     downloaded: PropTypes.bool,
     onStart: PropTypes.func.isRequired,

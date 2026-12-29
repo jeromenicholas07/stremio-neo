@@ -177,6 +177,117 @@ describe('a remaster', () => {
         expect(line).not.toContain('-map 1:s');
     });
 
+    describe('a finished one, while only its sound is changed', () => {
+        // Finished, then asked for its sound; the AI is held where the sound is cleaned.
+        const changing = async (options = {}) => {
+            const joined = [];
+            let held = null;
+            const engine = await makeEngine({
+                joined,
+                guard: (jobFile, job, onLine) => {
+                    if (JSON.parse(fs.readFileSync(jobFile, 'utf8')).task !== 'sound') return finishes(jobFile, job, onLine);
+                    return new Promise((resolve, reject) => {
+                        onLine({ sound: 40 });
+                        held = () => finishes(jobFile, job, onLine).then(resolve);
+                        job.controller.signal.addEventListener('abort', () => reject(new (require('../downloads/remaster').RemasterError)('stopped')));
+                    });
+                },
+                ...options,
+            });
+            await engine.remaster.request(engine.find(ID), 'best');
+            await until(() => now(engine).status === 'done', 'done');
+            fs.writeFileSync(made(), 'hours of work');
+            await engine.remaster.request(engine.find(ID), 'best', true);
+            await until(() => now(engine).soundPercent === 40, 'cleaning');
+            return { engine, joined, finish: () => held() };
+        };
+
+        test('it can still be played', async () => {
+            const { engine, finish } = await changing();
+            const server = createServer({ engine, secret: 's', port: 0 });
+            const port = await server.listen();
+            const ask = () => fetch(`http://127.0.0.1:${port}/api/state`, { headers: { 'x-neo-secret': 's' } }).then((response) => response.json()).then(({ items: [first] }) => first);
+            const { play, playOriginal, remaster } = await ask();
+            expect(remaster).toMatchObject({ status: 'working', ready: true });
+            expect(text.isRemasteredStream(play)).toBe(true);
+            expect(text.isRemasteredStream(playOriginal)).toBe(false);
+            expect(await fetch(play.url).then((response) => response.text())).toBe('hours of work');
+            expect(usedBytes(engine.items)).toBe(1500);
+            await server.close();
+            await finish();
+            await until(() => now(engine).status === 'done', 'done with its sound');
+            expect(now(engine)).toMatchObject({ sound: true, ready: true });
+        });
+
+        test('cancelling only takes the change back', async () => {
+            const { engine, joined } = await changing();
+            await engine.remaster.cancel(engine.find(ID));
+            expect(now(engine)).toMatchObject({ level: 'best', status: 'done', sound: false, percent: 100, ready: true });
+            expect(fs.readFileSync(made(), 'utf8')).toBe('hours of work');
+            expect(joined).toHaveLength(1);
+            expect(fs.readdirSync(path.join(dir, 'ai', 'work'))).toEqual([]);
+        });
+
+        test('so does switching it back, and removing the AI', async () => {
+            const { engine } = await changing();
+            await engine.remaster.request(engine.find(ID), 'best', false);
+            expect(now(engine)).toMatchObject({ status: 'done', sound: false });
+            await engine.remaster.request(engine.find(ID), 'best', true);
+            await until(() => now(engine).soundPercent === 40, 'cleaning again');
+            await engine.remaster.removeAi();
+            expect(now(engine)).toMatchObject({ status: 'done', sound: false });
+            expect(fs.readFileSync(made(), 'utf8')).toBe('hours of work');
+        });
+
+        test('it is not replaced while it plays', async () => {
+            const { engine, joined, finish } = await changing();
+            // Play is pressed just as it is put together.
+            engine.playing = { id: ID, streaming: false, torrent: null, at: engine.now() };
+            await finish();
+            await until(() => joined.length === 2, 'put together');
+            await new Promise((resolve) => setTimeout(resolve, 60));
+            expect(fs.readFileSync(made(), 'utf8')).toBe('hours of work');
+            engine.playing = null;
+            await until(() => now(engine).status === 'done', 'done afterwards');
+            expect(fs.readFileSync(made()).length).toBe(500);
+        });
+
+        test('leaving the sound out needs no AI, cleaning it only the part for the sound', async () => {
+            const { engine, finish } = await changing();
+            await finish();
+            await until(() => now(engine).status === 'done', 'done with its sound');
+            const started = [];
+            engine.remaster.setup.have.clear();
+            engine.remaster.setup.start = (part) => { started.push(part); return new Promise(() => { /* on its way */ }); };
+            await engine.remaster.request(engine.find(ID), 'best', false);
+            await until(() => now(engine).status === 'done', 'done without the AI');
+            expect(started).toEqual([]);
+            await engine.remaster.request(engine.find(ID), 'best', true);
+            expect(started).toEqual(['base']);
+        });
+
+        test('it is still there after a restart, and deleted by hand it counts as not remastered', async () => {
+            const { engine } = await changing();
+            await engine.stop();
+            const again = await makeEngine({ items: null, guard: untilStopped([]) });
+            expect(now(again)).toMatchObject({ status: 'waiting', sound: true, ready: true });
+            fs.unlinkSync(made());
+            await again.remaster.pause(again.find(ID));
+            await again.checkFiles();
+            expect(now(again)).toBe(null);
+        });
+    });
+
+    test('paused at the very moment it is finished, it is finished', async () => {
+        const engine = await makeEngine({ guard: finishes });
+        await engine.remaster.request(engine.find(ID), 'quick');
+        const { job } = engine.remaster;
+        job.ended = job.ended.then(() => undefined);
+        engine.remaster.stopJob = () => job.ended;
+        await engine.remaster.pause(engine.find(ID));
+        expect(now(engine).status).toBe('done');
+    });
+
     test('changing the sound again and again leaves the picture where the film has it', async () => {
         const joined = [];
         // Kept as an MKV, an MP4's picture begins 21 ms after the file does.
@@ -680,6 +791,28 @@ describe('in words', () => {
         expect(text.aboutText(text.estimateSound(film, null))).toBe('about 8 min');
     });
 
+    test('without a length it is that of a usual film or episode', () => {
+        expect(text.estimate('best', { seconds: null, type: 'series' }, null)).toBe(text.estimate('best', { seconds: 2700, type: 'series' }, null));
+        expect(text.usual('series').name).toBe('a 45-minute episode');
+        expect(text.usual('movie').name).toBe('a two-hour film');
+    });
+
+    test('how far its bar is', () => {
+        const engine = (running) => ({ setup: { running, size: 100, received: 25 } });
+        const remaster = { status: 'working', reason: null, percent: 60, soundPercent: null };
+        expect(text.progressOf(remaster, engine(false))).toBe(60);
+        // The AI is being fetched for another film.
+        expect(text.progressOf(remaster, engine(true))).toBe(60);
+        expect(text.progressOf({ ...remaster, status: 'waiting' }, engine(true))).toBe(25);
+        expect(text.progressOf({ ...remaster, reason: 'sound', soundPercent: 40 }, engine(false))).toBe(40);
+    });
+
+    test('whether cancelling throws work away', () => {
+        expect(text.hasWork({ status: 'paused', ready: false, percent: 63 })).toBe(true);
+        expect(text.hasWork({ status: 'waiting', ready: false, percent: 0 })).toBe(false);
+        expect(text.hasWork({ status: 'working', ready: true, percent: 0 })).toBe(false);
+    });
+
     test('where it is', () => {
         const engine = { setup: { running: false, failure: null, size: 13e9, received: 0 }, testing: null };
         const at = (remaster, status = 'done') => text.statusText({ status, remaster: { level: 'standard', reason: null, percent: 0, secondsLeft: null, missing: null, ...remaster } }, engine);
@@ -688,6 +821,8 @@ describe('in words', () => {
         expect(at({ status: 'waiting', reason: 'watching', percent: 34 })).toBe('Paused while you watch (34%)');
         expect(at({ status: 'waiting', reason: 'memory', missing: 2.2 })).toBe('Waiting for memory: close a few apps (about 3 GB short)');
         expect(at({ status: 'done' })).toBe('Remastered, Standard');
+        // Only its sound is changed.
+        expect(at({ status: 'working', reason: 'sound', soundPercent: 40, ready: true })).toBe('Cleaning the sound, 40%');
         engine.setup.running = true;
         engine.setup.received = 3221225472;
         expect(at({ status: 'waiting' })).toBe('Downloading the AI, 3 GB of 12.1 GB');

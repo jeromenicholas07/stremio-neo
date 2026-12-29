@@ -15,9 +15,9 @@ const EnhanceIcon = require('stremio/components/EnhanceIcon');
 const { enhanceQueue, useEnhanceQueue, playRequest } = require('stremio/services/enhance');
 const { setEnhanced } = require('stremio/services/enhance/settings');
 const { statusText: enhanceText, percentOf: enhancePercent, currentCopy, isReady } = require('stremio/services/enhance/status');
-const RemasterDialog = require('stremio/components/RemasterDialog');
+const { RemasterDialog, CancelRemasterDialog } = require('stremio/components/RemasterDialog');
 const { fromCinema } = require('stremio/services/downloads/rightFile');
-const { useRemasterEngine, useRemasterActions, statusText: remasterText, setupFailed, isRemastered, isActive } = require('stremio/services/remaster');
+const { useRemasterEngine, useRemasterActions, statusText: remasterText, levelName, progressOf, hasWork, setupFailed, isRemastered, isActive } = require('stremio/services/remaster');
 const styles = require('./styles');
 
 const LIMITS_GB = [10, 25, 50, 100, 200, 500, 1000, 2000];
@@ -46,17 +46,20 @@ Action.propTypes = { title: PropTypes.string, icon: PropTypes.string, onClick: P
 // How far the AI is with one film, below its row.
 const RemasterLine = ({ item, engine, onAct }) => {
     const { setUp } = useRemasterActions();
-    const { status, percent } = item.remaster;
-    const setup = engine.setup.running;
-    const progress = setup ? engine.setup.received / engine.setup.size * 100 : percent;
+    const [cancelling, setCancelling] = React.useState(false);
+    const { status, percent, ready } = item.remaster;
     const text = remasterText(item, engine);
+    const cancel = () => {
+        setCancelling(false);
+        onAct(item, 'remaster-remove');
+    };
     return (
         <div className={classnames(styles['row'], styles['remaster'])}>
             <EnhanceIcon className={styles['remaster-wand']} />
             <div className={styles['remaster-main']}>
                 <div className={classnames(styles['row-status'], { [styles['problem']]: status === 'error' })}>{text}</div>
                 <div className={styles['bar']}>
-                    <div className={styles['fill']} style={{ width: `${Math.min(100, progress)}%` }} />
+                    <div className={styles['fill']} style={{ width: `${progressOf(item.remaster, engine)}%` }} />
                 </div>
             </div>
             <div className={styles['actions']}>
@@ -64,8 +67,9 @@ const RemasterLine = ({ item, engine, onAct }) => {
                 {isActive(item) ? <Action title={'Pause the remaster'} onClick={() => onAct(item, 'remaster-pause')}><PauseIcon /></Action> : null}
                 {status === 'paused' ? <Action title={'Go on with the remaster'} icon={'play'} onClick={() => onAct(item, 'remaster-resume')} /> : null}
                 {status === 'error' ? <Action title={'Try the remaster again'} icon={'reset'} onClick={() => onAct(item, 'remaster-resume')} /> : null}
-                <Action title={'Cancel the remaster. The film stays.'} icon={'close'} onClick={() => onAct(item, 'remaster-remove')} />
+                <Action title={ready ? 'Leave the sound as it was' : 'Cancel the remaster. The film stays.'} icon={'close'} onClick={() => (hasWork(item.remaster) ? setCancelling(true) : cancel())} />
             </div>
+            {cancelling ? <CancelRemasterDialog percent={percent} onCancel={cancel} onClose={() => setCancelling(false)} /> : null}
         </div>
     );
 };
@@ -95,7 +99,7 @@ const DownloadRow = React.memo(({ item, engine, onPlay, onAct, onDelete, onRemas
                     <span className={styles['row-name']}>{name}</span>
                     {item.watchedAt ? <span className={styles['tag']}>Watched</span> : null}
                     {item.auto ? <span className={styles['tag']}>Automatic</span> : null}
-                    {remastered ? <span className={classnames(styles['tag'], styles['remastered'])}>{remasterText(item, null)}</span> : null}
+                    {remastered ? <span className={classnames(styles['tag'], styles['remastered'])}>{`Remastered, ${levelName(item.remaster.level)}`}</span> : null}
                 </div>
                 <div className={classnames(styles['row-status'], { [styles['ready']]: done, [styles['problem']]: problem })}>
                     {statusText(item)}
@@ -120,7 +124,7 @@ const DownloadRow = React.memo(({ item, engine, onPlay, onAct, onDelete, onRemas
             <div className={styles['actions']}>
                 {done ? <Action title={remastered ? 'Play the remastered film' : 'Play'} icon={'play'} onClick={() => onPlay(item)} /> : null}
                 {remastered ? <Button className={styles['link']} title={'Play the film as it was downloaded'} onClick={() => onPlay(item, true)}>Original</Button> : null}
-                {done && engine !== null && engine.unfit === null && (remastered || !item.remaster) ? <Action title={remastered ? 'Remaster it at another level' : 'Remaster: have an AI redraw it, in real detail'} onClick={() => onRemaster(item)}><EnhanceIcon className={styles['icon']} /></Action> : null}
+                {done && engine !== null && engine.unfit === null && (!item.remaster || item.remaster.status === 'done') ? <Action title={remastered ? 'Remaster it at another level, or change its sound' : 'Remaster: have an AI redraw it, in real detail'} onClick={() => onRemaster(item)}><EnhanceIcon className={styles['icon']} /></Action> : null}
                 {RUNNING.includes(item.status) ? <Action title={'Pause'} onClick={() => onAct(item, 'pause')}><PauseIcon /></Action> : null}
                 {item.status === 'paused' ? <Action title={'Resume'} icon={'download'} onClick={() => onAct(item, 'resume')} /> : null}
                 {item.status === 'error' || lost ? <Action title={lost ? 'Download again' : 'Try again'} icon={'reset'} onClick={() => onAct(item, 'resume')} /> : null}
@@ -404,6 +408,8 @@ const Downloads = () => {
         else deleteNow(items);
     }, [deleteNow]);
 
+    const onlyRemaster = deleting !== null && deleting.length === 1 && isRemastered(deleting[0]) && deleting[0].remaster.status === 'done';
+
     const items = state ? state.items : null;
     const automatic = useAutoStatus();
     // What the person downloaded themselves, newest title first, then the
@@ -458,8 +464,7 @@ const Downloads = () => {
                         type={remastering.type}
                         seconds={null}
                         engine={engine}
-                        current={remastering.remaster ? remastering.remaster.level : null}
-                        sound={remastering.remaster ? remastering.remaster.sound : undefined}
+                        remaster={remastering.remaster}
                         cinema={fromCinema(remastering.sourceName || remastering.stream.filename)}
                         downloaded={true}
                         onStart={onStartRemaster}
@@ -474,12 +479,15 @@ const Downloads = () => {
                         title={deleting.length > 1 ? `Delete ${deleting.length} downloads of ${deleting[0].name}?` : `Delete ${[deleting[0].name, episodeLabel(deleting[0])].filter(Boolean).join(' ')}?`}
                         buttons={[
                             { label: 'Keep', className: styles['keep'], props: { onClick: () => setDeleting(null) } },
-                            { label: 'Delete', props: { onClick: () => deleteNow(deleting) } },
+                            ...(onlyRemaster ? [{ label: 'Only the remaster', className: styles['keep'], props: { onClick: () => { setDeleting(null); onAct(deleting[0], 'remaster-remove'); } } }] : []),
+                            { label: onlyRemaster ? 'Delete both' : 'Delete', props: { onClick: () => deleteNow(deleting) } },
                         ]}
                         onCloseRequest={() => setDeleting(null)}
                     >
                         <div className={styles['dialog-text']}>
                             {`This removes ${formatBytes(deleting.reduce((total, item) => total + item.received + (isRemastered(item) ? item.remaster.size : 0), 0))} from this PC${deleting.some(isRemastered) ? ', with what was remastered' : ''}. You can download it again later.`}
+                            {deleting.some((item) => item.remaster && hasWork(item.remaster)) ? ' The remaster under way is cancelled.' : null}
+                            {onlyRemaster ? ` The remastered film alone takes ${formatBytes(deleting[0].remaster.size)}.` : null}
                         </div>
                     </ModalDialog>
                     :

@@ -1,3 +1,4 @@
 const RemasterDialog = require('./RemasterDialog');
+const CancelRemasterDialog = require('./CancelRemasterDialog');
 
-module.exports = RemasterDialog;
+module.exports = { RemasterDialog, CancelRemasterDialog };
