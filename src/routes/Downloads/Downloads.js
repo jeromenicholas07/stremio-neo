@@ -484,8 +484,8 @@ const Downloads = () => {
                         ]}
                         onCloseRequest={() => setDeleting(null)}
                     >
-                        <div className={styles['dialog-text']}>
-                            {`This removes ${formatBytes(deleting.reduce((total, item) => total + item.received + (isRemastered(item) ? item.remaster.size : 0), 0))} from this PC${deleting.some(isRemastered) ? ', with what was remastered. The download can be had again, but remastering takes hours.' : '. You can download it again later.'}`}
+                        <div className={classnames(styles['dialog-text'], { [styles['three-buttons']]: onlyRemaster })}>
+                            {`This removes ${formatBytes(deleting.reduce((total, item) => total + item.received + (isRemastered(item) ? item.remaster.size : 0), 0))} from this PC${deleting.some(isRemastered) ? ', with what was remastered. You can download it again, but remastering takes hours.' : '. You can download it again later.'}`}
                             {deleting.some((item) => item.remaster && hasWork(item.remaster)) ? ' The remaster under way is cancelled.' : null}
                             {onlyRemaster ? ` The remaster alone takes ${formatBytes(deleting[0].remaster.size)}.` : null}
                         </div>
