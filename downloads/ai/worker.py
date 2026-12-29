@@ -433,12 +433,19 @@ def lowest_priority():
 
 
 def listen():
-    """Stops the work, wherever it is, once guard.py closes the line to this program."""
-    def wait():
-        sys.stdin.buffer.read()
-        _thread.interrupt_main()
+    """Stops the work, wherever it is, once guard.py gives the sign."""
+    import ctypes
 
-    threading.Thread(target=wait, daemon=True).start()
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.OpenEventW.restype = ctypes.c_void_p
+    sign = ctypes.c_void_p(kernel.OpenEventW(0x100000, False, os.environ.get("NEO_STOP", "")))
+
+    def wait():
+        if kernel.WaitForSingleObject(sign, 0xFFFFFFFF) == 0:
+            _thread.interrupt_main()
+
+    if sign:
+        threading.Thread(target=wait, daemon=True).start()
 
 
 def let_go():

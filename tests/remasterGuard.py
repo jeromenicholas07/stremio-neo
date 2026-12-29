@@ -78,7 +78,7 @@ class Running(unittest.TestCase):
         little = source.replace('"quick": relayed(4.9, 1.9)', '"quick": [({}, 0.1, 0, 0.4)]')
         self.assertNotEqual(source, little)
         # Whatever is on the screen, and whether Neo is remastering a film just now.
-        alone = little.replace("StremioNeoRemaster", "StremioNeoTests").replace("def full_screen():\n", "def full_screen():\n    return False\n")
+        alone = little.replace("StremioNeoRemaster", f"StremioNeoTests{os.getpid()}").replace("def full_screen():\n", "def full_screen():\n    return False\n")
         self.assertEqual(alone.count("StremioNeoTests") + alone.count("    return False\n"), 2 + little.count("    return False\n"))
         little = alone
         with open(os.path.join(self.folder, "guard.py"), "w", encoding="utf8") as file:
@@ -90,7 +90,13 @@ class Running(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.folder, ignore_errors=True)
 
-    def start(self, worker):
+    def start(self, worker, **patch):
+        path = os.path.join(self.folder, "guard.py")
+        with open(path, encoding="utf8") as file:
+            source = file.read()
+        self.assertEqual(source.count("def do(path):\n"), 1)
+        with open(path, "w", encoding="utf8") as file:
+            file.write(source.replace("def do(path):\n", "".join(f"{name} = {value}\n" for name, value in patch.items()) + "def do(path):\n"))
         with open(os.path.join(self.folder, "worker.py"), "w", encoding="utf8") as file:
             file.write(worker)
         return subprocess.Popen([sys.executable, "-B", os.path.join(self.folder, "guard.py"), self.job], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
@@ -157,7 +163,9 @@ class Running(unittest.TestCase):
         mark = os.path.join(self.folder, "well")
         # The encoder is a program of its own, and gets to its end as well.
         child = f"import sys, time\nsys.stdin.buffer.read()\ntime.sleep(0.4)\nopen({mark!r}, 'w').close()"
-        process = self.start(f"import subprocess, sys\nprint('{{}}', flush=True)\nsubprocess.Popen([sys.executable, '-c', {child!r}], stdin=subprocess.PIPE)\nsys.stdin.buffer.read()")
+        process = self.start(f"import subprocess, sys, time\nsys.path.insert(0, {AI!r})\nimport worker\nworker.listen()\nprint('{{}}', flush=True)\n"
+                             f"encoder = subprocess.Popen([sys.executable, '-c', {child!r}], stdin=subprocess.PIPE)\n"
+                             "try:\n    while True:\n        time.sleep(0.01)\nexcept KeyboardInterrupt:\n    encoder.stdin.close()")
         process.stdout.readline(), process.stdout.readline()
         time.sleep(0.4)
         process.stdin.close()
@@ -173,16 +181,26 @@ class Running(unittest.TestCase):
         process.wait()
         self.assertLess(time.time() - before, guard.GRACE + 1)
 
+    def test_an_ai_that_says_nothing_any_more_is_ended(self):
+        process = self.start("import time\nfor _ in range(4):\n    print('{}', flush=True)\n    time.sleep(0.6)\ntime.sleep(60)", SILENT=1.5)
+        before = time.time()
+        said = self.lines(process)
+        self.assertEqual(said[-1]["stopped"], "stalled")
+        self.assertGreater(time.time() - before, 3)  # as long as it talked, it was left alone
+        self.assertEqual(process.wait(), 4)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "needs PyTorch")
     def test_the_ai_stops_where_it_is_when_told(self):
-        """The AI's own program, busy with something endless in place of a film."""
+        """The AI's own program with its library, busy with something endless in place of a film."""
         with open(self.job, "w", encoding="utf8") as file:
             json.dump({"level": "quick", "width": 1920, "height": 1080, "work": self.folder}, file)
         with open(os.path.join(AI, "worker.py"), encoding="utf8") as file:
             source = file.read()
-        endless = source.replace("Remaster(job).run(job.get(\"most\"))", "say(at=1)\n            while True:\n                sum(range(1000))").replace("sys.path.insert(0, HERE)", f"sys.path.insert(0, {AI!r})").replace("import torch\n\n        if not torch.cuda.is_available():", "if False:")
+        endless = source.replace("Remaster(job).run(job.get(\"most\"))", "say(at=1)\n            while True:\n                sum(range(1000))").replace("sys.path.insert(0, HERE)", f"sys.path.insert(0, {AI!r})").replace("import torch\n\n        if not torch.cuda.is_available():", "import torch\n\n        if False:")
         self.assertEqual(endless.count("while True:\n                sum"), 1)
-        process = self.start(endless)
+        process = self.start(endless, WAYS={"quick": [({}, 0.1, 0, 2.0)]}, SILENT=20)
         self.assertTrue(json.loads(process.stdout.readline())["started"])
+        # Waiting for the word to stop must not keep it from loading anything.
         self.assertEqual(json.loads(process.stdout.readline()), {"at": 1})
         before = time.time()
         process.stdin.close()

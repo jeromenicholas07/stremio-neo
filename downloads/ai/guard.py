@@ -54,6 +54,8 @@ OWN = 0.6  # GB on the card that a program using it takes before anything else
 HOT = 84
 FULL_SCREEN = (2, 3, 4)  # an app over the whole screen, a game, a presentation
 FULL_SCREEN_FOR = 5  # seconds; a video opened for a moment is no reason to stop
+SILENT = 15 * 60  # seconds; an AI that says nothing for so long hangs
+LOOK = 0.2  # seconds between two looks at the PC
 GRACE = 2.5  # seconds for the AI to end by itself; cut off while the card works for it, Windows notes a fault of the card
 
 
@@ -215,7 +217,7 @@ class Box:
 
     def start(self, command, env):
         """Begins suspended: not one instruction runs outside the limits."""
-        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, creationflags=SUSPENDED | NO_WINDOW)
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, creationflags=SUSPENDED | NO_WINDOW)
         handle = ctypes.c_void_p(int(process._handle))
         if not self.kernel.AssignProcessToJobObject(self.job, handle):
             process.kill()
@@ -284,6 +286,11 @@ def do(path):
            "OMP_NUM_THREADS": "2", "TORCH_FORCE_WEIGHTS_ONLY_LOAD": "1"}
     for name in ("NEO_SECRET", "PYTHONPATH", "PYTHONHOME"):
         env.pop(name, None)
+    # How the AI is told to stop. Not through its input: a program that waits
+    # there for a word can't load libraries on Windows, and hangs.
+    env["NEO_STOP"] = f"Local\\StremioNeoStop{os.getpid()}"
+    kernel.CreateEventW.restype = ctypes.c_void_p
+    stop = ctypes.c_void_p(kernel.CreateEventW(None, True, False, env["NEO_STOP"]))
     box = Box(way["memory"])
     worker = box.start([sys.executable, "-I", "-B", "-X", "utf8", os.path.join(HERE, "worker.py"), own], env)
     say(started=True, **way["options"], card=way["card"], memory=way["memory"])
@@ -293,9 +300,11 @@ def do(path):
     gone = threading.Event()
     threading.Thread(target=lambda: (sys.stdin.buffer.read(), gone.set()), daemon=True).start()
     told = {}
+    silent = [0]  # looks since it last said something; a clock would count the PC's sleep
 
     def relay():
         for line in worker.stdout:
+            silent[0] = 0
             text = line.decode("utf8", "replace").strip()
             try:
                 told.update({key: value for key, value in json.loads(text).items() if key in ("error", "done")})
@@ -315,14 +324,17 @@ def do(path):
     low = dict(free)
     hottest, screen_since, rounds, why = 0, None, 0, None
     while worker.poll() is None:
-        gone.wait(0.2)
+        gone.wait(LOOK)
         rounds += 1
+        silent[0] += 1
         status = memory()
         low["ram"], low["allowance"] = min(low["ram"], status.ram_free / GB), min(low["allowance"], status.allowance_free / GB)
         if gone.is_set():
             why = "asked"
         elif status.ram_free / GB < keep_ram * 0.7 or status.allowance_free / GB < keep_allowance * 0.7:
             why = "memory"
+        elif silent[0] * LOOK > SILENT:
+            why = "stalled"
         elif rounds % 5 == 0:
             left = card.memory().free / GB
             low["card"] = min(low["card"], left)
@@ -338,8 +350,8 @@ def do(path):
             elif screen_since and time.time() - screen_since >= FULL_SCREEN_FOR:
                 why = "busy"
         if why:
-            # Told by closing the line to it. Memory has to be free at once.
-            worker.stdin.close()
+            # Memory has to be free at once.
+            kernel.SetEvent(stop)
             until = time.time() + (0 if why == "memory" else GRACE)
             while box.running() and time.time() < until:
                 time.sleep(0.05)
@@ -356,7 +368,7 @@ def do(path):
     ended = {"peak": round(box.peak(), 1), "low": {name: round(value, 1) for name, value in low.items()}, "heat": hottest}
     if why:
         say(stopped=why, **ended)
-        return 10
+        return 4 if why == "stalled" else 10
     # Refused memory shows as an error of its own, or as a crash in some library.
     if not told.get("done"):
         full = told.get("error") == "memory" or box.peak() > way["memory"] - 0.4
