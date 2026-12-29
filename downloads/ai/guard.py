@@ -52,7 +52,9 @@ WAYS = {
 EASE = 1.0  # GB more must be free for the ways that take more than they have to
 OWN = 0.6  # GB on the card that a program using it takes before anything else
 HOT = 84
-FULL_SCREEN = (2, 3, 4)  # an app over the whole screen, a game, a presentation
+PRESENTATION = 4
+FULL_SCREEN = (2, 3, PRESENTATION)  # an app over the whole screen, a game, a presentation
+NEO = "stremio-shell-ng.exe"
 FULL_SCREEN_FOR = 5  # seconds; a video opened for a moment is no reason to stop
 SILENT = 15 * 60  # seconds; an AI that says nothing for so long hangs
 LOOK = 0.2  # seconds between two looks at the PC
@@ -120,9 +122,33 @@ def on_battery():
     return bool(ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(status))) and status.line == 0
 
 
-def full_screen():
+def screen():
     state = ctypes.c_int(0)
-    return ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)) == 0 and state.value in FULL_SCREEN
+    return state.value if ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)) == 0 else 0
+
+
+def in_front():
+    """The name of the program whose window is in front, None where Windows doesn't say."""
+    user, kernel = ctypes.windll.user32, ctypes.windll.kernel32
+    user.GetForegroundWindow.restype = kernel.OpenProcess.restype = ctypes.c_void_p
+    pid = ctypes.c_ulong(0)
+    user.GetWindowThreadProcessId(ctypes.c_void_p(user.GetForegroundWindow()), ctypes.byref(pid))
+    process = ctypes.c_void_p(kernel.OpenProcess(0x1000, False, pid.value))
+    if not process:
+        return None
+    name, size = ctypes.create_unicode_buffer(1024), ctypes.c_ulong(1024)
+    known = kernel.QueryFullProcessImageNameW(process, 0, name, ctypes.byref(size))
+    kernel.CloseHandle(process)
+    return os.path.basename(name.value) if known else None
+
+
+def full_screen():
+    state = screen()
+    if state not in FULL_SCREEN:
+        return False
+    # Neo stops this by itself while it plays something. Left over that is a
+    # film paused in full screen, which is no reason to wait for hours.
+    return state == PRESENTATION or (in_front() or "").lower() != NEO
 
 
 class Card:

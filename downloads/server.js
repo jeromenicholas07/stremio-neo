@@ -23,7 +23,7 @@ const readline = require('readline');
 const { Engine, DownloadsError } = require('./engine');
 const { RemasterError } = require('./remaster');
 
-const VERSION = '2026-12-28';
+const VERSION = '2026-12-30';
 const DEFAULT_PORT = 12472;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
@@ -416,7 +416,8 @@ async function main() {
         freeSpace,
         log,
         version: VERSION,
-        remaster: aiDir && tools ? { dir: aiDir, tools } : null,
+        // The launcher keeps the PC awake: "@awake 1" and "@awake 0".
+        remaster: aiDir && tools ? { dir: aiDir, tools, keepAwake: (on) => { process.stdout.write(`@awake ${on ? 1 : 0}\n`); } } : null,
         isOnline: () => new Promise((resolve) => { dns.lookup('strem.io', (error) => resolve(!error)); }),
     });
     const { listen } = createServer({ engine, secret, port: Number(process.env.NEO_PORT) || DEFAULT_PORT, openFolder: showInExplorer });

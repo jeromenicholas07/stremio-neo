@@ -118,6 +118,7 @@ function statusText(item, engine) {
             if (item.status !== 'done') return 'Starts when the film is downloaded';
             if (setup) return setup;
             if (reason === 'memory') return missing > 0 ? `Waiting for memory: close a few apps (about ${Math.ceil(missing)} GB short)` : 'Waiting for free memory. Closing a few apps helps';
+            if (reason === 'soon') return percent > 0 ? `Goes on in a moment (${percent}%)` : 'Starts in a moment';
             if (WAITING[reason]) return percent > 0 ? `${WAITING[reason]} (${percent}%)` : WAITING[reason];
             return percent > 0 ? `In the queue, ${percent}% done` : 'In the queue';
         }

@@ -421,13 +421,13 @@ class Engine {
     }
 
     // `infoHash` is the torrent being watched, null when it isn't one, and
-    // missing while the player doesn't know yet.
-    setPlaying({ id, streaming, infoHash }) {
+    // missing while the player doesn't know yet. `still`: open, but left paused.
+    setPlaying({ id, streaming, infoHash, still }) {
         const item = typeof id === 'string' ? this.items.find((candidate) => candidate.id === id) : null;
         const torrent = typeof infoHash === 'string' ? infoHash.toLowerCase() : infoHash;
         const before = this.playingNow();
         if (before && before.streaming && streaming !== true) this.quietUntil = this.now() + AFTER_STREAMING_MS;
-        this.playing = item || torrent || streaming === true ? { id: item ? item.id : null, streaming: streaming === true, torrent, at: this.now() } : null;
+        this.playing = item || torrent || streaming === true ? { id: item ? item.id : null, streaming: streaming === true, torrent, still: still === true, at: this.now() } : null;
         this.tick();
     }
 

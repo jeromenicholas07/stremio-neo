@@ -67,6 +67,37 @@ class Choosing(unittest.TestCase):
             self.assertIn("options", guard.choose(level, self.free(card=7.0), {**BIG, "card": 8.0}), level)
 
 
+class FullScreen(unittest.TestCase):
+    """Something over the whole screen is a reason to stop, unless it is Neo itself with a film left paused."""
+
+    def look(self, state, front):
+        before = guard.screen, guard.in_front
+        guard.screen, guard.in_front = (lambda: state), (lambda: front)
+        try:
+            return guard.full_screen()
+        finally:
+            guard.screen, guard.in_front = before
+
+    def test_a_game_or_another_film(self):
+        self.assertTrue(self.look(2, "dota2.exe"))
+        self.assertTrue(self.look(3, "dota2.exe"))
+        self.assertTrue(self.look(2, None))
+
+    def test_nothing_full_screen(self):
+        self.assertFalse(self.look(5, "dota2.exe"))
+        self.assertFalse(self.look(1, None))
+
+    def test_neo_says_itself_when_it_plays(self):
+        self.assertFalse(self.look(2, "stremio-shell-ng.exe"))
+        self.assertFalse(self.look(3, "Stremio-Shell-NG.exe"))
+        self.assertTrue(self.look(4, "stremio-shell-ng.exe"))  # a presentation, whatever is in front
+
+    def test_the_real_calls(self):
+        self.assertIn(guard.screen(), range(0, 8))
+        name = guard.in_front()
+        self.assertTrue(name is None or name.lower().endswith(".exe"), name)
+
+
 class Running(unittest.TestCase):
     """The real guard with another program for the worker, and small limits."""
 

@@ -178,7 +178,7 @@ class StremioLauncher
         // Without it GitHub Pages' max-age=600 pins a stale bundle for up to 10
         // minutes after every deploy (the service worker often does not control
         // navigations inside the Stremio shell webview).
-        const string WEB_UI_CACHE_VERSION = "2026-12-28-remaster";
+        const string WEB_UI_CACHE_VERSION = "2026-12-30-awake";
         string webuiUrl = "https://jeromenicholas07.github.io/stremio-neo/?v="
             + Uri.EscapeDataString(WEB_UI_CACHE_VERSION)
             + "#/?streamingServerUrl=" + Uri.EscapeDataString("http://127.0.0.1:12470/");
@@ -2490,6 +2490,7 @@ class StremioLauncher
                 while ((line = proc.StandardOutput.ReadLine()) != null)
                 {
                     if (line.StartsWith("@free ", StringComparison.Ordinal)) AnswerFreeSpace(proc, line);
+                    else if (line.StartsWith("@awake ", StringComparison.Ordinal)) KeepAwake(line == "@awake 1");
                     else Console.WriteLine("[downloads] " + line);
                 }
                 proc.WaitForExit();
@@ -2498,11 +2499,24 @@ class StremioLauncher
             {
                 Console.WriteLine("[WARN] Download engine: " + ex.Message);
             }
+            KeepAwake(false);
             if (_shutdown != 0) return;
             quickExits = ran.ElapsedMilliseconds > 60000 ? 1 : quickExits + 1;
             Thread.Sleep(1500 * quickExits);
         }
         if (_shutdown == 0) Console.WriteLine("[WARN] Downloads are off: the engine keeps stopping");
+    }
+
+    [DllImport("kernel32.dll")]
+    static extern uint SetThreadExecutionState(uint flags);
+
+    // "@awake 1": the engine has hours of work (a remaster), and Windows must
+    // not put the PC to sleep over it. The screen may go off. It holds for the
+    // thread that asks, so always the same one does.
+    static void KeepAwake(bool on)
+    {
+        const uint continuous = 0x80000000, system = 0x00000001;
+        SetThreadExecutionState(on ? continuous | system : continuous);
     }
 
     // "@free <number> <folder>" -> "<number> <bytes, or -1>". The runtime

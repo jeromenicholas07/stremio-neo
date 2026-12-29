@@ -32,7 +32,8 @@ const LEAST_DRIVER = 570;
 const RETRY_MS = { memory: 60000, busy: 45000, hot: 120000, battery: 60000, running: 60000, space: 300000 };
 const CRASH_RETRY_MS = 30000;
 const MOST_CRASHES = 3; // in a row, without a finished piece in between
-const AFTER_WATCHING_MS = 60000;
+const AFTER_WATCHING_MS = 20000; // the next episode may be about to start
+const AWAKE_MS = 10000; // after the last step: another film may follow
 // Bytes a second of the finished film, for looking whether it fits. Generous.
 const SIZE_PER_SECOND = { quick: 1300000, standard: 1300000, best: 1900000, ultra: 1900000 };
 // The sound on its way: four files of plain numbers.
@@ -94,7 +95,10 @@ function runToEnd(program, args, { cwd, signal, timeoutMs }) {
         let said = '';
         const stop = () => child.kill();
         const timer = setTimeout(stop, timeoutMs);
-        if (signal) signal.addEventListener('abort', stop);
+        if (signal) {
+            signal.addEventListener('abort', stop);
+            if (signal.aborted) stop();
+        }
         child.stderr.on('data', (chunk) => { said = (said + chunk).slice(-2000); });
         const end = (code) => {
             clearTimeout(timer);
@@ -141,8 +145,9 @@ class Remaster {
      * @param {object} engine - the download engine: items, `playingNow`, `save`, ...
      * @param {{ dir: string, tools: string, scripts?: string, manifest?: object,
      *   study?: Function, card?: Function, python?: string, run?: Function,
-     *   runToEnd?: Function, probe?: Function }} options - `dir`: where the AI
-     *   lives, `tools`: where ffmpeg.exe is. The rest is replaced in tests.
+     *   runToEnd?: Function, probe?: Function, keepAwake?: (on: boolean) => void }} options
+     *   `dir`: where the AI lives, `tools`: where ffmpeg.exe is, `keepAwake`:
+     *   whether the PC may go to sleep by itself. The rest is replaced in tests.
      */
     constructor(engine, options) {
         this.engine = engine;
@@ -167,6 +172,8 @@ class Remaster {
         this.job = null;
         this.testing = null;
         this.quietUntil = 0;
+        this.awake = false;
+        this.busyAt = 0;
         this.stopped = false;
     }
 
@@ -194,6 +201,7 @@ class Remaster {
     async stop() {
         this.stopped = true;
         await Promise.all([this.stopJob('shutdown'), this.setup.stop()]);
+        this.keepAwake();
     }
 
     // ─── What the interface asks for ─────────────────────────────────────
@@ -207,6 +215,7 @@ class Remaster {
         item.remaster = { level, sound: Boolean(sound), status: 'waiting', reason: null, done: 0, total: 0, file: null, made: null, size: 0, attempt: 0 };
         // Asked for by hand: it is not cleaned up by itself after watching.
         item.auto = false;
+        this.quietUntil = 0;
         this.setUpWhatWaits();
         await this.engine.save();
         this.tick();
@@ -221,6 +230,7 @@ class Remaster {
         const { remaster } = item;
         remaster.sound = sound;
         remaster.attempt = 0;
+        this.quietUntil = 0;
         // Finished: its picture is taken from there.
         this.set(item, 'waiting', null);
         this.setUpWhatWaits();
@@ -242,6 +252,8 @@ class Remaster {
         const { remaster } = item;
         if (!remaster || !['paused', 'error'].includes(remaster.status)) return;
         remaster.attempt = 0;
+        // Asked for by hand, it doesn't wait for the next episode.
+        this.quietUntil = 0;
         this.set(item, 'waiting', null);
         this.setUpWhatWaits();
         await this.engine.save();
@@ -318,11 +330,36 @@ class Remaster {
 
     // ─── The queue ───────────────────────────────────────────────────────
 
+    /** Whether something is being watched. A film left paused in the player isn't. */
+    watching() {
+        const playing = this.engine.playingNow();
+        return playing !== null && !playing.still;
+    }
+
+    // Windows puts an unused PC to sleep within a second of nobody keeping it
+    // awake: between the sound and the picture, too. So it is kept awake from
+    // the first step to the last, and while what is needed for it arrives.
+    keepAwake() {
+        const now = this.engine.now();
+        const arrives = () => this.engine.items.some((item) => item.remaster && item.remaster.status === 'waiting' && item.status === 'downloading' && this.engine.speedOf(item.id) > 0);
+        const busy = !this.stopped && (this.job !== null || this.testing !== null || this.setup.work !== null || arrives());
+        if (busy) this.busyAt = now;
+        const awake = busy || (this.awake && !this.stopped && now - this.busyAt < AWAKE_MS);
+        if (awake === this.awake) return;
+        this.awake = awake;
+        if (this.options.keepAwake) this.options.keepAwake(awake);
+    }
+
     /** Called by the engine every few seconds, and whenever something changed. */
     tick() {
+        this.goOn();
+        this.keepAwake();
+    }
+
+    goOn() {
         if (this.stopped || !this.engine.started) return;
         const now = this.engine.now();
-        if (this.engine.playingNow()) this.quietUntil = now + AFTER_WATCHING_MS;
+        if (this.watching()) this.quietUntil = now + AFTER_WATCHING_MS;
         const quiet = now < this.quietUntil;
         if (this.job) {
             if (quiet && !this.job.stopping && !this.job.joining) this.stopJob('watching');
@@ -662,6 +699,12 @@ class Remaster {
         };
     }
 
+    // Why none begins just now, whether it was stopped for it or asked for since.
+    quiet() {
+        if (this.watching()) return 'watching';
+        return this.engine.now() < this.quietUntil ? 'soon' : null;
+    }
+
     itemState(item) {
         const { remaster } = item;
         if (!remaster) return null;
@@ -669,8 +712,7 @@ class Remaster {
         const job = this.job && this.job.item === item ? this.job : null;
         return {
             level, sound, status, size,
-            // One asked for while something plays hasn't begun, so nothing stopped it.
-            reason: status === 'waiting' && reason === null && this.engine.now() < this.quietUntil ? 'watching' : reason,
+            reason: status === 'waiting' && (reason === null || reason === 'watching') ? this.quiet() : reason,
             // Finished: it can be played, also while its sound is changed.
             ready: made !== null,
             soundPercent: job && job.sound >= 0 ? job.sound : null,

@@ -8,6 +8,8 @@ const { downloads, useDownloadsReady, isDownloadedCopy, torrentOf } = require('s
 const EVERY_MS = 30000;
 // Paused, or stuck, for this long: downloads may use the connection again.
 const IDLE_MS = 5 * 60 * 1000;
+// ... and for this long: a remaster may go on, though the player is still open.
+const STILL_MS = 2 * 60 * 1000;
 const WATCHED_SHARE = 0.9;
 
 const useDownloadsReport = ({ urlParams, stream, time, duration, paused }) => {
@@ -25,8 +27,9 @@ const useDownloadsReport = ({ urlParams, stream, time, duration, paused }) => {
         if (!ready) return undefined;
         const report = () => {
             const item = local ? downloads.find(type, videoId) : null;
-            const streaming = !local && Date.now() - movedAt.current < IDLE_MS;
-            downloads.setPlaying({ id: item !== null ? item.id : null, streaming, infoHash }).catch(() => { /* it expires by itself */ });
+            const idle = Date.now() - movedAt.current;
+            const streaming = !local && idle < IDLE_MS;
+            downloads.setPlaying({ id: item !== null ? item.id : null, streaming, infoHash, still: idle >= STILL_MS }).catch(() => { /* it expires by itself */ });
         };
         report();
         const timer = setInterval(report, EVERY_MS);
