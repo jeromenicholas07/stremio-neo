@@ -35,7 +35,7 @@ Cause: Windows' memory allowance (RAM + page file) ran out; memory on the card c
 1. Starts only when it fits: free allowance, RAM, card and disk are checked, always leaving a reserve.
    Every level has several ways to run: the fastest that fits is taken.
 2. Windows refuses the worker anything past its limit (job object); the card has a hard ceiling too.
-3. Watched five times a second: short of memory, a hot card or a full-screen game stops it at once.
+3. Watched five times a second: short of memory, a hot card or a full-screen game stops it. The AI is told to (a Windows event) and ends what the card is at; after 2.5 seconds, or at once when memory is short, it is ended. One that says nothing for 15 minutes hangs, and is started again.
 4. It works in pieces of about half a minute, so a stop costs little, and it goes on by itself later.
 5. Lowest priority for processor, disk and card; half the processor cores; one job at a time.
 6. Files are read piece by piece, never copied whole into memory.
