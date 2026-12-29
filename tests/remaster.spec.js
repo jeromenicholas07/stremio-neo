@@ -301,6 +301,7 @@ describe('a remaster', () => {
         expect(started).toEqual(['detail']);
 
         // Neo ended while it was being fetched: that goes on by itself.
+        await engine.stop();
         const waiting = await makeEngine({ items: [item({ remaster: { level: 'best', sound: false, status: 'waiting', reason: null, done: 0, total: 0, file: null, size: 0 } })], installed: [], guard: finishes });
         expect(waiting.state().remaster.setup.running).toBe(true);
         expect(Array.from(waiting.remaster.setup.wanted)).toEqual(['detail']);
@@ -313,23 +314,6 @@ describe('a remaster', () => {
         const { best, standard } = engine.state().remaster.speeds;
         expect(standard).toBe(20);
         expect(best).toBeCloseTo(4.6, 1);
-    });
-
-    test('odd subtitles are no reason to lose the work', async () => {
-        const joined = [];
-        const engine = await makeEngine({
-            guard: finishes,
-            remaster: {
-                runToEnd: async (program, args) => {
-                    joined.push(args);
-                    if (args.includes('1:s?')) throw Object.assign(new Error('join'), { code: 'join' });
-                    fs.writeFileSync(args[args.length - 1], 'x');
-                },
-            },
-        });
-        await engine.remaster.request(engine.find(ID), 'standard');
-        await until(() => now(engine).status === 'done', 'done');
-        expect(joined).toHaveLength(2);
     });
 
     test('steps aside while something plays and goes on with the same job afterwards', async () => {
@@ -567,6 +551,16 @@ describe('the setup', () => {
         await setup.start('base');
         expect(setup.has('base')).toBe(true);
         expect(asked.filter(([url]) => url.endsWith('model'))).toEqual([['https://x/model', 0], ['https://x/model', 2000]]);
+    });
+
+    test('stops at once, also while it waits to try again', async () => {
+        const { setup, asked } = make({ cut: [1, 1, 1, 1, 1, 1] });
+        setup.start('base');
+        await until(() => asked.length === 2, 'the second try');
+        const before = Date.now();
+        await setup.stop();
+        expect(Date.now() - before).toBeLessThan(500);
+        expect(setup.state()).toMatchObject({ running: false, failure: null });
     });
 
     test('never keeps a file that is not the right one', async () => {

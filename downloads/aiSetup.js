@@ -13,6 +13,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
+const { setTimeout: sleep } = require('timers/promises');
 
 const GB = 1024 ** 3;
 const RETRIES = 6;
@@ -238,7 +239,7 @@ class AiSetup {
             } catch (error) {
                 if (signal.aborted) throw new SetupError('stopped');
                 if (error instanceof SetupError || attempt >= RETRIES) throw error instanceof SetupError ? error : new SetupError('connection');
-                await new Promise((resolve) => setTimeout(resolve, Math.min(30000, 1000 * 2 ** attempt)));
+                await sleep(Math.min(30000, 1000 * 2 ** attempt), undefined, { signal }).catch(() => { throw new SetupError('stopped'); });
             }
         }
         if (await checksum(part, signal) !== file.sha256) {
