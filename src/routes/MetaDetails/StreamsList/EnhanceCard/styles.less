@@ -1,216 +1,54 @@
-// Looks like the Auto-Pick panel above it.
 .enhance-card {
     flex: none;
-    align-self: stretch;
-    display: flex;
-    flex-direction: column;
-    margin: 0.6rem 1rem 0.4rem;
-    padding: 0.7rem 0.8rem 0.75rem;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 0.55rem;
-    background-color: rgba(0, 0, 0, 0.22);
-    color: var(--primary-foreground-color);
+    margin-bottom: 1rem;
+    padding: 0.9rem 1rem 1.1rem;
+    border: 1px solid var(--enhance-color);
+    border-radius: 0.6rem;
+    background-color: rgba(24, 16, 38, 0.92);
 
     .header {
         display: flex;
         flex-direction: row;
         align-items: center;
-        gap: 0.55rem;
+        gap: 0.6rem;
+        margin-bottom: 0.6rem;
+        color: var(--primary-foreground-color);
     }
 
     .wand {
         flex: none;
-        width: 1.35rem;
-        height: 1.35rem;
+        width: 1.5rem;
+        height: 1.5rem;
         color: var(--enhance-color-light);
     }
 
     .heading {
         flex: 1;
-        font-size: 0.95rem;
-        font-weight: 700;
+        font-size: 1.2rem;
+        font-weight: 600;
     }
 
-    .copy {
-        margin-top: 0.55rem;
-
-        .file {
-            font-size: 0.95rem;
-            line-height: 1.35;
-            overflow-wrap: anywhere;
-        }
-
-        .origin {
-            display: flex;
-            flex-direction: row;
-            align-items: center;
-            gap: 0.5rem;
-            min-height: 1.6rem;
-            font-size: 0.82rem;
-            color: rgba(255, 255, 255, 0.5);
-        }
-    }
-
-    .bar {
-        height: 0.25rem;
-        margin-top: 0.7rem;
-        border-radius: 0.25rem;
-        overflow: hidden;
-        background-color: rgba(255, 255, 255, 0.12);
-
-        .fill {
-            height: 100%;
-            background-color: var(--enhance-color-light);
-            transition: width 0.4s linear;
-        }
-    }
-
-    .footer {
-        display: flex;
-        flex-direction: row;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: flex-end;
-        gap: 0.4rem;
-        margin-top: 0.5rem;
-    }
-
-    .status {
-        flex: 1 1 10rem;
-        min-width: 0;
-        font-size: 0.88rem;
-        line-height: 1.35;
-        color: rgba(255, 255, 255, 0.7);
-
-        &[data-ready='true'] {
-            color: var(--secondary-accent-color);
-        }
-    }
-
-    // As on the home page's banner.
-    .play {
+    .close {
         flex: none;
         display: flex;
-        flex-direction: row;
         align-items: center;
-        gap: 0.4rem;
-        padding: 0.45rem 1.1rem 0.45rem 0.8rem;
-        border-radius: 0.25rem;
-        font-size: 0.95rem;
-        font-weight: 700;
-        color: #141414;
-        background-color: #fff;
-        transition: opacity 0.15s ease;
+        justify-content: center;
+        width: 2.4rem;
+        height: 2.4rem;
+        margin-right: -0.5rem;
+        border-radius: 50%;
+        opacity: 0.7;
 
         &:hover,
         &:focus {
-            opacity: 0.8;
+            background-color: var(--overlay-color);
+            opacity: 1;
         }
 
-        .play-icon {
+        .icon {
             width: 1.2rem;
             height: 1.2rem;
             color: inherit;
         }
-    }
-
-    .link {
-        flex: none;
-        padding: 0.35rem 0.6rem;
-        border-radius: 0.3rem;
-        font-size: 0.85rem;
-        color: rgba(255, 255, 255, 0.7);
-
-        &:hover,
-        &:focus {
-            color: var(--primary-foreground-color);
-            background-color: var(--overlay-color);
-        }
-    }
-
-    .header .link {
-        margin: -0.35rem -0.35rem -0.35rem 0;
-    }
-
-    .origin .link {
-        padding: 0.2rem 0.4rem;
-        font-size: 0.82rem;
-        text-decoration: underline;
-        text-underline-offset: 0.2em;
-        text-decoration-color: rgba(255, 255, 255, 0.3);
-    }
-
-    .hint {
-        margin-top: 0.6rem;
-        padding-top: 0.55rem;
-        border-top: 1px solid rgba(255, 255, 255, 0.07);
-        font-size: 0.8rem;
-        color: rgba(255, 255, 255, 0.5);
-
-        .hint-icon {
-            width: 1rem;
-            height: 1rem;
-            vertical-align: -0.2rem;
-            color: rgba(255, 255, 255, 0.75);
-        }
-    }
-}
-
-.enhance-card .remaster {
-    margin-top: 0.75rem;
-    padding-top: 0.7rem;
-    border-top: 1px solid rgba(255, 255, 255, 0.07);
-
-    .remaster-row {
-        display: flex;
-        flex-direction: row;
-        align-items: center;
-        gap: 0.8rem;
-    }
-
-    .remaster-words {
-        flex: 1;
-        min-width: 0;
-    }
-
-    .remaster-name {
-        font-size: 0.95rem;
-        font-weight: 700;
-    }
-
-    .remaster-status {
-        margin-top: 0.1rem;
-        font-size: 0.88rem;
-        line-height: 1.35;
-        font-variant-numeric: tabular-nums;
-        color: rgba(255, 255, 255, 0.7);
-
-        &[data-ready='true'] {
-            color: var(--secondary-accent-color);
-        }
-    }
-
-    .remaster-start {
-        flex: none;
-        padding: 0.45rem 1rem;
-        border-radius: 0.25rem;
-        font-size: 0.95rem;
-        font-weight: 700;
-        color: var(--primary-foreground-color);
-        background-color: var(--enhance-color);
-        transition: background-color 0.15s ease;
-
-        &:hover,
-        &:focus {
-            background-color: var(--enhance-color-strong);
-        }
-    }
-
-    .remaster-links {
-        display: flex;
-        flex-direction: row;
-        flex-wrap: wrap;
-        gap: 0.2rem;
-        margin: 0.35rem 0 -0.2rem -0.6rem;
     }
 }

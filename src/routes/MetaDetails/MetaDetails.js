@@ -92,19 +92,14 @@ const MetaDetails = ({ urlParams, queryParams }) => {
         window.location = searchVideoPath;
     }, [urlParams, window.location]);
 
-    // For "AI Enhance", which the desktop app's player on Windows can do.
+    // "AI Enhance": its button is with the title's others, its card above the
+    // streams. It works on downloads, so only in the desktop app on Windows.
     const meta = metaDetails.metaItem?.content?.type === 'Ready' ? metaDetails.metaItem.content.content : null;
     const canEnhance = streamPath !== null && meta !== null && shell.active && platform.name === 'windows';
-    const enhanceTitle = React.useMemo(() => (canEnhance ? {
-        type: streamPath.type,
-        metaId: meta.id,
-        videoId: streamPath.id,
-        name: meta.name,
-        poster: meta.poster,
-        season: video?.season,
-        episode: video?.episode,
-        title: typeof video?.season === 'number' ? video.title : undefined,
-    } : null), [canEnhance, streamPath?.type, streamPath?.id, meta?.id, meta?.name, meta?.poster, video]);
+    const [enhancing, setEnhancing] = React.useState(false);
+    const toggleEnhancing = React.useCallback(() => setEnhancing((open) => !open), []);
+    const stopEnhancing = React.useCallback(() => setEnhancing(false), []);
+    React.useEffect(() => setEnhancing(false), [streamPath?.id]);
 
     const renderBackgroundImageFallback = React.useCallback(() => null, []);
     const renderBackground = React.useMemo(() => !!(
@@ -183,8 +178,8 @@ const MetaDetails = ({ urlParams, queryParams }) => {
                                             metaId={metaDetails.metaItem.content.content.id}
                                             ratingInfo={metaDetails.ratingInfo}
                                             extraAction={
-                                                enhanceTitle !== null ?
-                                                    <EnhanceButton title={enhanceTitle} />
+                                                canEnhance ?
+                                                    <EnhanceButton open={enhancing} onToggle={toggleEnhancing} />
                                                     :
                                                     null
                                             }
@@ -207,7 +202,8 @@ const MetaDetails = ({ urlParams, queryParams }) => {
                             isResumeVideo={typeof streamPath.id === 'string' && streamPath.id === metaDetails.libraryItem?.state?.video_id}
                             onEpisodeSearch={handleEpisodeSearch}
                             queryParams={queryParams}
-                            enhanceTitle={enhanceTitle}
+                            enhancing={canEnhance && enhancing}
+                            onEnhanceClose={stopEnhancing}
                             runtime={video?.runtime || meta?.runtime}
                         />
                         :

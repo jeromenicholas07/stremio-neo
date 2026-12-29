@@ -77,7 +77,7 @@ const SETUP_FAILURES = {
 
 function setupText({ setup, testing }) {
     if (testing) return `Trying the AI out on this PC, ${testing.step} of ${testing.steps}`;
-    if (setup.running) return setup.stage === 'unpacking' ? 'Installing the AI' : `Downloading the AI first, ${formatBytes(setup.received)} of ${formatBytes(setup.size)}`;
+    if (setup.running) return setup.stage === 'unpacking' ? 'Installing the AI' : `Downloading the AI, ${formatBytes(setup.received)} of ${formatBytes(setup.size)}`;
     if (setup.failure) return SETUP_FAILURES[setup.failure] || 'The AI couldn’t be installed. Try again.';
     return null;
 }
@@ -131,13 +131,13 @@ function statusText(remaster, item, engine) {
             return `Enhancing, ${percent}%`;
         default: {
             const setup = engine ? setupText(engine) : null;
-            if (item.status === 'downloading') return `Downloading the film first, ${percentOf(item)}%`;
+            if (item.status === 'downloading') return `Downloading the film, ${percentOf(item)}%`;
             if (item.status !== 'done') return DOWNLOAD[item.status] || 'Waiting for the film to download';
             if (setup) return setup;
             if (reason === 'memory') return missing > 0 ? `Waiting for memory: close a few apps (about ${Math.ceil(missing)} GB short)` : 'Waiting for free memory. Closing a few apps helps';
             if (reason === 'soon') return percent > 0 ? `Goes on in a moment (${percent}%)` : 'Starts in a moment';
             if (WAITING[reason]) return percent > 0 ? `${WAITING[reason]} (${percent}%)` : WAITING[reason];
-            return percent > 0 ? `Waiting for its turn, ${percent}% done` : 'Waiting for its turn';
+            return percent > 0 ? `Waiting for its turn, ${percent}%` : 'Waiting for its turn';
         }
     }
 }

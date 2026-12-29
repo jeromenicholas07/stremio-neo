@@ -1,0 +1,17 @@
+:import('~stremio/components/MediaRow/styles.less') {
+    row-actions: actions;
+}
+
+.own-copies {
+    flex: none;
+    margin-bottom: 0.5rem;
+
+    .row {
+        margin-bottom: 0.5rem;
+
+        // As wide on every line, so that their play buttons line up.
+        .row-actions {
+            min-width: 5.9rem;
+        }
+    }
+}

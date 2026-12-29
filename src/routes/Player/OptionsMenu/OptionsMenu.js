@@ -9,12 +9,9 @@ const { useServices } = require('stremio/services');
 const { IOS_EXTERNAL_PLAYERS, getExternalMediaUrl } = require('stremio/common/iosExternalPlayers');
 const magnetLink = require('stremio/common/magnetLink');
 const Option = require('./Option');
-const EnhanceIcon = require('stremio/components/EnhanceIcon');
 const styles = require('./styles');
 
-const renderEnhanceIcon = (className) => <EnhanceIcon className={className} />;
-
-const OptionsMenu = ({ className, stream, playbackDevices, extraSubtitlesTracks, selectedExtraSubtitlesTrackId, enhance }) => {
+const OptionsMenu = ({ className, stream, playbackDevices, extraSubtitlesTracks, selectedExtraSubtitlesTrackId }) => {
     const { t } = useTranslation();
     const { core } = useServices();
     const platform = usePlatform();
@@ -128,17 +125,6 @@ const OptionsMenu = ({ className, stream, playbackDevices, extraSubtitlesTracks,
     return (
         <div className={classnames(className, styles['options-menu-container'])} onMouseDown={onMouseDown}>
             {
-                enhance && enhance.supported ?
-                    <Option
-                        renderIcon={renderEnhanceIcon}
-                        label={enhance.enabled ? `AI Enhance: on${enhance.adjusting !== null ? ` (adjusting ${enhance.adjusting}%)` : ''}` : 'AI Enhance: off'}
-                        disabled={stream === null}
-                        onClick={enhance.toggle}
-                    />
-                    :
-                    null
-            }
-            {
                 streamingUrl || downloadUrl ?
                     <Option
                         icon={'link'}
@@ -218,7 +204,6 @@ OptionsMenu.propTypes = {
     playbackDevices: PropTypes.array,
     extraSubtitlesTracks: PropTypes.array,
     selectedExtraSubtitlesTrackId: PropTypes.string,
-    enhance: PropTypes.shape({ supported: PropTypes.bool, enabled: PropTypes.bool, adjusting: PropTypes.number, toggle: PropTypes.func }),
 };
 
 module.exports = OptionsMenu;

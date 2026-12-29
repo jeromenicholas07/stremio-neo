@@ -9,10 +9,10 @@
 /resource:downloads/remaster.js,downloads.remaster.js
 /resource:downloads/aiSetup.js,downloads.aiSetup.js
 /resource:downloads/study.js,downloads.study.js
-# Remaster: the same look at a copy that the page takes, and the AI's own program.
-/resource:src/services/enhance/grade.js,downloads.grade.js
-/resource:src/services/enhance/look.js,downloads.look.js
-/resource:src/services/enhance/veil.js,downloads.veil.js
+/resource:downloads/grade.js,downloads.grade.js
+/resource:downloads/look.js,downloads.look.js
+/resource:downloads/veil.js,downloads.veil.js
+# The AI's own program.
 /resource:downloads/ai/NOTICE.md,downloads.ai/NOTICE.md
 /resource:downloads/ai/carry.py,downloads.ai/carry.py
 /resource:downloads/ai/convert.py,downloads.ai/convert.py

@@ -1,0 +1,171 @@
+.enhance-form {
+    display: flex;
+    flex-direction: column;
+    gap: 1.1rem;
+    line-height: 1.4;
+    color: var(--primary-foreground-color);
+
+    .intro {
+        color: rgba(255, 255, 255, 0.75);
+    }
+
+    .small {
+        font-size: 0.88rem;
+        color: rgba(255, 255, 255, 0.62);
+    }
+
+    .heading {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        min-height: 1.9rem;
+        font-weight: 600;
+
+        .small {
+            font-weight: 400;
+        }
+    }
+
+    .link {
+        flex: none;
+        margin-right: -0.6rem;
+        padding: 0.25rem 0.6rem;
+        border-radius: var(--border-radius);
+        font-weight: 500;
+        color: var(--enhance-color-light);
+
+        &:hover,
+        &:focus {
+            background-color: var(--overlay-color);
+        }
+    }
+
+    .file {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    .options,
+    .copies {
+        display: flex;
+        flex-direction: column;
+    }
+
+    // Many: the rest of the card stays where it is.
+    .copies {
+        max-height: 26rem;
+        overflow-y: auto;
+
+        // The name is what tells them apart: all of it.
+        .file {
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+    }
+
+    .option {
+        flex: none;
+        display: flex;
+        flex-direction: row;
+        align-items: flex-start;
+        gap: 0.8rem;
+        padding: 0.55rem 0.7rem;
+        border-radius: var(--border-radius);
+
+        &:hover,
+        &:focus {
+            background-color: var(--overlay-color);
+        }
+
+        .dot {
+            flex: none;
+            width: 1.05rem;
+            height: 1.05rem;
+            margin-top: 0.15rem;
+            border: 2px solid rgba(255, 255, 255, 0.45);
+            border-radius: 50%;
+        }
+
+        &.chosen {
+            background-color: var(--enhance-tint);
+
+            .dot {
+                border: 0.3rem solid var(--enhance-color-light);
+            }
+        }
+    }
+
+    .words {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .line {
+        display: flex;
+        flex-direction: row;
+        align-items: baseline;
+        gap: 0.6rem;
+    }
+
+    .option-name {
+        font-weight: 600;
+    }
+
+    .time,
+    .there {
+        flex: none;
+        margin-left: auto;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .there {
+        color: var(--enhance-color-light);
+    }
+
+    .sound {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 0.8rem;
+        padding: 0.55rem 0.7rem;
+        border-radius: var(--border-radius);
+
+        &:hover,
+        &:focus {
+            background-color: var(--overlay-color);
+        }
+
+        // The switch itself, on in this feature's color.
+        & > div {
+            flex: none;
+        }
+
+        &:global(.checked) > div {
+            background-color: var(--enhance-color);
+        }
+    }
+
+    .start {
+        flex: none;
+        height: 3.2rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 1.5rem;
+        border-radius: 3.2rem;
+        font-size: 1.05rem;
+        font-weight: 600;
+        color: #fff;
+        background-color: var(--enhance-color);
+
+        &:hover {
+            background-color: var(--enhance-color-strong);
+        }
+    }
+}

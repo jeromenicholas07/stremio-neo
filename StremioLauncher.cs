@@ -178,7 +178,7 @@ class StremioLauncher
         // Without it GitHub Pages' max-age=600 pins a stale bundle for up to 10
         // minutes after every deploy (the service worker often does not control
         // navigations inside the Stremio shell webview).
-        const string WEB_UI_CACHE_VERSION = "2026-12-30-awake";
+        const string WEB_UI_CACHE_VERSION = "2026-12-30-enhance";
         string webuiUrl = "https://jeromenicholas07.github.io/stremio-neo/?v="
             + Uri.EscapeDataString(WEB_UI_CACHE_VERSION)
             + "#/?streamingServerUrl=" + Uri.EscapeDataString("http://127.0.0.1:12470/");
@@ -2712,7 +2712,7 @@ class StremioLauncher
                 icon.Text = TrayText(active, percent);
                 icon.DoubleClick += delegate { openNeo(); };
                 icon.Visible = true;
-                icon.ShowBalloonTip(5000, _trayText != null ? "Still remastering" : "Still downloading", TrayText(active, percent), System.Windows.Forms.ToolTipIcon.None);
+                icon.ShowBalloonTip(5000, _trayText != null ? "Still enhancing" : "Still downloading", TrayText(active, percent), System.Windows.Forms.ToolTipIcon.None);
                 int misses = 0;
                 timer.Interval = 5000;
                 timer.Tick += delegate

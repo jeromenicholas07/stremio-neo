@@ -1,18 +1,19 @@
-# Remaster: AI Enhance prepared by AI
+# AI Enhance: a film redrawn by AI
 
-Goal: a poor copy gets a truly better picture. The live filter stays for "now"; Remaster takes
-1.5 to 12 hours in the background and leaves a finished film on the PC.
+Goal: a poor copy gets a truly better picture. It takes 1.5 to 12 hours in the background and leaves a
+finished film on the PC. In the code it is called "remaster".
 Tried and measured first (RTX 5070 Ti, 1920x800 film of 1.5 h); numbers in the memory notes.
+The filter that worked while a film played was taken out again on 2026-12-30: two features under one name
+were hard to tell apart, and it could only do a fraction of this.
 
 ## What people see
-- Title page, AI Enhance card: **Play** (live, now) and **Remaster** (better, later).
-- A dialog picks the level. Each says what it gives and how long it takes *on this PC for this film*:
-  Quick (1.5 h), **Standard** (default, 2.5 h), Best (4.5-6 h), Ultra (9-12 h). A switch has the sound
-  cleaned, too (8 min); on by itself when the name says it's a recording from a cinema.
-- The first time a level needs it, its AI is downloaded (base 3.5 GB, RelayVSR 10.2 GB, VOVR 6.4 GB),
+- Title page: a purple button opens a card above the streams: copy, quality, sound, **Start**.
+  Quick (1.5 h), **Standard** (default, 2.5 h), Best (4.5-6 h), Ultra (9-12 h), with the time *on this PC
+  for this film*. The sound switch is on by itself when the name says it's a recording from a cinema.
+- Every quality that was started is a line of its own, at the top of the streams and under its film in
+  Downloads: a bar and the time left, pause, cancel; then play and delete. They are made one after the other.
+- The first time a quality needs it, its AI is downloaded (base 3.5 GB, RelayVSR 10.2 GB, VOVR 6.4 GB),
   then tried out on this PC for the real times.
-- Downloads shows it from start to end: downloading the film, remastering 34 %, about 1 h 20 min left,
-  ready. Pause, continue, cancel. Then **Play** plays the remastered film, everywhere in Neo.
 - Closing Neo's window leaves it running by the clock; after a restart it goes on where it was.
 
 ## Parts
@@ -26,9 +27,9 @@ Tried and measured first (RTX 5070 Ti, 1920x800 film of 1.5 h); numbers in the m
 | sound | `downloads/ai/sound.py`, `voice/` | echo removal, voices apart from the rest (Inworld, Apache-2.0), hiss, level, tone, width |
 | conversion | `downloads/ai/convert.py` | VOVR's 6.4 GB of files into one of 3.2 GB, tensor by tensor, nothing in them can run |
 | jobs | `downloads/remaster.js` | queue, setup, resume, joining the pieces with the film's own sound and subtitles |
-| study | `downloads/study.js` | the same look at the copy the page makes (`grade.js`, `look.js`, `veil.js`) |
+| study | `downloads/study.js` | what kind of copy it is: colors, softness, where the screen sits (`grade.js`, `look.js`, `veil.js`) |
 | launcher | `StremioLauncher.cs` | brings the files, tells where ffmpeg and the AI folder are, tray text |
-| page | `src/services/remaster`, card, dialog, Downloads | everything visible |
+| page | `src/services/remaster`, `EnhanceForm`, `EnhancedRow`, `MediaRow`, Downloads | everything visible |
 
 ## Never freeze the PC (it happened in the trials)
 Cause: Windows' memory allowance (RAM + page file) ran out; memory on the card counts too.

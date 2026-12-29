@@ -94,12 +94,11 @@ function forEngine(stream) {
 }
 
 /**
- * Every downloadable stream the add-ons have for one film or episode, or
- * every one `accepts` lets through.
+ * Every downloadable stream the add-ons have for one film or episode.
  * @returns {Promise<{ streams: Array, asked: number, failed: number }>} `failed`:
  *   how many of the add-ons asked didn't answer
  */
-async function fetchStreams(addons, type, videoId, { accepts = isDownloadable } = {}) {
+async function fetchStreams(addons, type, videoId) {
     const asked = (addons || []).filter((addon) => serves(addon, 'stream', type, videoId));
     const answers = await Promise.all(asked.map((addon) => askAddon(addon, `stream/${encodeURIComponent(type)}/${encodeURIComponent(videoId)}`)));
     const streams = answers.flatMap((answer, index) => {
@@ -112,7 +111,7 @@ async function fetchStreams(addons, type, videoId, { accepts = isDownloadable } 
             addonName: manifest.name,
             addon: { id: manifest.id, name: manifest.name },
         }));
-    }).filter(accepts);
+    }).filter(isDownloadable);
     return { streams, asked: asked.length, failed: answers.filter((answer) => answer === null).length };
 }
 
@@ -148,4 +147,4 @@ function rankStreams(streams, settings, options = {}) {
     return getAutoPickCandidates(usable, { ...wanted, sources: normalizeSettings(settings).sources.map((source) => ({ ...source, enabled: true })) });
 }
 
-module.exports = { serves, askAddon, isDownloadable, torrentOf, isTorrent, seedersOf, forEngine, fetchStreams, rankStreams, streamKey, sizeOf };
+module.exports = { MIN_BYTES, serves, askAddon, isDownloadable, torrentOf, isTorrent, seedersOf, forEngine, fetchStreams, rankStreams, streamKey, sizeOf };

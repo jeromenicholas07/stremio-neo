@@ -1026,7 +1026,7 @@ test('the launcher brings every file the engine needs', () => {
     // And whatever those require in turn.
     listed.filter(([file]) => file.endsWith('.js')).forEach(([file]) => {
         const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-        Array.from(source.matchAll(/(?:require|shared)\('(?:\.\/)?([\w/.]+)'\)/g), ([, name]) => name)
+        Array.from(source.matchAll(/require\('(?:\.\/)?([\w/.]+)'\)/g), ([, name]) => name)
             .filter((name) => !require('module').builtinModules.includes(name))
             .forEach((name) => expect(names).toContain(name.includes('.') ? name : `${name}.js`));
     });
@@ -1139,13 +1139,13 @@ describe('in words', () => {
     test('where it is', () => {
         const engine = { setup: { running: false, failure: null, size: 13e9, received: 0 }, testing: null };
         const at = (remaster, film = { status: 'done' }) => text.statusText({ level: 'standard', reason: null, percent: 0, missing: null, ...remaster }, film, engine);
-        expect(at({ status: 'waiting' }, { status: 'downloading', size: 200, received: 50 })).toBe('Downloading the film first, 25%');
+        expect(at({ status: 'waiting' }, { status: 'downloading', size: 200, received: 50 })).toBe('Downloading the film, 25%');
         expect(at({ status: 'waiting' }, { status: 'paused' })).toBe('Waiting: the film’s download is paused');
         expect(at({ status: 'waiting' }, { status: 'error' })).toBe('Waiting: the film couldn’t be downloaded');
         expect(at({ status: 'waiting' }, { status: 'queued' })).toBe('Waiting for the film to download');
         expect(at({ status: 'working', percent: 34 })).toBe('Enhancing, 34%');
         expect(at({ status: 'waiting' })).toBe('Waiting for its turn');
-        expect(at({ status: 'waiting', percent: 34 })).toBe('Waiting for its turn, 34% done');
+        expect(at({ status: 'waiting', percent: 34 })).toBe('Waiting for its turn, 34%');
         expect(at({ status: 'waiting', reason: 'watching', percent: 34 })).toBe('Paused while you watch (34%)');
         expect(at({ status: 'waiting', reason: 'soon', percent: 34 })).toBe('Goes on in a moment (34%)');
         expect(at({ status: 'waiting', reason: 'soon' })).toBe('Starts in a moment');
@@ -1155,6 +1155,6 @@ describe('in words', () => {
         expect(at({ status: 'working', reason: 'sound', soundPercent: 40, ready: true })).toBe('Cleaning the sound, 40%');
         engine.setup.running = true;
         engine.setup.received = 3221225472;
-        expect(at({ status: 'waiting' })).toBe('Downloading the AI first, 3 GB of 12.1 GB');
+        expect(at({ status: 'waiting' })).toBe('Downloading the AI, 3 GB of 12.1 GB');
     });
 });

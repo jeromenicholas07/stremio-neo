@@ -1,5 +1,4 @@
-// The size and shape of the buttons next to it, in the feature's own color, so
-// that it is noticed. On, it is a Play button like Neo's others: white.
+// The size and shape of the buttons next to it, in the feature's own color.
 .enhance-button {
     flex: none;
     display: flex;
@@ -20,6 +19,12 @@
         background-color: var(--enhance-color-strong);
     }
 
+    // Its card is there: the same button closes it.
+    &.open {
+        background-color: var(--enhance-color-strong);
+        box-shadow: inset 0 0 0 var(--focus-outline-size) var(--enhance-color-light);
+    }
+
     .icon {
         flex: none;
         width: 1.75rem;
@@ -31,23 +36,5 @@
         font-size: 1rem;
         font-weight: 600;
         white-space: nowrap;
-    }
-
-    .percent {
-        min-width: 2.4rem;
-        font-size: 1rem;
-        font-weight: 500;
-        font-variant-numeric: tabular-nums;
-        opacity: 0.65;
-    }
-
-    &:global(.on) {
-        color: #141414;
-        background-color: #fff;
-
-        &:hover,
-        &:focus {
-            background-color: #d9d9d9;
-        }
     }
 }

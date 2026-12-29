@@ -1,0 +1,30 @@
+:import('~stremio/components/ModalDialog/styles.less') {
+    body-container: body-container;
+    buttons-container: buttons-container;
+}
+
+.confirm-dialog {
+    .body-container {
+        padding: 0;
+    }
+
+    .question {
+        width: 28rem;
+        max-width: 100%;
+        font-size: 1.05rem;
+        line-height: 1.5;
+        color: var(--primary-foreground-color);
+    }
+
+    .keep {
+        background-color: rgba(255, 255, 255, 0.12);
+    }
+
+    .confirm {
+        background-color: var(--danger-accent-color);
+
+        &:hover {
+            outline-color: var(--danger-accent-color);
+        }
+    }
+}

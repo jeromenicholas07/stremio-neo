@@ -1,9 +1,9 @@
 """What happens to the picture before and after the AI, on the graphics card.
 
-Before: the corrections AI Enhance makes live (src/services/enhance/shader.js and
-veil.js), so a remastered film has the same colors and the same dark nights: the light
-held steady, a tilted screen straightened, the grey veil taken off scene by scene, the
-film's color correction. The numbers come from the same study of the copy.
+Before: what a filmed screen needs so that its colors are the film's and its nights are
+dark: the light held steady, a tilted screen straightened, the grey veil taken off scene
+by scene (as in veil.js), the film's color correction. The numbers come from the study
+of the copy (study.js).
 
 After: the film's own detail goes back in where the copy shows it well enough.
 
@@ -93,7 +93,7 @@ LEAST_GAIN = 0.2
 SMALLEST = 1e-5
 DARKEST = 0.02
 CELLS = (36, 64)
-FOLLOW_SCENE = 0.08  # shader.js from here on
+FOLLOW_SCENE = 0.08
 CUT = 0.22
 CORE = 2.0
 LEAST_NOISE = 0.004
@@ -109,7 +109,7 @@ def smoothstep(low, high, x):
 
 
 def onto(corners):
-    """The flat map that lays the unit square on four corners (shader.js, `onto`)."""
+    """The flat map that lays the unit square on four corners."""
     (x0, y0), (x1, y1), (x2, y2), (x3, y3) = corners
     dx, dy = x0 - x1 + x2 - x3, y0 - y1 + y2 - y3
     over = (x1 - x2) * (y3 - y2) - (x3 - x2) * (y1 - y2)

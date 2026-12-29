@@ -1,0 +1,23 @@
+.progress-bar {
+    height: 0.3rem;
+    border-radius: 0.3rem;
+    overflow: hidden;
+    background-color: rgba(255, 255, 255, 0.14);
+
+    .fill {
+        height: 100%;
+        border-radius: 0.3rem;
+        background-color: var(--primary-foreground-color);
+        transition: width 0.4s linear;
+    }
+
+    &.accent .fill {
+        background-color: var(--enhance-color-light);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .progress-bar .fill {
+        transition: none;
+    }
+}

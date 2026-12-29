@@ -29,7 +29,6 @@ const useAudioTrackRecovery = require('./useAudioTrackRecovery');
 const useSubtitleSync = require('./useSubtitleSync');
 const { chooseSubtitles, hasOpened } = require('./subtitleChoice');
 const useSkipSegments = require('./useSkipSegments');
-const useEnhance = require('./useEnhance');
 const useDownloadsReport = require('./useDownloadsReport');
 const createPlayerShellTransport = require('stremio/services/Shell/playerShellTransport');
 const SkipButton = require('./SkipButton');
@@ -450,25 +449,6 @@ const Player = ({ urlParams, queryParams }) => {
         streamingServerUrl: streamingServer.baseUrl || CONSTANTS.DEFAULT_STREAMING_SERVER_URL,
         onSeek: onSeekRequested,
         onSpeed: onPlaybackSpeedChanged,
-    });
-
-    const enhance = useEnhance({
-        shell: services.shell,
-        windows: platform.name === 'windows',
-        title: {
-            type: player.selected?.streamRequest?.path?.type || player.selected?.metaRequest?.path?.type,
-            metaId: player.metaItem?.type === 'Ready' ? player.metaItem.content.id : (player.selected?.metaRequest?.path?.id || null),
-            videoId: player.selected?.streamRequest?.path?.id,
-            name: player.metaItem?.type === 'Ready' ? player.metaItem.content.name : undefined,
-            poster: player.metaItem?.type === 'Ready' ? player.metaItem.content.poster : undefined,
-            season: player.seriesInfo?.season,
-            episode: player.seriesInfo?.episode,
-        },
-        stream: player.stream?.type === 'Ready' ? player.stream.content : null,
-        streamingServerUrl: streamingServer.baseUrl || CONSTANTS.DEFAULT_STREAMING_SERVER_URL,
-        time: video.state.time,
-        duration: video.state.duration,
-        onReady: () => toast.show({ type: 'success', title: 'AI Enhance', message: 'Adjusted to this copy.', timeout: 4000 }),
     });
 
     const onSubtitlesSizeChanged = React.useCallback((size) => {
@@ -1139,7 +1119,6 @@ const Player = ({ urlParams, queryParams }) => {
                 <OptionsMenu
                     className={classnames(styles['layer'], styles['menu-layer'])}
                     stream={player?.selected?.stream}
-                    enhance={enhance}
                     playbackDevices={playbackDevices}
                     extraSubtitlesTracks={video.state.extraSubtitlesTracks}
                     selectedExtraSubtitlesTrackId={video.state.selectedExtraSubtitlesTrackId}
@@ -1190,7 +1169,6 @@ const Player = ({ urlParams, queryParams }) => {
                 onToggleAudioMenu={toggleAudioMenu}
                 onToggleSpeedMenu={toggleSpeedMenu}
                 onToggleStatisticsMenu={toggleStatisticsMenu}
-                enhance={enhance}
                 onToggleSideDrawer={toggleSideDrawer}
                 onToggleOrientation={platform.isMobile ? toggleOrientation : undefined}
                 orientationLocked={orientationLocked}
@@ -1303,7 +1281,6 @@ const Player = ({ urlParams, queryParams }) => {
                     <OptionsMenu
                         className={classnames(styles['layer'], styles['menu-layer'])}
                         stream={player.selected.stream}
-                        enhance={enhance}
                         playbackDevices={playbackDevices}
                         extraSubtitlesTracks={video.state.extraSubtitlesTracks}
                         selectedExtraSubtitlesTrackId={video.state.selectedExtraSubtitlesTrackId}

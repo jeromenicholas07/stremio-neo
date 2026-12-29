@@ -23,6 +23,12 @@ const LEGACY_KEYS_EXACT = [
     'stremio_not_interested',
     'stremio_ratings',
     'stremio_dismissed_names',
+    // The filter that AI Enhance used while a film played.
+    'neo_enhance_titles',
+    'neo_enhance_studies',
+    'neo_enhance_files',
+    'neo_enhance_choices',
+    'neo_enhance_queue',
 ];
 
 // Key prefixes from older builds (superseded by a *_v2 prefix).

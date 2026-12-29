@@ -26,6 +26,8 @@ describe('pruneStorage', () => {
             'incognito_search_cache_v1': big(150),
             'tmdb_persist_cache_v1': big(800),
             'stremio_watchlist': big(10),
+            'neo_enhance_titles': '["tt1"]',
+            'neo_enhance_studies': big(20),
             'incognito_custom_row_cache_v2:rowA': big(400),
             'trakt_response_cache_v1': big(300),
             'library_recent': big(115),
@@ -41,6 +43,8 @@ describe('pruneStorage', () => {
         expect(ls.getItem('incognito_search_cache_v1')).toBeNull();
         expect(ls.getItem('tmdb_persist_cache_v1')).toBeNull();
         expect(ls.getItem('stremio_watchlist')).toBeNull();
+        expect(ls.getItem('neo_enhance_titles')).toBeNull();
+        expect(ls.getItem('neo_enhance_studies')).toBeNull();
         // Active caches + core kept (total now well under budget).
         expect(ls.getItem('incognito_custom_row_cache_v2:rowA')).not.toBeNull();
         expect(ls.getItem('trakt_response_cache_v1')).not.toBeNull();

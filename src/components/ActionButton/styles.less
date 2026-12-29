@@ -1,0 +1,29 @@
+.action-button {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.6rem;
+    height: 2.6rem;
+    border-radius: 50%;
+    color: var(--primary-foreground-color);
+    opacity: 0.7;
+
+    &:hover,
+    &:focus {
+        background-color: var(--overlay-color);
+        opacity: 1;
+    }
+
+    &.accent {
+        color: var(--enhance-color-light);
+        opacity: 1;
+    }
+
+    .icon {
+        flex: none;
+        width: 1.25rem;
+        height: 1.25rem;
+        color: inherit;
+    }
+}

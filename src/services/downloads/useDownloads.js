@@ -18,6 +18,19 @@ function useDownload(type, videoId) {
     return React.useSyncExternalStore(client.subscribe, () => client.find(type, videoId));
 }
 
+/**
+ * What there is to play of a film or an episode on this PC, or null: `{ id,
+ * play }`. The download itself is a new one with every second of progress; this
+ * stays the same until something else plays.
+ */
+function usePlayable(type, videoId) {
+    const text = React.useSyncExternalStore(client.subscribe, () => {
+        const item = client.find(type, videoId);
+        return item !== null && item.play ? JSON.stringify({ id: item.id, type: item.type, metaId: item.metaId, videoId: item.videoId, play: item.play }) : null;
+    });
+    return React.useMemo(() => (text !== null ? JSON.parse(text) : null), [text]);
+}
+
 // How far the automatic downloads are, from the keeper: { wanted, videoIds,
 // noStream, leftOut }, or null while they are off or there is nothing to download.
 let automatic = null;
@@ -40,4 +53,4 @@ function useDownloadsReady() {
     return React.useSyncExternalStore(client.subscribe, () => client.get().phase === 'ready');
 }
 
-module.exports = { useDownloads, useDownload, useDownloadsReady, useAutoStatus, setAutoStatus };
+module.exports = { useDownloads, useDownload, usePlayable, useDownloadsReady, useAutoStatus, setAutoStatus };

@@ -10,7 +10,7 @@ const { Button, Image, MultiselectMenu, AutoPickEditor, Toggle } = require('stre
 const { useServices } = require('stremio/services');
 const Stream = require('./Stream');
 const styles = require('./styles');
-const { usePlatform, useProfile, useStreamingServer, useToast } = require('stremio/common');
+const { usePlatform, useProfile, useStreamingServer } = require('stremio/common');
 const {
     clearAutoPickFailures,
     clearAutoPickFailure,
@@ -41,14 +41,12 @@ const {
     recordCopyrightCheckRun,
     setCopyrightCheckManual,
 } = require('stremio/common/copyrightCheckHistory');
-const { useDownload, useDownloadsReady, downloads, playerLink, failureKey, isDownloadable, formatBytes } = require('stremio/services/downloads');
-const { enhanceQueue, useEnhanceCopies, useEnhanced, playRequest, usePlayRequest } = require('stremio/services/enhance');
-const { canEnhance } = require('stremio/services/enhance/copies');
-const { setEnhanced, studyKeyOf } = require('stremio/services/enhance/settings');
-const { useRemasterActions, secondsOf, isRemastered } = require('stremio/services/remaster');
+const { usePlayable, useDownloadsReady, downloads, playerLink, failureKey, isDownloadable } = require('stremio/services/downloads');
+const { secondsOf } = require('stremio/services/remaster');
 const { default: SeasonEpisodePicker } = require('../EpisodePicker');
 const useStartDownload = require('../useStartDownload');
 const EnhanceCard = require('./EnhanceCard');
+const OwnCopies = require('./OwnCopies');
 
 const ALL_ADDONS_KEY = 'ALL';
 
@@ -72,7 +70,7 @@ function isPlaybackOrStreamsHash(hash) {
 // no state, and auto-picks normally.
 const AUTOPICK_PLAYED_STATE_KEY = 'autoPickPlayed';
 
-// A stream started by hand, or the Play of AI Enhance, was quicker.
+// A stream started by hand was quicker.
 const isInPlayer = () => /^#\/player\//.test(window.location.hash);
 
 function hasAutoPickPlayedFromHistoryEntry() {
@@ -95,12 +93,11 @@ function markAutoPickPlayedFromHistoryEntry() {
 // `privateMode` (the Incognito tab): streams don't come from stremio-core, so
 // nothing about them is reported to core — no StreamClicked analytics and no
 // MarkVideoAsWatched. Nothing is offered for download there either.
-// `enhanceTitle`: the title as AI Enhance's queue wants it, where that is there.
-const StreamsList = ({ className, video, type, metaId, videoId, metaName, releaseInfo, metaLoading, isResumeVideo, onEpisodeSearch, queryParams, privateMode, enhanceTitle = null, runtime, ...props }) => {
+// `enhancing`: AI Enhance's card is open.
+const StreamsList = ({ className, video, type, metaId, videoId, metaName, releaseInfo, metaLoading, isResumeVideo, onEpisodeSearch, queryParams, privateMode, enhancing = false, onEnhanceClose, runtime, ...props }) => {
     const { t } = useTranslation();
     const { core } = useServices();
     const platform = usePlatform();
-    const toast = useToast();
     const profile = useProfile();
     const streamingServer = useStreamingServer();
     const routeFocused = useRouteFocused();
@@ -326,58 +323,30 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
         { id: videoId, season: video?.season, episode: video?.episode, title: typeof video?.season === 'number' ? video.title : null },
         { ...stream, addon: { id: stream.addonId, name: stream.addonName } }
     ), [startDownload, videoId, video]);
-    // A finished copy on this PC, with its player link.
-    const download = useDownload(type, privateMode ? null : videoId);
+    // What Auto-Pick plays from this PC: the film enhanced, or else as it was
+    // downloaded, with its player link.
+    const playable = usePlayable(type, privateMode ? null : videoId);
     const [downloadedCopy, setDownloadedCopy] = React.useState(null);
     React.useEffect(() => {
-        if (download === null || download.play === null) {
+        if (playable === null) {
             setDownloadedCopy(null);
             return undefined;
         }
         let cancelled = false;
-        playerLink(download, downloads.get().state.offlineUrl).then((player) => {
-            if (!cancelled) setDownloadedCopy({ key: failureKey(download), size: isRemastered(download) ? download.remaster.size : download.size, deepLinks: { player } });
+        playerLink(playable, downloads.get().state.offlineUrl).then((player) => {
+            if (!cancelled) setDownloadedCopy({ key: failureKey(playable), enhanced: playable.play.name !== 'Downloaded', deepLinks: { player } });
         }, () => { /* the list below still works */ });
         return () => { cancelled = true; };
-    }, [download]);
+    }, [playable]);
+    const onOwnCopyClick = React.useCallback(() => onManualStreamClick({}), [onManualStreamClick]);
 
-    // ─── AI Enhance ───
-    const enhanceId = enhanceTitle !== null ? videoId : null;
-    const enhanceMetaId = enhanceTitle !== null ? enhanceTitle.metaId : null;
-    const enhanceOn = useEnhanced(enhanceMetaId);
-    const enhanceCopies = useEnhanceCopies(type, enhanceId);
-    const enhancePlayAsked = usePlayRequest(type, enhanceId);
-    const onEnhance = React.useCallback((stream) => {
-        enhanceQueue.choose(enhanceTitle, stream);
-        setEnhanced(enhanceMetaId, true);
-    }, [enhanceTitle, enhanceMetaId]);
-    // The streams by the name the queue knows them under; the first of two that
-    // are the same file.
-    const streamsByCopy = React.useMemo(() => {
-        const byCopy = new Map();
-        if (enhanceTitle === null) return byCopy;
-        Object.values(streamsByAddon).forEach(({ streams }) => streams.forEach((stream) => {
-            const key = studyKeyOf(enhanceMetaId, stream);
-            if (!byCopy.has(key)) byCopy.set(key, stream);
-        }));
-        if (downloadedCopy !== null && download !== null && download.play !== null) byCopy.set(studyKeyOf(enhanceMetaId, download.play), downloadedCopy);
-        return byCopy;
-    }, [streamsByAddon, enhanceTitle, enhanceMetaId, downloadedCopy, download]);
-    // Remaster works on the film as it is on this PC: the copy the card is
-    // about is downloaded first, if nothing is yet.
-    const { start: startRemaster } = useRemasterActions();
-    const onRemaster = async (level, sound) => {
-        const settled = enhanceCopies.keys.map((key) => streamsByCopy.get(key)).find((stream) => stream && stream !== downloadedCopy);
-        const copy = settled || pickBestStream(autoPickStreams.filter(canEnhance), effectiveAutoPickSettings) || autoPickStreams.find(canEnhance);
-        const id = download !== null ? download.id : copy ? await onDownload(copy) : null;
-        if (id === null && !copy) toast.show({ type: 'error', title: 'No copy to remaster yet', message: 'Wait until streams are found, or choose one.', timeout: 5000 });
-        return id !== null && startRemaster(id, level, sound);
-    };
-    // Picked by hand, it goes before whatever Auto-Pick would choose. In a ref:
-    // picking one is no reason for Auto-Pick to start over.
-    const enhancePick = React.useRef({ key: null, stream: null });
-    const enhanceKey = enhanceOn && enhanceCopies.chosen && enhanceCopies.keys.length > 0 ? enhanceCopies.keys[0] : null;
-    enhancePick.current = { key: enhanceKey, stream: enhanceKey !== null ? streamsByCopy.get(enhanceKey) || null : null };
+    // Whoever opens AI Enhance is not here to have something start by itself.
+    const [wasEnhancing, setWasEnhancing] = React.useState(false);
+    React.useEffect(() => setWasEnhancing(false), [videoId]);
+    React.useEffect(() => {
+        if (enhancing) setWasEnhancing(true);
+    }, [enhancing]);
+    const autoPickHeld = enhancing || wasEnhancing;
 
     // ─── Available options detected from the actually-loaded streams ───
     const allReadyStreams = React.useMemo(() => {
@@ -455,6 +424,10 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
         return () => clearTimeout(cap);
     }, [countLoadingAddons, metaLoading, autoPickStreams.length, autoPickStateKey]);
     React.useEffect(() => {
+        if (autoPickHeld) {
+            setAutoPickInfo(null);
+            return;
+        }
         if (autoPickTriggered.current) return;
         // This history entry already sent the user to the player. Coming back
         // to it (back button, or the page re-rendering under the player) shows
@@ -468,12 +441,8 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
 
         // A copy on this PC goes before any stream and waits for no add-on,
         // unless it was just tried and failed. `playDownload`: the previous
-        // episode ended and this one is downloaded. Another copy picked for 4K
-        // Enhance goes before it, if the add-ons still have that one.
-        const { key: pickKey, stream: pick } = enhancePick.current;
-        const otherPicked = settings !== null && pickKey !== null && pick !== downloadedCopy
-            && (pick !== null ? !getAutoPickFailures(type, metaId, videoId).some(({ streamKey }) => streamKey === getStreamKey(pick)) : !autoPickReady);
-        if (downloadedCopy !== null && (settings || queryParams?.has('playDownload')) && !otherPicked) {
+        // episode ended and this one is downloaded.
+        if (downloadedCopy !== null && (settings || queryParams?.has('playDownload'))) {
             const failed = Boolean(retryToken) && getAutoPickFailures(type, metaId, videoId).some(({ streamKey }) => streamKey === downloadedCopy.key);
             if (!failed) {
                 autoPickTriggered.current = true;
@@ -533,7 +502,6 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
                 attempt,
                 blockedCount,
                 resumed: preferResume && isResumeStream(best),
-                own: best === enhancePick.current.stream,
                 qualityLabel: described.qualityLabel,
                 sourceLabel: described.sourceLabel,
             });
@@ -587,8 +555,7 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
             let recordedRun = false;
 
             while (!cancelled) {
-                const own = enhancePick.current.stream;
-                const best = own !== null && own !== downloadedCopy && !failedSet.has(getStreamKey(own)) ? own : pickBestStream(autoPickStreams, settings, {
+                const best = pickBestStream(autoPickStreams, settings, {
                     failedStreamKeys: Array.from(failedSet),
                     preferResume,
                     // iOS Safari can only play a subset of formats inline; prefer
@@ -684,44 +651,7 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
                 autoPickTriggered.current = false;
             }
         };
-    }, [autoPickSignature, autoPickReady, countLoadingAddons, autoPickStateKey, downloadedCopy]);
-
-    // "Play" was pressed for the enhanced copy, here or in Downloads. The links
-    // are only final once the details are here too (see the readiness gate).
-    const [enhanceWaited, setEnhanceWaited] = React.useState(false);
-    React.useEffect(() => {
-        if (!enhancePlayAsked) return undefined;
-        setEnhanceWaited(false);
-        const cap = setTimeout(() => setEnhanceWaited(true), AUTOPICK_MAX_WAIT_MS);
-        return () => clearTimeout(cap);
-    }, [enhancePlayAsked]);
-    // The copy Play was pressed for and that is not there; '' when there is none.
-    const [enhanceMissing, setEnhanceMissing] = React.useState(null);
-    React.useEffect(() => {
-        if (enhancePlayAsked) setEnhanceMissing(null);
-        if (!enhancePlayAsked || !routeFocused || enhanceTitle === null) return;
-        const settled = enhanceWaited || (countLoadingAddons === 0 && !metaLoading);
-        const { chosen, keys } = enhanceCopies;
-        const find = (key) => streamsByCopy.get(key) || null;
-        // What was remastered is better than anything done while it plays.
-        const own = isRemastered(download) && downloadedCopy !== null ? downloadedCopy : keys.length === 0 || (metaLoading && !enhanceWaited) ? null : find(keys[0]);
-        // Another one only when it is not the person's own pick that is gone.
-        const best = own || (settled && !chosen ?
-            keys.map(find).find((stream) => stream !== null) || pickBestStream(autoPickStreams.filter(canEnhance), effectiveAutoPickSettings) || autoPickStreams.find(canEnhance)
-            :
-            null);
-        if (best && best.deepLinks?.player) {
-            playRequest.clear();
-            autoPickTriggered.current = true;
-            clearAutoPickSelection(type, metaId, videoId);
-            markAutoPickPlayedFromHistoryEntry();
-            onManualStreamClick(best);
-            window.location = best.deepLinks.player;
-        } else if (settled) {
-            playRequest.clear();
-            setEnhanceMissing(keys[0] || '');
-        }
-    }, [enhancePlayAsked, enhanceWaited, routeFocused, enhanceTitle, enhanceCopies, streamsByCopy, countLoadingAddons, metaLoading, autoPickStreams, effectiveAutoPickSettings, onManualStreamClick, download, downloadedCopy]);
+    }, [autoPickSignature, autoPickReady, countLoadingAddons, autoPickStateKey, downloadedCopy, autoPickHeld]);
 
     const handleEpisodePicker = React.useCallback((season, episode) => {
         onEpisodeSearch(season, episode);
@@ -928,9 +858,9 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
                                     <span className={styles['autopick-title']}>
                                         {
                                             autoPickInfo.downloaded ?
-                                                isRemastered(download) ? 'Playing the remastered film' : 'Playing the downloaded copy'
+                                                downloadedCopy !== null && downloadedCopy.enhanced ? 'Playing the enhanced film' : 'Playing the downloaded copy'
                                                 :
-                                                [autoPickInfo.own ? 'Playing your choice for AI Enhance' : autoPickInfo.resumed ? 'Resuming last played' : `Playing #${autoPickInfo.attempt}`, autoPickInfo.qualityLabel, autoPickInfo.sourceLabel].join(' \u00b7 ')
+                                                [autoPickInfo.resumed ? 'Resuming last played' : `Playing #${autoPickInfo.attempt}`, autoPickInfo.qualityLabel, autoPickInfo.sourceLabel].join(' \u00b7 ')
                                         }
                                     </span>
                                     {
@@ -960,7 +890,7 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
                                     </span>
                                 </div>
                                 :
-                                retryToken && retryReason ?
+                                retryToken && retryReason && !autoPickHeld ?
                                     <div className={styles['autopick-banner']}>
                                         <span className={styles['autopick-spinner']} />
                                         <span className={styles['autopick-text']}>
@@ -973,7 +903,7 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
                                         </span>
                                     </div>
                                     :
-                                    effectiveAutoPickSettings.enabled &&
+                                    effectiveAutoPickSettings.enabled && !autoPickHeld &&
                                 countLoadingAddons > 0 ?
                                         <div className={classnames(styles['autopick-banner'], styles['autopick-banner-waiting'])}>
                                             <span className={styles['autopick-spinner']} />
@@ -990,99 +920,79 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
                                         null
             }
             {
-                enhanceTitle !== null && enhanceOn ?
-                    <EnhanceCard
-                        title={enhanceTitle}
-                        starting={enhancePlayAsked}
-                        missing={enhanceMissing !== null && enhanceMissing === (enhanceCopies.keys[0] || '')}
-                        seconds={secondsOf(runtime)}
-                        download={download}
-                        onRemaster={onRemaster}
-                    />
+                filteredStreams.length > 0 && countLoadingAddons > 0 ?
+                    <div className={styles['addons-loading-container']}>
+                        <div className={styles['addons-loading']}>
+                            {countLoadingAddons} {t('MOBILE_ADDONS_LOADING')}
+                        </div>
+                        <span className={styles['addons-loading-bar']}></span>
+                    </div>
                     :
                     null
             }
-            {
-                downloadedCopy !== null ?
-                    <div className={styles['downloaded-copy']}>
-                        <Stream
-                            className={enhanceTitle !== null && enhanceOn ? 'full-names' : undefined}
+            <div className={styles['streams-container']} ref={streamsContainerRef}>
+                {
+                    enhancing ?
+                        <EnhanceCard
+                            type={type}
                             videoId={videoId}
-                            videoReleased={video?.released}
-                            addonName={'Downloaded'}
-                            name={isRemastered(download) ? 'Remastered' : 'Downloaded'}
-                            description={`On this PC \u00b7 ${formatBytes(downloadedCopy.size)}\nPlays without internet`}
-                            deepLinks={downloadedCopy.deepLinks}
-                            stream={download?.play}
-                            enhanceTitle={enhanceTitle !== null && enhanceOn && download?.play ? enhanceTitle : undefined}
-                            onEnhance={enhanceTitle !== null && download?.play ? onEnhance : undefined}
-                            onClick={() => onManualStreamClick(downloadedCopy)}
+                            seconds={secondsOf(runtime)}
+                            streams={allReadyStreams}
+                            settings={effectiveAutoPickSettings}
+                            onDownload={onDownload}
+                            onClose={onEnhanceClose}
                         />
-                    </div>
-                    :
-                    null
-            }
-            {
-                props.streams.length === 0 ?
-                    <div className={styles['message-container']}>
-                        {
-                            type === 'series' ?
-                                <SeasonEpisodePicker className={styles['search']} onSubmit={handleEpisodePicker} />
-                                : null
-                        }
-                        <Image className={styles['image']} src={require('/assets/images/empty.png')} alt={' '} />
-                        <div className={styles['label']}>{t('ERR_NO_ADDONS_FOR_STREAMS')}</div>
-                    </div>
-                    :
-                    props.streams.every((streams) => streams.content.type === 'Err') ?
+                        :
+                        null
+                }
+                {privateMode ? null : <OwnCopies type={type} videoId={videoId} onPlay={onOwnCopyClick} />}
+                {
+                    props.streams.length === 0 ?
                         <div className={styles['message-container']}>
                             {
                                 type === 'series' ?
                                     <SeasonEpisodePicker className={styles['search']} onSubmit={handleEpisodePicker} />
                                     : null
                             }
-                            {
-                                video?.upcoming ?
-                                    <div className={styles['label']}>{t('UPCOMING')}...</div>
-                                    : null
-                            }
                             <Image className={styles['image']} src={require('/assets/images/empty.png')} alt={' '} />
-                            <div className={styles['label']}>{t('NO_STREAM')}</div>
-                            {
-                                showInstallAddonsButton ?
-                                    <Button className={styles['install-button-container']} title={t('ADDON_CATALOGUE_MORE')} href={'#/addons'}>
-                                        <Icon className={styles['icon']} name={'addons'} />
-                                        <div className={styles['label']}>{t('ADDON_CATALOGUE_MORE')}</div>
-                                    </Button>
-                                    :
-                                    null
-                            }
+                            <div className={styles['label']}>{t('ERR_NO_ADDONS_FOR_STREAMS')}</div>
                         </div>
                         :
-                        filteredStreams.length === 0 ?
-                            <div className={styles['streams-container']}>
-                                <Stream.Placeholder />
-                                <Stream.Placeholder />
-                            </div>
-                            :
-                            <React.Fragment>
+                        props.streams.every((streams) => streams.content.type === 'Err') ?
+                            <div className={styles['message-container']}>
                                 {
-                                    countLoadingAddons > 0 ?
-                                        <div className={styles['addons-loading-container']}>
-                                            <div className={styles['addons-loading']}>
-                                                {countLoadingAddons} {t('MOBILE_ADDONS_LOADING')}
-                                            </div>
-                                            <span className={styles['addons-loading-bar']}></span>
-                                        </div>
+                                    type === 'series' ?
+                                        <SeasonEpisodePicker className={styles['search']} onSubmit={handleEpisodePicker} />
+                                        : null
+                                }
+                                {
+                                    video?.upcoming ?
+                                        <div className={styles['label']}>{t('UPCOMING')}...</div>
+                                        : null
+                                }
+                                <Image className={styles['image']} src={require('/assets/images/empty.png')} alt={' '} />
+                                <div className={styles['label']}>{t('NO_STREAM')}</div>
+                                {
+                                    showInstallAddonsButton ?
+                                        <Button className={styles['install-button-container']} title={t('ADDON_CATALOGUE_MORE')} href={'#/addons'}>
+                                            <Icon className={styles['icon']} name={'addons'} />
+                                            <div className={styles['label']}>{t('ADDON_CATALOGUE_MORE')}</div>
+                                        </Button>
                                         :
                                         null
                                 }
-                                <div className={styles['streams-container']} ref={streamsContainerRef}>
+                            </div>
+                            :
+                            filteredStreams.length === 0 ?
+                                <React.Fragment>
+                                    <Stream.Placeholder />
+                                    <Stream.Placeholder />
+                                </React.Fragment>
+                                :
+                                <React.Fragment>
                                     {filteredStreams.map((stream, index) => (
                                         <Stream
                                             key={index}
-                                            // To pick a copy by its name, that has to be readable.
-                                            className={enhanceTitle !== null && enhanceOn ? 'full-names' : undefined}
                                             videoId={privateMode ? undefined : video?.id}
                                             videoReleased={video?.released}
                                             addonName={stream.addonName}
@@ -1093,8 +1003,6 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
                                             deepLinks={stream.deepLinks}
                                             type={type}
                                             stream={stream}
-                                            enhanceTitle={enhanceTitle !== null && enhanceOn && canEnhance(stream) ? enhanceTitle : undefined}
-                                            onEnhance={enhanceTitle !== null && canEnhance(stream) ? onEnhance : undefined}
                                             onDownload={canDownload && isDownloadable(stream) ? onDownload : undefined}
                                             onClick={() => onManualStreamClick(stream)}
                                         />
@@ -1108,9 +1016,9 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
                                             :
                                             null
                                     }
-                                </div>
-                            </React.Fragment>
-            }
+                                </React.Fragment>
+                }
+            </div>
         </div>
     );
 };
@@ -1129,7 +1037,8 @@ StreamsList.propTypes = {
     onEpisodeSearch: PropTypes.func,
     queryParams: PropTypes.instanceOf(URLSearchParams),
     privateMode: PropTypes.bool,
-    enhanceTitle: PropTypes.object,
+    enhancing: PropTypes.bool,
+    onEnhanceClose: PropTypes.func,
     runtime: PropTypes.string,
 };
 

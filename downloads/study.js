@@ -1,18 +1,13 @@
-// Remaster: what kind of copy a downloaded film is, before the AI starts on it.
-// The same look AI Enhance takes at a copy in the page, with the same code
-// (src/services/enhance), from the file on this PC. Also what the worker needs
-// to know about the video itself: its rate, its colors, its black bars.
+// What kind of copy a downloaded film is, before the AI starts on it: its colors
+// (grade.js), how soft it is and where the cinema's screen sits in it (look.js),
+// from samples across the whole film. Also what the worker needs to know about
+// the video itself: its rate, its size, its black bars.
 
 const { spawn } = require('child_process');
 const fsp = require('fs/promises');
 
-// Beside this file once the launcher has written them out, in the page's
-// sources until then.
-const shared = (name) => {
-    try { return require(`./${name}`); } catch { return require(`../src/services/enhance/${name}`); }
-};
-const { fitGrade } = shared('grade');
-const { measure } = shared('look');
+const { fitGrade } = require('./grade');
+const { measure } = require('./look');
 
 const SAMPLES = 24;
 const FROM = 0.03;
@@ -27,8 +22,8 @@ const NEWER_CODEC_WORTH = 1.6;
 const PROBE_MS = 60000;
 const PICTURE_MS = 60000;
 
-// The AI smooths noise away itself: before it, only a third of what the live
-// filter does. More, and there was less true detail in what came out.
+// The AI smooths noise away itself: before it, only a third of what a filter
+// alone would need. More, and there was less true detail in what came out.
 const SOFTEN = 0.35;
 // The picture is worked on at this size, whatever its shape.
 const WIDTH = 1920;

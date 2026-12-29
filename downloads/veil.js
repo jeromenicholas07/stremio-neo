@@ -2,7 +2,7 @@
 // not quite dark, light spills over the screen, and a camera turns itself up
 // when a scene gets dark, which lifts all of that with it: a night scene comes
 // out as grey as a day one. So it differs from scene to scene, and is taken
-// off frame by frame while the film plays (shader.js); here is the same sum
+// off frame by frame (ai/picture.py); here is the same sum
 // for the pictures of the study, to fit the rest of the colors on.
 //
 // It was added as light, but cameras bend the dark each in their own way: taken

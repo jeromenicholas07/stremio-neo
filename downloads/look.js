@@ -1,6 +1,6 @@
 // What kind of copy this is, from full-size pictures across the film: how
 // soft it is, and where the cinema's screen sits in it. The cleaning and
-// sharpening follow from it (shader.js), so a good copy is left alone and a
+// sharpening follow from it (ai/picture.py), so a good copy is left alone and a
 // very soft one gets more help.
 
 const luma = (data, at) => (0.2126 * data[at] + 0.7152 * data[at + 1] + 0.0722 * data[at + 2]) / 255;
@@ -205,4 +205,4 @@ function measure({ width, height, bitrate = null, details, wholes }) {
     return { width, height, softness, need, rough: clamp((ENOUGH_BITS - bits) / (ENOUGH_BITS - FEW_BITS), 0, 1), screen };
 }
 
-module.exports = { measure, measureSoftness, findScreen, scaleFor };
+module.exports = { measure, measureSoftness, findScreen };
