@@ -283,7 +283,8 @@ class Remaster {
 
     ready(level) { return this.setup.has(PART[level]); }
 
-    isAt(item) { return this.job !== null && this.job.item === item; }
+    /** Whether it is being worked on. A finished one is not, though its job may still be ending. */
+    isAt(item) { return this.job !== null && this.job.item === item && item.remaster !== null && item.remaster.status !== 'done'; }
 
     canRun(remaster) {
         const part = partFor(remaster);
@@ -667,7 +668,9 @@ class Remaster {
         const { level, sound, status, reason, done, total, size, made } = remaster;
         const job = this.job && this.job.item === item ? this.job : null;
         return {
-            level, sound, status, reason, size,
+            level, sound, status, size,
+            // One asked for while something plays hasn't begun, so nothing stopped it.
+            reason: status === 'waiting' && reason === null && this.engine.now() < this.quietUntil ? 'watching' : reason,
             // Finished: it can be played, also while its sound is changed.
             ready: made !== null,
             soundPercent: job && job.sound >= 0 ? job.sound : null,

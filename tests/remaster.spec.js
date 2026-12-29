@@ -435,6 +435,18 @@ describe('a remaster', () => {
         expect(now(engine).secondsLeft).toBe(120);
         engine.setPlaying({ streaming: true });
         await until(() => now(engine).reason === 'watching', 'stepped aside');
+        // Asked for another one now, that says why it doesn't begin, too.
+        await engine.remaster.cancel(engine.find(ID));
+        await engine.remaster.request(engine.find(ID), 'quick');
+        expect(now(engine)).toMatchObject({ status: 'waiting', reason: 'watching' });
+        await engine.remaster.cancel(engine.find(ID));
+        seen.length = 0;
+        engine.setPlaying({});
+        skew += 120000;
+        await engine.remaster.request(engine.find(ID), 'standard');
+        await until(() => now(engine).percent === 25, 'a quarter again');
+        engine.setPlaying({ streaming: true });
+        await until(() => now(engine).reason === 'watching', 'stepped aside again');
         const job = fs.readFileSync(seen[0], 'utf8');
         engine.tick();
         expect(seen).toHaveLength(1);
@@ -546,6 +558,19 @@ describe('a remaster', () => {
         await until(() => now(engine).status === 'done', 'done');
         fs.unlinkSync(made());
         await engine.checkFiles();
+        expect(now(engine)).toBe(null);
+    });
+
+    test('deleted at the very moment it is finished, too', async () => {
+        const engine = await makeEngine({ guard: finishes });
+        await engine.remaster.request(engine.find(ID), 'standard');
+        const { job } = engine.remaster;
+        await until(() => now(engine).status === 'done', 'done');
+        // Its job is still ending.
+        engine.remaster.job = job;
+        fs.unlinkSync(made());
+        await engine.checkFiles();
+        engine.remaster.job = null;
         expect(now(engine)).toBe(null);
     });
 

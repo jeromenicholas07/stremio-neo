@@ -928,7 +928,7 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
                                     <span className={styles['autopick-title']}>
                                         {
                                             autoPickInfo.downloaded ?
-                                                'Playing the downloaded copy'
+                                                isRemastered(download) ? 'Playing the remastered film' : 'Playing the downloaded copy'
                                                 :
                                                 [autoPickInfo.own ? 'Playing your choice for AI Enhance' : autoPickInfo.resumed ? 'Resuming last played' : `Playing #${autoPickInfo.attempt}`, autoPickInfo.qualityLabel, autoPickInfo.sourceLabel].join(' \u00b7 ')
                                         }

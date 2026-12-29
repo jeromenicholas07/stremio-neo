@@ -111,13 +111,13 @@ What you see while it plays is made by filters, so it can only do so much. **Rem
 
 | Level | A 1.5-hour film on an RTX 5070 Ti | |
 |---|---|---|
-| Quick | about 1.5 h | Clean and steady, with less fine detail |
-| **Standard** | about 2.5 h | Natural faces and fabric, close to the copy |
-| Best | 4.5 to 6 h | The AI adds lifelike skin, hair and fabric. It draws every frame where things move fast, fewer in calm scenes |
+| Quick | 1.5 to 2 h | Clean and steady, with less fine detail |
+| **Standard** | 2 to 3 h | Natural faces and fabric, close to the copy |
+| Best | 5 to 7 h | The AI adds lifelike skin, hair and fabric. It draws every frame where things move fast, fewer in calm scenes |
 | Ultra | 9 to 12 h | The same for every single frame. Steadiest in fast action |
 
 - **The sound, too:** switch on **Clean up the sound** for a recording from a cinema (it already is when the file's name says it's one). Hall echo, hiss and audience noise go, voices get clearer, and thin sound gets its highs and lows back. It takes about 8 minutes for a 1.5-hour film. The original sound stays as a second track, which you can pick in the player.
-- **What it needs:** Windows and an NVIDIA RTX card with 8 GB or more. The first time, Neo downloads what the level you pick needs, once: about 13 GB for Quick and Standard, about 9 GB for Best and Ultra. Then it tries them for a few seconds, so the times you see are for your PC.
+- **What it needs:** Windows and an NVIDIA RTX card with 8 GB or more. The first time, Neo downloads what the level you pick needs, once: about 14 GB for Quick and Standard, about 10 GB for Best and Ultra. Then it tries them for a few seconds, so the times you see are for your PC.
 - **How it goes:** the film is downloaded first, then remastered. **Downloads** shows how far it is and how long it still takes, with pause and cancel. Closing Neo leaves it running, with an icon by the clock; after a restart it carries on where it was.
 - **Your PC stays yours:** it runs behind everything else, on half of the processor, and only starts when there's enough free memory, always leaving some for other programs. It steps aside while you watch something, while a game or anything else is full screen, on battery, and when the graphics card gets hot, then goes on by itself. With plenty of free memory it works faster; when it says it's waiting for memory, close a few apps. While it works, the PC doesn't go to sleep.
 - **What it can't do:** what a copy barely shows, the AI has to guess. With Best and Ultra it guesses boldly: a small or blurry face can come out a little different, a plain cloth can get a texture, and tiny things flying past can vanish. Unreadable text stays unreadable. Logos and subtitles printed into a copy stay. HDR copies are left as they are.

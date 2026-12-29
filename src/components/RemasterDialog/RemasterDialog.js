@@ -22,8 +22,8 @@ const RemasterDialog = ({ name, type, seconds, engine, remaster, cinema, downloa
     const [starting, setStarting] = React.useState(false);
     const unfit = unfitText(engine.unfit);
     const known = engine.speeds !== null;
-    // Another level begins from the start.
-    const lost = !remaster || level === current ? null : remaster.ready ?
+    // Another level begins from the start; of a finished film, the sound can be changed alone.
+    const effect = !remaster ? null : level === current ? (remaster.ready && sound !== currentSound ? 'Only the sound is changed. That takes a few minutes, and the film can be played meanwhile.' : null) : remaster.ready ?
         `This replaces the film remastered at ${levelName(current)}. Until it’s done, Play uses the copy as it was.`
         :
         remaster.percent > 0 ? `This starts over: the ${remaster.percent}% done at ${levelName(current)} are lost.` : null;
@@ -91,7 +91,7 @@ const RemasterDialog = ({ name, type, seconds, engine, remaster, cinema, downloa
                             <span className={styles['time']}>{`+ ${aboutText(estimateSound({ seconds, type }, engine.speeds)).replace('about ', '')}`}</span>
                         </Toggle>
                         <ul className={styles['facts']}>
-                            {lost !== null ? <li className={styles['lost']}>{lost}</li> : null}
+                            {effect !== null ? <li className={styles['effect']}>{effect}</li> : null}
                             {downloaded ? null : <li>The film is downloaded to this PC first.</li>}
                             {
                                 engine.setup.needs[level] > 0 ?

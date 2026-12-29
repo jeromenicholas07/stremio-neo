@@ -479,15 +479,15 @@ const Downloads = () => {
                         title={deleting.length > 1 ? `Delete ${deleting.length} downloads of ${deleting[0].name}?` : `Delete ${[deleting[0].name, episodeLabel(deleting[0])].filter(Boolean).join(' ')}?`}
                         buttons={[
                             { label: 'Keep', className: styles['keep'], props: { onClick: () => setDeleting(null) } },
-                            ...(onlyRemaster ? [{ label: 'Only the remaster', className: styles['keep'], props: { onClick: () => { setDeleting(null); onAct(deleting[0], 'remaster-remove'); } } }] : []),
+                            ...(onlyRemaster ? [{ label: 'Remaster only', className: styles['keep'], props: { onClick: () => { setDeleting(null); onAct(deleting[0], 'remaster-remove'); } } }] : []),
                             { label: onlyRemaster ? 'Delete both' : 'Delete', props: { onClick: () => deleteNow(deleting) } },
                         ]}
                         onCloseRequest={() => setDeleting(null)}
                     >
                         <div className={styles['dialog-text']}>
-                            {`This removes ${formatBytes(deleting.reduce((total, item) => total + item.received + (isRemastered(item) ? item.remaster.size : 0), 0))} from this PC${deleting.some(isRemastered) ? ', with what was remastered' : ''}. You can download it again later.`}
+                            {`This removes ${formatBytes(deleting.reduce((total, item) => total + item.received + (isRemastered(item) ? item.remaster.size : 0), 0))} from this PC${deleting.some(isRemastered) ? ', with what was remastered. The download can be had again, but remastering takes hours.' : '. You can download it again later.'}`}
                             {deleting.some((item) => item.remaster && hasWork(item.remaster)) ? ' The remaster under way is cancelled.' : null}
-                            {onlyRemaster ? ` The remastered film alone takes ${formatBytes(deleting[0].remaster.size)}.` : null}
+                            {onlyRemaster ? ` The remaster alone takes ${formatBytes(deleting[0].remaster.size)}.` : null}
                         </div>
                     </ModalDialog>
                     :
