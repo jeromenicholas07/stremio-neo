@@ -54,6 +54,7 @@ OWN = 0.6  # GB on the card that a program using it takes before anything else
 HOT = 84
 FULL_SCREEN = (2, 3, 4)  # an app over the whole screen, a game, a presentation
 FULL_SCREEN_FOR = 5  # seconds; a video opened for a moment is no reason to stop
+GRACE = 2.5  # seconds for the AI to end by itself; cut off while the card works for it, Windows notes a fault of the card
 
 
 def reserves(ram, allowance, card):
@@ -186,6 +187,10 @@ class Limits(ctypes.Structure):
     _fields_ = [("basic", BasicLimits), ("io", ctypes.c_uint64 * 6), ("process_memory", ctypes.c_size_t), ("job_memory", ctypes.c_size_t), ("peak_process", ctypes.c_size_t), ("peak_job", ctypes.c_size_t)]
 
 
+class Counts(ctypes.Structure):
+    _fields_ = [("times", ctypes.c_int64 * 4), ("faults", ctypes.c_ulong), ("all", ctypes.c_ulong), ("running", ctypes.c_ulong), ("ended", ctypes.c_ulong)]
+
+
 MEMORY, ENDS_WITH_US, PRIORITY, CORES, QUIET_CRASH = 0x200, 0x2000, 0x20, 0x10, 0x400
 IDLE, SUSPENDED, NO_WINDOW = 0x40, 0x4, 0x08000000
 
@@ -210,13 +215,18 @@ class Box:
 
     def start(self, command, env):
         """Begins suspended: not one instruction runs outside the limits."""
-        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, creationflags=SUSPENDED | NO_WINDOW)
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, creationflags=SUSPENDED | NO_WINDOW)
         handle = ctypes.c_void_p(int(process._handle))
         if not self.kernel.AssignProcessToJobObject(self.job, handle):
             process.kill()
             raise OSError("limits")
         ctypes.WinDLL("ntdll").NtResumeProcess(handle)
         return process
+
+    def running(self):
+        counts = Counts()
+        self.kernel.QueryInformationJobObject(self.job, 1, ctypes.byref(counts), ctypes.sizeof(counts), None)
+        return counts.running
 
     def end(self):
         self.kernel.TerminateJobObject(self.job, 9)
@@ -328,6 +338,11 @@ def do(path):
             elif screen_since and time.time() - screen_since >= FULL_SCREEN_FOR:
                 why = "busy"
         if why:
+            # Told by closing the line to it. Memory has to be free at once.
+            worker.stdin.close()
+            until = time.time() + (0 if why == "memory" else GRACE)
+            while box.running() and time.time() < until:
+                time.sleep(0.05)
             box.end()
             worker.wait()
             break

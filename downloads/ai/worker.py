@@ -9,6 +9,7 @@ and a later start goes on from there. remaster.js joins them.
 What it says is one JSON object a line: {"at": frames done, "of": all, "fps": ...}.
 """
 
+import _thread
 import json
 import os
 import queue
@@ -431,6 +432,25 @@ def lowest_priority():
         pass
 
 
+def listen():
+    """Stops the work, wherever it is, once guard.py closes the line to this program."""
+    def wait():
+        sys.stdin.buffer.read()
+        _thread.interrupt_main()
+
+    threading.Thread(target=wait, daemon=True).start()
+
+
+def let_go():
+    """The card ends what it is at; cut off in the middle, Windows notes a fault of it."""
+    try:
+        torch = sys.modules["torch"]
+        if torch.cuda.is_initialized():
+            torch.cuda.synchronize()
+    except Exception:
+        pass  # not even begun
+
+
 def main():
     job = read_json(sys.argv[1], None)
     if not job:
@@ -467,6 +487,11 @@ def main():
 
 
 if __name__ == "__main__":
-    code = main()
+    listen()
+    try:
+        code = main()
+    except KeyboardInterrupt:
+        let_go()
+        code = 0
     sys.stdout.flush()
     os._exit(code)

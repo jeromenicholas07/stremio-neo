@@ -77,6 +77,10 @@ class Running(unittest.TestCase):
         # As it is, only with room for next to nothing.
         little = source.replace('"quick": relayed(4.9, 1.9)', '"quick": [({}, 0.1, 0, 0.4)]')
         self.assertNotEqual(source, little)
+        # Whatever is on the screen, and whether Neo is remastering a film just now.
+        alone = little.replace("StremioNeoRemaster", "StremioNeoTests").replace("def full_screen():\n", "def full_screen():\n    return False\n")
+        self.assertEqual(alone.count("StremioNeoTests") + alone.count("    return False\n"), 2 + little.count("    return False\n"))
+        little = alone
         with open(os.path.join(self.folder, "guard.py"), "w", encoding="utf8") as file:
             file.write(little)
         self.job = os.path.join(self.folder, "job.json")
@@ -148,6 +152,42 @@ class Running(unittest.TestCase):
         process.stdin.close()
         self.assertEqual(self.lines(process)[-1]["stopped"], "asked")
         self.assertEqual(sorted(os.listdir(self.folder)), ["guard.py", "job.json", "worker.py"])
+
+    def test_asked_to_stop_it_may_finish_what_it_is_at(self):
+        mark = os.path.join(self.folder, "well")
+        # The encoder is a program of its own, and gets to its end as well.
+        child = f"import sys, time\nsys.stdin.buffer.read()\ntime.sleep(0.4)\nopen({mark!r}, 'w').close()"
+        process = self.start(f"import subprocess, sys\nprint('{{}}', flush=True)\nsubprocess.Popen([sys.executable, '-c', {child!r}], stdin=subprocess.PIPE)\nsys.stdin.buffer.read()")
+        process.stdout.readline(), process.stdout.readline()
+        time.sleep(0.4)
+        process.stdin.close()
+        self.assertEqual(self.lines(process)[-1]["stopped"], "asked")
+        self.assertTrue(os.path.exists(mark))
+
+    def test_but_not_for_long(self):
+        process = self.start("import time\nprint('{}', flush=True)\ntime.sleep(60)")
+        process.stdout.readline(), process.stdout.readline()
+        before = time.time()
+        process.stdin.close()
+        self.assertEqual(self.lines(process)[-1]["stopped"], "asked")
+        process.wait()
+        self.assertLess(time.time() - before, guard.GRACE + 1)
+
+    def test_the_ai_stops_where_it_is_when_told(self):
+        """The AI's own program, busy with something endless in place of a film."""
+        with open(self.job, "w", encoding="utf8") as file:
+            json.dump({"level": "quick", "width": 1920, "height": 1080, "work": self.folder}, file)
+        with open(os.path.join(AI, "worker.py"), encoding="utf8") as file:
+            source = file.read()
+        endless = source.replace("Remaster(job).run(job.get(\"most\"))", "say(at=1)\n            while True:\n                sum(range(1000))").replace("sys.path.insert(0, HERE)", f"sys.path.insert(0, {AI!r})").replace("import torch\n\n        if not torch.cuda.is_available():", "if False:")
+        self.assertEqual(endless.count("while True:\n                sum"), 1)
+        process = self.start(endless)
+        self.assertTrue(json.loads(process.stdout.readline())["started"])
+        self.assertEqual(json.loads(process.stdout.readline()), {"at": 1})
+        before = time.time()
+        process.stdin.close()
+        self.assertEqual(self.lines(process)[-1]["stopped"], "asked")
+        self.assertLess(time.time() - before, 1.5)
 
     def test_one_at_a_time(self):
         first = self.start("import time\ntime.sleep(20)")
