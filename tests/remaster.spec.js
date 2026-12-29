@@ -45,7 +45,7 @@ function item(patch) {
 
 // The engine with one film on the disk. `guard` stands in for the AI: it gets
 // the job, a function for what the worker says, and how to be told to stop.
-async function makeEngine({ items = [item()], guard, installed = ['relay', 'detail'], joined = [], remaster = {}, card = CARD } = {}) {
+async function makeEngine({ items = [item()], guard, installed = ['relay', 'detail'], joined = [], read = [], remaster = {}, card = CARD } = {}) {
     fs.mkdirSync(path.dirname(film()), { recursive: true });
     if (!fs.existsSync(film())) fs.writeFileSync(film(), Buffer.alloc(1000, 1));
     const data = path.join(dir, 'data');
@@ -64,8 +64,10 @@ async function makeEngine({ items = [item()], guard, installed = ['relay', 'deta
         remaster: {
             dir: ai, tools: 'tools', manifest: MANIFEST, card: async () => card, study: async () => ABOUT, probe: async () => ({ width: 1920, seconds: 100 }),
             runToEnd: async (program, args) => {
-                joined.push(args);
-                fs.writeFileSync(args[args.length - 1], Buffer.alloc(500, 2));
+                const target = args[args.length - 1];
+                if (target.endsWith('.part')) joined.push(args);
+                else read.push(args);
+                fs.writeFileSync(target, Buffer.alloc(500, 2));
             },
             ...remaster,
         },
@@ -112,15 +114,16 @@ afterEach(async () => {
 describe('a remaster', () => {
     test('is made next to the film, with its own sound and subtitles, and is what plays from then on', async () => {
         const joined = [];
-        const engine = await makeEngine({ guard: finishes, joined });
+        const read = [];
+        const engine = await makeEngine({ guard: finishes, joined, read });
         await engine.remaster.request(engine.find(ID), 'standard');
         await until(() => now(engine).status === 'done', 'done');
         expect(fs.existsSync(made())).toBe(true);
         expect(fs.existsSync(film())).toBe(true);
         const [args] = joined;
-        expect(args.join(' ')).toContain('-map 0:v:0 -map 1:a? -map 1:s? -map 1:t?');
+        expect(args.join(' ')).toContain('-i subtitles.mks -map 0:v:0 -map 1:a? -map 2:s:0 -map 1:t?');
         // Subtitles as an MP4 keeps them don't go into an MKV as they are.
-        expect(args.join(' ')).toContain('-c:s srt');
+        expect(read[0].join(' ')).toContain('-map 0:s -c copy -c:s srt');
         expect(usedBytes(engine.items)).toBe(1500);
         // Its working folder is gone.
         await until(() => fs.readdirSync(path.join(dir, 'ai', 'work')).length === 0, 'tidied up');
@@ -155,6 +158,59 @@ describe('a remaster', () => {
         await until(() => now(engine).status === 'done', 'done');
         expect(list).toContain('-itsoffset 0.080000');
         expect(list).toContain('file \'00000.mkv\'\nduration 50.050000\nfile \'00001.mkv\'\nduration 50.050000');
+    });
+
+    // Read together with the film, a track with long gaps made ffmpeg read
+    // ahead, and all of the film's own sound ended up at the file's beginning.
+    test('each track of subtitles is read by itself, so that sound and picture lie side by side', async () => {
+        const joined = [];
+        const read = [];
+        const engine = await makeEngine({ guard: finishes, joined, read });
+        const track = { codec_type: 'subtitle', codec_name: 'subrip' };
+        engine.remaster.streamsOf = async () => [{ codec_type: 'audio', codec_name: 'aac' }, track, track, track];
+        await engine.remaster.request(engine.find(ID), 'best', true);
+        await until(() => now(engine).status === 'done', 'done');
+        expect(read).toHaveLength(1);
+        expect(read[0].join(' ')).not.toContain('srt');
+        const line = joined[0].join(' ');
+        expect(line).toContain('-i sound.mka -i subtitles.mks -i subtitles.mks -i subtitles.mks -map 0:v:0 -map 2:a:0 -map 1:a? -map 3:s:0 -map 4:s:1 -map 5:s:2 -map 1:t?');
+        expect(line).not.toContain('-map 1:s');
+    });
+
+    test('changing the sound again and again leaves the picture where the film has it', async () => {
+        const joined = [];
+        // Kept as an MKV, an MP4's picture begins 21 ms after the file does.
+        const engine = await makeEngine({ joined, guard: finishes, remaster: { probe: async () => ({ width: 1920, seconds: 100, late: 0.021 }) } });
+        for (const sound of [false, true, false]) {
+            const before = joined.length;
+            await engine.remaster.request(engine.find(ID), 'best', sound);
+            await until(() => now(engine).status === 'done' && joined.length > before, 'done');
+        }
+        expect(joined[0].join(' ')).not.toContain('-itsoffset');
+        expect(joined[1].join(' ')).toContain(`-itsoffset -0.021000 -i ${made()}`);
+        expect(joined[2].join(' ')).toContain(`-itsoffset -0.021000 -i ${made()}`);
+    });
+
+    test.each([
+        ['that can’t be read', (args) => !args[args.length - 1].endsWith('.part')],
+        ['that don’t go into the file', (args) => args.includes('2:s:0')],
+    ])('subtitles %s are left out, and the film is made', async (what, isRefused) => {
+        const joined = [];
+        const engine = await makeEngine({
+            guard: finishes,
+            remaster: {
+                runToEnd: async (program, args) => {
+                    if (isRefused(args)) throw new (require('../downloads/remaster').RemasterError)('join');
+                    const target = args[args.length - 1];
+                    if (target.endsWith('.part')) joined.push(args.join(' '));
+                    fs.writeFileSync(target, 'x');
+                },
+            },
+        });
+        await engine.remaster.request(engine.find(ID), 'quick');
+        await until(() => now(engine).status === 'done', 'done');
+        expect(joined).toHaveLength(1);
+        expect(joined[0]).toContain('-map 0:v:0 -map 1:a? -map_metadata 1');
     });
 
     test('the sound is cleaned first, and joined before the film’s own', async () => {
@@ -195,7 +251,7 @@ describe('a remaster', () => {
         await engine.remaster.request(engine.find(ID), 'best', true);
         await until(() => now(engine).status === 'done' && joined.length === 2, 'done with its sound');
         expect(tasks).toEqual(['picture', 'sound']);
-        expect(joined[1].join(' ')).toContain(`-i ${made()} -i ${film()} -i sound.mka -map 0:v:0 -map 2:a:0 -map 1:a?`);
+        expect(joined[1].join(' ')).toContain(`-i ${made()} -i ${film()} -i sound.mka -i subtitles.mks -map 0:v:0 -map 2:a:0 -map 1:a? -map 3:s:0`);
         expect(now(engine)).toMatchObject({ level: 'best', sound: true, percent: 100 });
         // And left out again, without any AI.
         await engine.remaster.request(engine.find(ID), 'best', false);

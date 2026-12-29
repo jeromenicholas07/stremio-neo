@@ -38,6 +38,7 @@ const SIZE_PER_SECOND = { quick: 1300000, standard: 1300000, best: 1900000, ultr
 // The sound on its way: four files of plain numbers.
 const SOUND_PER_SECOND = 600000;
 const JOIN_MS = 60 * 60 * 1000;
+const SUBTITLES = 'subtitles.mks';
 const JOB_VERSION = 2; // pieces of an older worker are not joined with new ones
 // A moving picture with a cut every 3.5 seconds, as a film has: each takes time.
 const TEST = { seconds: 11, most: 252, picture: 'mandelbrot=size=1920x1080:rate=24:maxiter=300,negate=enable=\'between(t,3.5,7)\',noise=alls=12:allf=t' };
@@ -475,37 +476,63 @@ class Remaster {
         item.remaster.file = file;
         await this.engine.save();
         const streams = await this.streamsOf(source, signal);
-        const subtitles = streams.filter(({ codec_type: type }) => type === 'subtitle');
+        const options = { cwd: work, signal, timeoutMs: JOIN_MS };
+        const tracks = await this.subtitlesOf(source, streams, options);
         // The cleaned sound comes first; the film's own stays there to choose.
         const cleaned = item.remaster.sound && await exists(path.join(work, 'sound.mka'));
         const spoken = streams.find(({ codec_type: type }) => type === 'audio');
         const language = spoken && spoken.tags && /^[a-z]{2,3}$/.test(spoken.tags.language) ? spoken.tags.language : null;
         const sound = cleaned ? ['-metadata:s:a:0', 'title=Cleaned up', ...(language ? ['-metadata:s:a:0', `language=${language}`] : []), '-disposition:a', '0', '-disposition:a:0', 'default'] : [];
-        const args = (withSubtitles, withFonts) => [
+        const first = cleaned ? 3 : 2;
+        // The picture begins where the film's does, also when it comes from a
+        // file made earlier and stands a little later there.
+        const late = finished ? about.late - ((await this.probe({ ffprobe: this.ffprobe, file: target, signal })).late || 0) : about.late;
+        const args = (subtitles) => [
             '-nostdin', '-y', '-loglevel', 'error',
-            ...(finished ? ['-i', target] : [
-                ...(Math.abs(about.late) > 0.001 ? ['-itsoffset', about.late.toFixed(6)] : []),
-                '-f', 'concat', '-safe', '0', '-i', 'list.txt',
-            ]), '-i', source, ...(cleaned ? ['-i', 'sound.mka'] : []),
-            '-map', '0:v:0', ...(cleaned ? ['-map', '2:a:0'] : []), '-map', '1:a?', ...(withSubtitles ? ['-map', '1:s?'] : []), ...(withFonts ? ['-map', '1:t?'] : []),
+            ...(Math.abs(late) > 0.001 ? ['-itsoffset', late.toFixed(6)] : []),
+            ...(finished ? ['-i', target] : ['-f', 'concat', '-safe', '0', '-i', 'list.txt']), '-i', source, ...(cleaned ? ['-i', 'sound.mka'] : []), ...subtitles.flatMap(() => ['-i', SUBTITLES]),
+            '-map', '0:v:0', ...(cleaned ? ['-map', '2:a:0'] : []), '-map', '1:a?',
+            // With the fonts they are written in.
+            ...subtitles.flatMap((track, index) => ['-map', `${first + index}:s:${index}`]), ...(subtitles.length > 0 ? ['-map', '1:t?'] : []),
             '-map_metadata', '1', '-map_chapters', '1', '-c', 'copy',
-            // Subtitles as MP4 keeps them don't go into this kind of file as they are.
-            ...(withSubtitles && subtitles.some(({ codec_name: name }) => name === 'mov_text') ? ['-c:s', 'srt'] : []),
             ...sound, '-disposition:v:0', 'default', '-max_muxing_queue_size', '4096', '-f', 'matroska', `${target}.part`,
         ];
-        const options = { cwd: work, signal, timeoutMs: JOIN_MS };
         try {
-            await this.runToEnd(this.ffmpeg, args(true, true), options);
+            await this.runToEnd(this.ffmpeg, args(tracks), options);
         } catch (error) {
-            if (error.code !== 'join') throw error;
-            // Odd subtitles are no reason to lose hours of work.
-            await this.runToEnd(this.ffmpeg, args(false, false), options);
+            if (error.code !== 'join' || tracks.length === 0) throw error;
+            // Odd subtitles or fonts are no reason to lose hours of work.
+            this.log(`subtitles left out: ${error.said || error.code}`);
+            await this.runToEnd(this.ffmpeg, args([]), options);
         }
         const done = await this.probe({ ffprobe: this.ffprobe, file: `${target}.part`, signal });
         if (!(done.width > 0)) throw new RemasterError('join');
         await fsp.rm(target, { force: true });
         await fsp.rename(`${target}.part`, target);
         item.remaster.size = (await fsp.stat(target)).size;
+    }
+
+    /**
+     * The film's subtitles, put into a small file of their own: the tracks in
+     * it. Each is then read by itself. Read together with the film, a track
+     * with long gaps has ffmpeg read far ahead for its next line, and all of
+     * the film's sound on the way is written at the file's beginning, where no
+     * player finds it after a jump.
+     */
+    async subtitlesOf(source, streams, options) {
+        const tracks = streams.filter(({ codec_type: type }) => type === 'subtitle');
+        if (tracks.length === 0) return tracks;
+        try {
+            await this.runToEnd(this.ffmpeg, ['-nostdin', '-y', '-loglevel', 'error', '-i', source, '-map', '0:s', '-c', 'copy',
+                // As MP4 keeps them, they don't go into this kind of file.
+                ...(tracks.some(({ codec_name: name }) => name === 'mov_text') ? ['-c:s', 'srt'] : []),
+                '-f', 'matroska', path.join(options.cwd, SUBTITLES)], options);
+            return tracks;
+        } catch (error) {
+            if (error.code !== 'join') throw error;
+            this.log(`subtitles left out: ${error.said || error.code}`);
+            return [];
+        }
     }
 
     streamsOf(file, signal) {

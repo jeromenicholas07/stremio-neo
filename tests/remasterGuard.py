@@ -36,7 +36,7 @@ class Choosing(unittest.TestCase):
         roomy, tight = (guard.choose("standard", self.free(allowance=allowance), BIG) for allowance in (24.0, 13.0))
         self.assertEqual((roomy["options"]["away"], tight["options"]["away"]), (0, 30))
         self.assertLess(tight["memory"], roomy["memory"] - 3)
-        roomy, tight = (guard.choose("best", self.free(allowance=allowance), BIG) for allowance in (24.0, 12.0))
+        roomy, tight = (guard.choose("best", self.free(allowance=allowance), BIG) for allowance in (24.0, 12.5))
         self.assertEqual((roomy["options"]["rows"], tight["options"]["rows"]), (33, 17))
 
     def test_waiting_blocks_have_two_rooms_in_turn(self):
