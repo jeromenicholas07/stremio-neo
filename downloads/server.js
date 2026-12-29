@@ -21,7 +21,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const readline = require('readline');
 const { Engine, DownloadsError } = require('./engine');
-const { RemasterError } = require('./remaster');
+const { RemasterError, inOrder, nameOf } = require('./remaster');
 
 const VERSION = '2026-12-30';
 const DEFAULT_PORT = 12472;
@@ -66,14 +66,15 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
     const offlineUrl = () => `${base()}/offline/${engine.libraryToken}`;
     const localImage = (url, images) => (typeof url === 'string' && Object.prototype.hasOwnProperty.call(images, url) ? `${offlineUrl()}/image/${images[url]}` : url);
 
-    const isRemastered = (item) => Boolean(item.remaster && item.remaster.made);
+    // The levels that are finished, the best one first.
+    const madeOf = (item) => inOrder(item.remasters).filter(({ made }) => made).reverse();
 
-    // The remastered copy, or the film as it was downloaded. Add-ons and Skip
-    // Intro know both by the original file: they run exactly alike.
-    function streamOf(item, remastered = isRemastered(item)) {
-        const file = remastered ? path.basename(item.remaster.file) : path.basename(item.file);
+    // A remastered copy, or the film as it was downloaded. Add-ons and Skip
+    // Intro know them all by the original file: they run exactly alike.
+    function streamOf(item, remastered = null) {
+        const file = path.basename(remastered ? remastered.file : item.file);
         return {
-            name: remastered ? 'Remastered' : 'Downloaded',
+            name: remastered ? `Enhanced ${nameOf(remastered.level)}` : 'Downloaded',
             description: file,
             url: remastered ? `${base()}/file/${item.token}/remastered/${encodeURIComponent(file)}` : fileUrl(item),
             subtitles: item.subtitles.map(({ lang, file: subtitles }, index) => ({
@@ -151,8 +152,9 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
         }
         if (item.status !== 'done') return send(request, response, 404);
         if (parts[2] === 'remastered') {
-            if (!isRemastered(item)) return send(request, response, 404);
-            return sendFile(request, response, path.join(item.root, item.remaster.file), VIDEO_TYPES.mkv);
+            const remastered = madeOf(item).find(({ file }) => path.basename(file) === parts[3]);
+            if (!remastered) return send(request, response, 404);
+            return sendFile(request, response, path.join(item.root, remastered.file), VIDEO_TYPES.mkv);
         }
         return sendFile(request, response, engine.filePath(item), VIDEO_TYPES[extensionOf(item.file)] || 'application/octet-stream');
     }
@@ -190,7 +192,7 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
         }
         if (resource === 'stream') {
             const items = engine.items.filter((item) => item.type === type && item.videoId === id && item.status === 'done' && !item.missing);
-            return sendJson(request, response, 200, { streams: items.flatMap((item) => (isRemastered(item) ? [streamOf(item), streamOf(item, false)] : [streamOf(item)])) });
+            return sendJson(request, response, 200, { streams: items.flatMap((item) => madeOf(item).concat(null).map((remastered) => streamOf(item, remastered))) });
         }
         return send(request, response, 404);
     }
@@ -232,12 +234,19 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
             items: current.items.map(({ token, ...item }) => { // eslint-disable-line no-unused-vars
                 const own = engine.items.find((candidate) => candidate.id === item.id);
                 const { poster, thumbnail, images } = engine.picturesOf(own);
+                const playable = item.status === 'done' && !item.missing;
+                const made = playable ? madeOf(own) : [];
                 return {
                     ...item,
                     poster: localImage(poster, images),
                     thumbnail: localImage(thumbnail, images),
-                    play: item.status === 'done' && !item.missing ? streamOf(own) : null,
-                    playOriginal: item.status === 'done' && !item.missing && isRemastered(own) ? streamOf(own, false) : null,
+                    // What Play means without saying which: the best there is.
+                    play: playable ? streamOf(own, made[0]) : null,
+                    playOriginal: made.length > 0 ? streamOf(own) : null,
+                    remasters: item.remasters.map((remaster) => {
+                        const finished = made.find(({ level }) => level === remaster.level);
+                        return { ...remaster, play: finished ? streamOf(own, finished) : null };
+                    }),
                 };
             }),
         };
@@ -246,12 +255,15 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
     async function remasterItem(item, action, body) {
         const { remaster } = engine;
         if (!remaster) throw new DownloadsError('not-found');
+        const { level } = body;
         const playing = engine.playingNow();
-        if (['remaster', 'remaster-remove'].includes(action) && playing && playing.id === item.id && isRemastered(item)) throw new DownloadsError('playing');
-        if (action === 'remaster') await remaster.request(item, body.level, body.sound === true);
-        else if (action === 'remaster-pause') await remaster.pause(item);
-        else if (action === 'remaster-resume') await remaster.resume(item);
-        else if (action === 'remaster-remove') await remaster.cancel(item);
+        // Any of its copies may be the one that plays.
+        const finished = madeOf(item).some((made) => level === undefined || made.level === level);
+        if (['remaster', 'remaster-remove'].includes(action) && playing && playing.id === item.id && finished) throw new DownloadsError('playing');
+        if (action === 'remaster') await remaster.request(item, level, body.sound === true);
+        else if (action === 'remaster-pause') await remaster.pause(item, level);
+        else if (action === 'remaster-resume') await remaster.resume(item, level);
+        else if (action === 'remaster-remove') await remaster.cancel(item, level);
         else throw new DownloadsError('not-found');
     }
 

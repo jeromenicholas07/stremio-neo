@@ -73,7 +73,7 @@ function mergeSettings(current, patch) {
 // Bytes of a download that are on the disk now.
 function bytesOnDisk(item) {
     if (!item || item.missing) return 0;
-    const made = item.remaster && item.remaster.made ? item.remaster.size || 0 : 0;
+    const made = (item.remasters || []).reduce((sum, remaster) => sum + (remaster.made ? remaster.size || 0 : 0), 0);
     return (item.status === 'done' ? item.size || 0 : item.received || 0) + made;
 }
 

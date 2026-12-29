@@ -6,8 +6,9 @@
 // for (ai/sound.py), and joins the finished pieces with both sounds and the
 // film's subtitles.
 //
-// What is asked for is kept with the download it is about (`item.remaster`):
-//   { level, sound, status, reason, done, total, file, size, seconds, attempt }
+// A film can be done at several levels: each is a job and a file of its own,
+// kept with the download it is about (`item.remasters`, in the order asked for):
+//   { level, sound, status, reason, done, total, file, made, size, attempt, work }
 
 const { spawn, execFile } = require('child_process');
 const fsp = require('fs/promises');
@@ -62,8 +63,23 @@ class RemasterError extends Error {
     }
 }
 
-/** One saved request, checked field by field; null when there is none or it can't be trusted. */
-function readRemaster(raw, root) {
+const nameOf = (level) => level[0].toUpperCase() + level.slice(1);
+const folderFor = (id, level) => `${id}-${level}`;
+const inOrder = (remasters) => Object.keys(LEVELS).flatMap((level) => remasters.filter((remaster) => remaster.level === level));
+
+/**
+ * What a saved download was asked for. Before there could be several levels it
+ * had one `remaster`, whose work lies in a folder with the download's own name:
+ * that goes on where it is.
+ */
+function readRemasters(raw, id, root) {
+    const list = Array.isArray(raw.remasters) ? raw.remasters : raw.remaster ? [{ ...raw.remaster, work: id }] : [];
+    const remasters = list.map((entry) => readRemaster(entry, id, root)).filter(Boolean);
+    return remasters.filter(({ level }, index) => remasters.findIndex((other) => other.level === level) === index);
+}
+
+// One of them, checked field by field; null when it can't be trusted.
+function readRemaster(raw, id, root) {
     if (!raw || typeof raw !== 'object' || !(raw.level in LEVELS) || !STATUSES.includes(raw.status)) return null;
     const file = typeof raw.file === 'string' && policy.videoExtension(raw.file) && policy.isInside(root, path.join(root, raw.file)) ? raw.file : null;
     if (raw.status === 'done' && file === null) return null;
@@ -82,6 +98,7 @@ function readRemaster(raw, root) {
         made,
         size: whole(raw.size),
         attempt: 0,
+        work: raw.work === id ? id : folderFor(id, raw.level),
     };
 }
 
@@ -190,7 +207,7 @@ class Remaster {
             if (saved.card === (this.card && this.card.name)) this.speeds = saved.levels || {};
         } catch { /* not known yet */ }
         // Folders of jobs that are no more.
-        const wanted = new Set(this.engine.items.filter(({ remaster }) => remaster && remaster.status !== 'done').map(({ id }) => id));
+        const wanted = new Set(this.all().filter(({ remaster }) => remaster.status !== 'done').map(({ remaster }) => remaster.work));
         for (const name of await fsp.readdir(path.join(this.options.dir, 'work')).catch(() => [])) {
             if (!wanted.has(name)) await fsp.rm(this.workOf(name), { recursive: true, force: true }).catch(() => { /* next time */ });
         }
@@ -204,15 +221,25 @@ class Remaster {
         this.keepAwake();
     }
 
+    /** Every level asked for, of every film. */
+    all() { return this.engine.items.flatMap((item) => item.remasters.map((remaster) => ({ item, remaster }))); }
+
+    // The level that is meant. Without one it has to be plain which.
+    of(item, level) {
+        if (level === undefined && item.remasters.length > 1) throw new RemasterError('bad-request');
+        return item.remasters.find((remaster) => level === undefined || remaster.level === level) || null;
+    }
+
     // ─── What the interface asks for ─────────────────────────────────────
 
-    /** Remaster a download, or do it over at another level. It starts once the film is here. */
+    /** Remaster a download at one more level, or change the sound of one there is. It starts once the film is here. */
     async request(item, level, sound = false) {
         if (!(level in LEVELS)) throw new RemasterError('bad-request');
         if (this.unfit) throw new RemasterError(this.unfit);
-        if (item.remaster && item.remaster.level === level && item.remaster.status !== 'error') return this.changeSound(item, Boolean(sound));
-        await this.forget(item);
-        item.remaster = { level, sound: Boolean(sound), status: 'waiting', reason: null, done: 0, total: 0, file: null, made: null, size: 0, attempt: 0 };
+        const before = this.of(item, level);
+        if (before && before.status !== 'error') return this.changeSound(item, before, Boolean(sound));
+        if (before) await this.drop(item, before);
+        item.remasters.push({ level, sound: Boolean(sound), status: 'waiting', reason: null, done: 0, total: 0, file: null, made: null, size: 0, attempt: 0, work: folderFor(item.id, level) });
         // Asked for by hand: it is not cleaned up by itself after watching.
         item.auto = false;
         this.quietUntil = 0;
@@ -223,80 +250,83 @@ class Remaster {
     }
 
     // The same picture: what there is of it stays, and only the sound is done or left out.
-    async changeSound(item, sound) {
-        if (item.remaster.sound === sound) return this.resume(item);
-        if (item.remaster.made && item.remaster.made.sound === sound) return this.putBack(item);
-        if (this.job && this.job.item === item) await this.stopJob('paused');
-        const { remaster } = item;
+    async changeSound(item, remaster, sound) {
+        if (remaster.sound === sound) return this.resume(item, remaster.level);
+        if (remaster.made && remaster.made.sound === sound) return this.putBack(item, remaster);
+        await this.stopJobOf(remaster);
         remaster.sound = sound;
         remaster.attempt = 0;
         this.quietUntil = 0;
         // Finished: its picture is taken from there.
-        this.set(item, 'waiting', null);
+        this.set(remaster, 'waiting', null);
         this.setUpWhatWaits();
         await this.engine.save();
         this.tick();
         return undefined;
     }
 
-    async pause(item) {
-        const { remaster } = item;
+    async pause(item, level) {
+        const remaster = this.of(item, level);
         if (!remaster || !['waiting', 'working'].includes(remaster.status)) return;
-        if (this.job && this.job.item === item) await this.stopJob('paused');
+        await this.stopJobOf(remaster);
         // It may have been finished at that very moment.
-        if (remaster.status !== 'done') this.set(item, 'paused', null);
+        if (remaster.status !== 'done') this.set(remaster, 'paused', null);
         await this.engine.save();
     }
 
-    async resume(item) {
-        const { remaster } = item;
+    async resume(item, level) {
+        const remaster = this.of(item, level);
         if (!remaster || !['paused', 'error'].includes(remaster.status)) return;
         remaster.attempt = 0;
         // Asked for by hand, it doesn't wait for the next episode.
         this.quietUntil = 0;
-        this.set(item, 'waiting', null);
+        this.set(remaster, 'waiting', null);
         this.setUpWhatWaits();
         await this.engine.save();
         this.tick();
     }
 
-    /** Stops it. A film that was finished before stays, as it was. */
-    async cancel(item) {
-        if (!item.remaster) return;
-        if (item.remaster.made && item.remaster.status !== 'done') return this.putBack(item);
-        await this.forget(item);
+    /** Stops one level, or deletes it once it is finished. While only its sound is changed, the finished film stays as it was. */
+    async cancel(item, level) {
+        const remaster = this.of(item, level);
+        if (!remaster) return;
+        if (remaster.made && remaster.status !== 'done') return this.putBack(item, remaster);
+        await this.drop(item, remaster);
         await this.engine.save();
     }
 
     // Only the sound of a finished film was to be changed: that is taken back.
-    async putBack(item) {
-        if (this.job && this.job.item === item) await this.stopJob('paused');
-        const { remaster } = item;
-        await fsp.rm(this.workOf(item.id), { recursive: true, force: true, maxRetries: 5 }).catch(() => { /* cleaned up at the next start */ });
+    async putBack(item, remaster) {
+        await this.stopJobOf(remaster);
+        await fsp.rm(this.workOf(remaster.work), { recursive: true, force: true, maxRetries: 5 }).catch(() => { /* cleaned up at the next start */ });
         await this.engine.deleteFile(item, `${path.join(item.root, remaster.file)}.part`);
         remaster.sound = remaster.made.sound;
         remaster.done = remaster.total;
-        this.set(item, 'done', null);
+        this.set(remaster, 'done', null);
         await this.engine.save();
     }
 
-    /** The request and everything made for it, gone. The film itself stays. */
-    async forget(item) {
-        if (!item.remaster) return;
-        if (this.job && this.job.item === item) await this.stopJob('paused');
-        await fsp.rm(this.workOf(item.id), { recursive: true, force: true, maxRetries: 5 }).catch(() => { /* cleaned up at the next start */ });
-        const { file } = item.remaster;
+    // One level and everything made for it, gone. The film itself stays.
+    async drop(item, remaster) {
+        await this.stopJobOf(remaster);
+        await fsp.rm(this.workOf(remaster.work), { recursive: true, force: true, maxRetries: 5 }).catch(() => { /* cleaned up at the next start */ });
+        const { file } = remaster;
         if (file !== null) {
             await this.engine.deleteFile(item, path.join(item.root, file));
             await this.engine.deleteFile(item, `${path.join(item.root, file)}.part`);
         }
-        item.remaster = null;
+        item.remasters = item.remasters.filter((other) => other !== remaster);
+    }
+
+    /** All levels of a film. */
+    async forget(item) {
+        for (const remaster of item.remasters) await this.drop(item, remaster);
     }
 
     ready(level) { return this.setup.has(PART[level]); }
 
     /** Whether it is being worked on. A finished one is not, though its job may still be ending. */
-    isAt(item) { return this.job !== null && this.job.item === item && item.remaster !== null && item.remaster.status !== 'done'; }
+    isAt(remaster) { return this.job !== null && this.job.remaster === remaster && remaster.status !== 'done'; }
 
     canRun(remaster) {
         const part = partFor(remaster);
@@ -306,7 +336,7 @@ class Remaster {
     // Whatever of the AI the films in the queue need and isn't here.
     setUpWhatWaits() {
         if (this.unfit) return;
-        const missing = this.engine.items.filter(({ remaster }) => remaster && remaster.status === 'waiting' && !this.canRun(remaster));
+        const missing = this.all().filter(({ remaster }) => remaster.status === 'waiting' && !this.canRun(remaster));
         for (const part of new Set(missing.map(({ remaster }) => partFor(remaster)))) this.beginSetup(part);
     }
 
@@ -319,13 +349,13 @@ class Remaster {
 
     async removeAi() {
         await this.stopJob('paused');
-        for (const item of this.engine.items) if (item.remaster && item.remaster.status !== 'done') await this.cancel(item);
+        for (const { item, remaster } of this.all()) if (remaster.status !== 'done') await this.cancel(item, remaster.level);
         await this.setup.remove();
         await this.engine.save();
     }
 
-    set(item, status, reason, retryAt) {
-        Object.assign(item.remaster, { status, reason: reason || null, retryAt: retryAt || null, short: null });
+    set(remaster, status, reason, retryAt) {
+        Object.assign(remaster, { status, reason: reason || null, retryAt: retryAt || null, short: null });
     }
 
     // ─── The queue ───────────────────────────────────────────────────────
@@ -341,7 +371,7 @@ class Remaster {
     // the first step to the last, and while what is needed for it arrives.
     keepAwake() {
         const now = this.engine.now();
-        const arrives = () => this.engine.items.some((item) => item.remaster && item.remaster.status === 'waiting' && item.status === 'downloading' && this.engine.speedOf(item.id) > 0);
+        const arrives = () => this.all().some(({ item, remaster }) => remaster.status === 'waiting' && item.status === 'downloading' && this.engine.speedOf(item.id) > 0);
         const busy = !this.stopped && (this.job !== null || this.testing !== null || this.setup.work !== null || arrives());
         if (busy) this.busyAt = now;
         const awake = busy || (this.awake && !this.stopped && now - this.busyAt < AWAKE_MS);
@@ -366,11 +396,16 @@ class Remaster {
             return;
         }
         if (quiet || this.testing) return;
-        const next = this.engine.items
-            .filter((item) => item.status === 'done' && !item.missing && item.remaster && item.remaster.status === 'waiting' &&
-                this.canRun(item.remaster) && !(item.remaster.retryAt > now))
-            .sort((a, b) => b.remaster.done / (b.remaster.total || 1) - a.remaster.done / (a.remaster.total || 1) || a.order - b.order)[0];
-        if (next) this.run(next);
+        // The one that is furthest, then in the order they were asked for.
+        const next = this.all()
+            .filter(({ item, remaster }) => item.status === 'done' && !item.missing && remaster.status === 'waiting' &&
+                this.canRun(remaster) && !(remaster.retryAt > now))
+            .sort((a, b) => b.remaster.done / (b.remaster.total || 1) - a.remaster.done / (a.remaster.total || 1) || a.item.order - b.item.order)[0];
+        if (next) this.run(next.item, next.remaster);
+    }
+
+    async stopJobOf(remaster) {
+        if (this.job && this.job.remaster === remaster) await this.stopJob('paused');
     }
 
     async stopJob(why) {
@@ -383,46 +418,45 @@ class Remaster {
         await job.ended;
     }
 
-    run(item) {
-        const job = { item, controller: new AbortController(), stopping: null, joining: false };
+    run(item, remaster) {
+        const job = { item, remaster, controller: new AbortController(), stopping: null, joining: false };
         this.job = job;
-        this.set(item, 'working', 'studying');
-        job.ended = this.work(item, job).catch((error) => this.onFailure(item, job, error)).then(async () => {
+        this.set(remaster, 'working', 'studying');
+        job.ended = this.work(job).catch((error) => this.onFailure(job, error)).then(async () => {
             this.job = null;
             await this.engine.save();
             if (!this.stopped) this.tick();
         });
     }
 
-    onFailure(item, job, error) {
-        const { remaster } = item;
+    onFailure(job, error) {
+        const { item, remaster } = job;
         const now = this.engine.now();
-        if (!remaster) return;
         // Paused by hand it stays so: anything else would start again at once.
-        if (job.stopping) return this.set(item, job.stopping === 'paused' ? 'paused' : 'waiting', job.stopping === 'watching' ? 'watching' : null);
+        if (job.stopping) return this.set(remaster, job.stopping === 'paused' ? 'paused' : 'waiting', job.stopping === 'watching' ? 'watching' : null);
         const code = error instanceof RemasterError || error instanceof StudyError ? error.code : 'failed';
         if (code in RETRY_MS) {
-            this.set(item, 'waiting', code, now + RETRY_MS[code]);
+            this.set(remaster, 'waiting', code, now + RETRY_MS[code]);
             remaster.short = error.short || null;
             return;
         }
-        if (['hdr', 'unreadable', 'card', 'no-card'].includes(code)) return this.set(item, 'error', code);
+        if (['hdr', 'unreadable', 'card', 'no-card'].includes(code)) return this.set(remaster, 'error', code);
         remaster.attempt = (remaster.attempt || 0) + 1;
         this.log(`remastering ${this.engine.label(item)} stopped (${code}${error.said ? `: ${error.said.trim().split('\n').pop().slice(0, 200)}` : ''}), try ${remaster.attempt}`);
-        if (remaster.attempt >= MOST_CRASHES) return this.set(item, 'error', code);
-        this.set(item, 'waiting', 'again', now + CRASH_RETRY_MS);
+        if (remaster.attempt >= MOST_CRASHES) return this.set(remaster, 'error', code);
+        this.set(remaster, 'waiting', 'again', now + CRASH_RETRY_MS);
     }
 
     // ─── One film ────────────────────────────────────────────────────────
 
-    async work(item, job) {
-        const { remaster } = item;
+    async work(job) {
+        const { item, remaster } = job;
         const source = this.engine.filePath(item);
-        const work = this.workOf(item.id);
-        const about = await this.prepare(item, job, source, work);
+        const work = this.workOf(remaster.work);
+        const about = await this.prepare(job, source, work);
         remaster.total = about.frames;
-        await this.requireSpace(item, about, work);
-        if (remaster.sound) await this.cleanSound(item, job, about, work);
+        await this.requireSpace(job, about, work);
+        if (remaster.sound) await this.cleanSound(job, about, work);
         const saved = await readJson(path.join(work, 'pieces.json'));
         const finished = !saved && remaster.made !== null && await exists(path.join(item.root, remaster.file));
         remaster.done = finished ? about.frames : saved ? saved.frames.reduce((sum, count) => sum + count, 0) : 0;
@@ -439,16 +473,16 @@ class Remaster {
         }
         job.joining = true;
         remaster.reason = 'finishing';
-        await this.join(item, about, source, work, job.controller.signal, finished);
-        this.set(item, 'done', null);
+        await this.join(job, about, source, work, finished);
+        this.set(remaster, 'done', null);
         remaster.done = remaster.total;
         this.log(`remastered ${this.engine.label(item)} (${remaster.level})`);
         await fsp.rm(work, { recursive: true, force: true, maxRetries: 5 }).catch(() => { /* cleaned up at the next start */ });
     }
 
     // A film whose sound can't be cleaned (or has none) keeps its own: no reason to stop.
-    async cleanSound(item, job, about, work) {
-        const { remaster } = item;
+    async cleanSound(job, about, work) {
+        const { item, remaster } = job;
         if (await exists(path.join(work, 'sound.mka')) || await exists(path.join(work, 'no-sound'))) return;
         const file = path.join(work, 'sound-job.json');
         const { ffmpeg, weights, input } = about;
@@ -471,16 +505,17 @@ class Remaster {
 
     // The film looked at, and the job written down. What an earlier start made
     // is gone on with, as long as film, level and worker are the same.
-    async prepare(item, job, source, work) {
+    async prepare(job, source, work) {
+        const { level } = job.remaster;
         const { size, mtimeMs } = await fsp.stat(source).catch(() => { throw new StudyError('unreadable'); });
-        const same = { version: JOB_VERSION, level: item.remaster.level, size, changed: Math.round(mtimeMs) };
+        const same = { version: JOB_VERSION, level, size, changed: Math.round(mtimeMs) };
         const file = path.join(work, 'job.json');
         const before = await readJson(file);
         if (before && JSON.stringify(before.same) === JSON.stringify(same) && before.input === source) return before;
         await fsp.rm(work, { recursive: true, force: true, maxRetries: 5 });
         await fsp.mkdir(work, { recursive: true });
         const about = await (this.options.study || studyFile)({ ffmpeg: this.ffmpeg, ffprobe: this.ffprobe, file: source, signal: job.controller.signal });
-        const written = this.describe({ ...about, same, input: source, level: item.remaster.level, work });
+        const written = this.describe({ ...about, same, input: source, level, work });
         await fsp.writeFile(`${file}.part`, JSON.stringify(written));
         await fsp.rename(`${file}.part`, file);
         return written;
@@ -492,8 +527,8 @@ class Remaster {
     }
 
     // The pieces and the finished film both have to fit for a while.
-    async requireSpace(item, about, work) {
-        const size = SIZE_PER_SECOND[item.remaster.level] * about.seconds * about.width * about.height / (1920 * 1080) + (item.remaster.sound ? SOUND_PER_SECOND * about.seconds : 0);
+    async requireSpace({ item, remaster }, about, work) {
+        const size = SIZE_PER_SECOND[remaster.level] * about.seconds * about.width * about.height / (1920 * 1080) + (remaster.sound ? SOUND_PER_SECOND * about.seconds : 0);
         const [here, there] = await Promise.all([this.engine.freeSpace(work), this.engine.freeSpace(item.root)]);
         const together = path.parse(work).root.toLowerCase() === path.parse(item.root).root.toLowerCase();
         const floor = 2 * policy.GB;
@@ -536,7 +571,7 @@ class Remaster {
     }
 
     /** `finished`: the picture comes from the film that was joined before. */
-    async join(item, about, source, work, signal, finished = false) {
+    async join({ item, remaster, controller: { signal } }, about, source, work, finished = false) {
         const saved = finished ? null : await readJson(path.join(work, 'pieces.json'));
         const frames = saved ? saved.frames : [];
         const made = frames.reduce((sum, count) => sum + count, 0);
@@ -546,15 +581,16 @@ class Remaster {
         // themselves, rounding would pull picture and sound apart.
         const list = frames.map((count, index) => `file '${String(index).padStart(5, '0')}.mkv'\nduration ${(count / about.rate).toFixed(6)}`).join('\n');
         await fsp.writeFile(path.join(work, 'list.txt'), `ffconcat version 1.0\n${list}\n`);
-        const file = item.file.replace(/\.[^.\\/]+$/, '') + ' [Remastered].mkv';
+        // It keeps the name it was given at first.
+        const file = remaster.file || `${item.file.replace(/\.[^.\\/]+$/, '')} [Enhanced ${nameOf(remaster.level)}].mkv`;
         const target = path.join(item.root, file);
-        item.remaster.file = file;
+        remaster.file = file;
         await this.engine.save();
         const streams = await this.streamsOf(source, signal);
         const options = { cwd: work, signal, timeoutMs: JOIN_MS };
         const tracks = await this.subtitlesOf(source, streams, options);
         // The cleaned sound comes first; the film's own stays there to choose.
-        const cleaned = item.remaster.sound && await exists(path.join(work, 'sound.mka'));
+        const cleaned = remaster.sound && await exists(path.join(work, 'sound.mka'));
         const spoken = streams.find(({ codec_type: type }) => type === 'audio');
         const language = spoken && spoken.tags && /^[a-z]{2,3}$/.test(spoken.tags.language) ? spoken.tags.language : null;
         const sound = cleaned ? ['-metadata:s:a:0', 'title=Cleaned up', ...(language ? ['-metadata:s:a:0', `language=${language}`] : []), '-disposition:a', '0', '-disposition:a:0', 'default'] : [];
@@ -587,8 +623,8 @@ class Remaster {
         while (finished && isPlaying() && !signal.aborted) await sleep(REPLACE_MS, signal);
         if (signal.aborted) throw new RemasterError('stopped');
         await fsp.rename(`${target}.part`, target);
-        item.remaster.made = { sound: Boolean(cleaned) };
-        item.remaster.size = (await fsp.stat(target)).size;
+        remaster.made = { sound: Boolean(cleaned) };
+        remaster.size = (await fsp.stat(target)).size;
     }
 
     /**
@@ -631,7 +667,7 @@ class Remaster {
         if (this.testing || levels.length === 0) return;
         const controller = new AbortController();
         this.testing = { step: 0, steps: levels.length };
-        this.job = { item: null, controller, stopping: null, joining: false, ended: null };
+        this.job = { item: null, remaster: null, controller, stopping: null, joining: false, ended: null };
         const work = this.workOf('test');
         const test = async () => {
             await fsp.rm(work, { recursive: true, force: true });
@@ -692,6 +728,8 @@ class Remaster {
         return {
             unfit: this.unfit,
             card: this.card,
+            // A film can have more than one level: before, asking for another replaced it.
+            several: true,
             // `needs`: what each level has to download first, in bytes. `takes`: what is here, on the disk.
             setup: { ...this.setup.state(), needs: Object.fromEntries(Object.keys(LEVELS).map((level) => [level, this.setup.sizeFor(PART[level])])), takes: this.setup.takes() },
             testing: this.testing,
@@ -705,11 +743,12 @@ class Remaster {
         return this.engine.now() < this.quietUntil ? 'soon' : null;
     }
 
-    itemState(item) {
-        const { remaster } = item;
-        if (!remaster) return null;
+    /** The levels of a film, in their own order. */
+    itemStates(item) { return inOrder(item.remasters).map((remaster) => this.stateOf(remaster)); }
+
+    stateOf(remaster) {
         const { level, sound, status, reason, done, total, size, made } = remaster;
-        const job = this.job && this.job.item === item ? this.job : null;
+        const job = this.job && this.job.remaster === remaster ? this.job : null;
         return {
             level, sound, status, size,
             reason: status === 'waiting' && (reason === null || reason === 'watching') ? this.quiet() : reason,
@@ -723,10 +762,10 @@ class Remaster {
         };
     }
 
-    /** Requests that go on by themselves, for the icon by the clock. */
+    /** Those that go on by themselves, for the icon by the clock. */
     left() {
-        return this.engine.items.filter(({ status, missing, remaster }) => status === 'done' && !missing && remaster && ['waiting', 'working'].includes(remaster.status) &&
-            (this.canRun(remaster) || this.setup.work !== null));
+        return this.all().filter(({ item, remaster }) => item.status === 'done' && !item.missing && ['waiting', 'working'].includes(remaster.status) &&
+            (this.canRun(remaster) || this.setup.work !== null)).map(({ remaster }) => remaster);
     }
 }
 
@@ -736,4 +775,4 @@ async function readJson(file) {
     try { return JSON.parse(await fsp.readFile(file, 'utf8')); } catch { return null; }
 }
 
-module.exports = { Remaster, RemasterError, readRemaster, readCard, unfitReason, LEVELS, DEFAULT_LEVEL };
+module.exports = { Remaster, RemasterError, readRemasters, inOrder, nameOf, readCard, unfitReason, LEVELS, DEFAULT_LEVEL };

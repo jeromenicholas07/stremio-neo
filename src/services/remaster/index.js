@@ -1,4 +1,4 @@
-// Remaster for components: the engine's state, and starting one.
+// AI Enhance for components: the engine's state, and what can be asked of it.
 
 const React = require('react');
 const { useToast } = require('stremio/common');
@@ -26,9 +26,9 @@ function useRemasterActions() {
         };
         return {
             start: attempt((id, level, sound) => downloads.act(id, 'remaster', { level, sound })),
-            pause: attempt((id) => downloads.act(id, 'remaster-pause')),
-            resume: attempt((id) => downloads.act(id, 'remaster-resume')),
-            remove: attempt((id) => downloads.act(id, 'remaster-remove')),
+            pause: attempt((id, level) => downloads.act(id, 'remaster-pause', { level })),
+            resume: attempt((id, level) => downloads.act(id, 'remaster-resume', { level })),
+            remove: attempt((id, level) => downloads.act(id, 'remaster-remove', { level })),
             setUp: attempt(() => downloads.remaster('setup')),
             removeAi: attempt(() => downloads.remaster('setup-remove')),
         };

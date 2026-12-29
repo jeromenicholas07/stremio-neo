@@ -1,13 +1,14 @@
-// Remaster in words: the levels, how long they take, and where one is.
-// The work itself is done on this PC by the download engine (downloads/remaster.js).
+// AI Enhance in words: the levels, how long they take, and where one is.
+// The work itself is done on this PC by the download engine, which calls it a
+// remaster (downloads/remaster.js).
 
-const { formatBytes, formatTimeLeft } = require('../downloads/format');
+const { formatBytes, percentOf } = require('../downloads/format');
 
 const LEVELS = [
-    { id: 'quick', name: 'Quick', gives: 'Clean and steady, with less fine detail' },
+    { id: 'quick', name: 'Quick', gives: 'Clean and steady, less fine detail' },
     { id: 'standard', name: 'Standard', gives: 'Natural faces and fabric, close to the copy' },
-    { id: 'best', name: 'Best', gives: 'The AI adds lifelike skin, hair and fabric' },
-    { id: 'ultra', name: 'Ultra', gives: 'The same for every single frame. Steadiest in fast action' },
+    { id: 'best', name: 'Best', gives: 'Adds lifelike skin, hair and fabric' },
+    { id: 'ultra', name: 'Ultra', gives: 'Best for every single frame, steadiest in fast action' },
 ];
 const DEFAULT_LEVEL = 'standard';
 const levelName = (id) => (LEVELS.find((level) => level.id === id) || LEVELS[1]).name;
@@ -61,9 +62,9 @@ function aboutText(seconds) {
 }
 
 const UNFIT = {
-    'no-card': 'Remastering needs an NVIDIA RTX graphics card with 8 GB of memory or more. This PC has no NVIDIA card.',
-    'small-card': 'Remastering needs an NVIDIA RTX graphics card with 8 GB of memory or more. The one in this PC can’t do it.',
-    'old-driver': 'Remastering needs a newer NVIDIA driver. Update it in the NVIDIA app, then start Neo again.',
+    'no-card': 'AI Enhance needs an NVIDIA RTX graphics card with 8 GB of memory or more. This PC has no NVIDIA card.',
+    'small-card': 'AI Enhance needs an NVIDIA RTX graphics card with 8 GB of memory or more. The one in this PC can’t do it.',
+    'old-driver': 'AI Enhance needs a newer NVIDIA driver. Update it in the NVIDIA app, then start Neo again.',
 };
 const unfitText = (reason) => UNFIT[reason] || null;
 
@@ -76,7 +77,7 @@ const SETUP_FAILURES = {
 
 function setupText({ setup, testing }) {
     if (testing) return `Trying the AI out on this PC, ${testing.step} of ${testing.steps}`;
-    if (setup.running) return setup.stage === 'unpacking' ? 'Installing the AI' : `Downloading the AI, ${formatBytes(setup.received)} of ${formatBytes(setup.size)}`;
+    if (setup.running) return setup.stage === 'unpacking' ? 'Installing the AI' : `Downloading the AI first, ${formatBytes(setup.received)} of ${formatBytes(setup.size)}`;
     if (setup.failure) return SETUP_FAILURES[setup.failure] || 'The AI couldn’t be installed. Try again.';
     return null;
 }
@@ -86,11 +87,11 @@ const WAITING = {
     busy: 'Paused while something runs full screen',
     battery: 'Paused until the PC is plugged in',
     hot: 'Paused for the graphics card to cool down',
-    running: 'Another remaster is still running',
+    running: 'Waiting for the one before to end',
     space: 'Waiting for space on the drive',
     again: 'Interrupted, trying again',
 };
-const WORKING = { studying: 'Looking at the film', starting: 'Starting the AI', finishing: 'Finishing' };
+const WORKING = { studying: 'Looking at the film', starting: 'Starting the AI', finishing: 'Putting the film together' };
 const ERRORS = {
     hdr: 'This copy is HDR, which is left as it is',
     unreadable: 'The film’s file can’t be read',
@@ -98,29 +99,45 @@ const ERRORS = {
     'no-card': 'The graphics card isn’t answering. Restart the PC, then try again.',
 };
 
+/** The levels asked for of a download, each with the stream that plays it once it is ready. */
+function levelsOf(item) {
+    if (!item) return [];
+    if (Array.isArray(item.remasters)) return item.remasters;
+    // An engine from before there could be several.
+    return item.remaster ? [{ ...item.remaster, play: item.remaster.ready ? item.play : null }] : [];
+}
+
+/** Whether another level would replace the one there is: the engine is older than this page until Neo is started again. */
+const mustRestart = (engine, levels) => engine.several !== true && levels.length > 0;
+
+// The film has to be here first.
+const DOWNLOAD = { paused: 'Waiting: the film’s download is paused', error: 'Waiting: the film couldn’t be downloaded' };
+
 /**
- * One line on where a remaster is.
- * @param {object} item - a download with `remaster`
+ * One line on where a level is.
+ * @param {object} remaster - one of `levelsOf`
+ * @param {object} item - the download it is of
  * @param {object | null} engine - the engine's own state (`state.remaster`)
  */
-function statusText(item, engine) {
-    const { status, reason, percent, secondsLeft, soundPercent, missing, level } = item.remaster;
+function statusText(remaster, item, engine) {
+    const { status, reason, percent, soundPercent, missing } = remaster;
     switch (status) {
-        case 'done': return `Remastered, ${levelName(level)}`;
+        case 'done': return 'Ready to play';
         case 'paused': return percent > 0 ? `Paused at ${percent}%` : 'Paused';
         case 'error': return ERRORS[reason] || 'It stopped with an error. Try again, or choose another level.';
         case 'working':
             if (reason === 'sound') return `Cleaning the sound, ${soundPercent || 0}%`;
             if (WORKING[reason]) return WORKING[reason];
-            return [`Remastering, ${percent}%`, secondsLeft !== null ? formatTimeLeft(secondsLeft) : null].filter(Boolean).join(' · ');
+            return `Enhancing, ${percent}%`;
         default: {
             const setup = engine ? setupText(engine) : null;
-            if (item.status !== 'done') return 'Starts when the film is downloaded';
+            if (item.status === 'downloading') return `Downloading the film first, ${percentOf(item)}%`;
+            if (item.status !== 'done') return DOWNLOAD[item.status] || 'Waiting for the film to download';
             if (setup) return setup;
             if (reason === 'memory') return missing > 0 ? `Waiting for memory: close a few apps (about ${Math.ceil(missing)} GB short)` : 'Waiting for free memory. Closing a few apps helps';
             if (reason === 'soon') return percent > 0 ? `Goes on in a moment (${percent}%)` : 'Starts in a moment';
             if (WAITING[reason]) return percent > 0 ? `${WAITING[reason]} (${percent}%)` : WAITING[reason];
-            return percent > 0 ? `In the queue, ${percent}% done` : 'In the queue';
+            return percent > 0 ? `Waiting for its turn, ${percent}% done` : 'Waiting for its turn';
         }
     }
 }
@@ -128,18 +145,15 @@ function statusText(item, engine) {
 /** Whether the AI couldn't be put on this PC: nothing goes on until that is tried again. */
 const setupFailed = (engine) => Boolean(engine && !engine.setup.running && engine.setup.failure);
 
-/** Whether there is a finished one to play, also while its sound is being changed. */
-const isRemastered = (item) => Boolean(item && item.remaster && item.remaster.ready && item.play);
-/** How far the bar below a remaster is, in percent. */
-const progressOf = ({ status, reason, percent, soundPercent }, engine) => {
+/** How far a level's bar is, in percent. */
+const progressOf = ({ status, reason, percent, soundPercent }, item, engine) => {
     const { setup } = engine;
+    if (item.status !== 'done') return percentOf(item);
     if (status === 'waiting' && setup.running && setup.size > 0) return Math.min(100, setup.received / setup.size * 100);
     return reason === 'sound' && soundPercent !== null ? soundPercent : percent;
 };
 /** Whether cancelling would throw work away. */
 const hasWork = ({ status, ready, percent }) => status !== 'done' && !ready && percent > 0;
-const isActive = (item) => Boolean(item && item.remaster && ['waiting', 'working'].includes(item.remaster.status));
-/** Whether a stream is a remastered copy: nothing is to be added to that one. */
-const isRemasteredStream = (stream) => Boolean(stream && stream.behaviorHints && stream.behaviorHints.bingeGroup === 'neo-remastered');
+const isActive = ({ status }) => ['waiting', 'working'].includes(status);
 
-module.exports = { LEVELS, DEFAULT_LEVEL, levelName, secondsOf, usual, progressOf, hasWork, estimate, estimateSound, aboutText, unfitText, setupText, setupFailed, statusText, isRemastered, isActive, isRemasteredStream };
+module.exports = { LEVELS, DEFAULT_LEVEL, levelName, levelsOf, mustRestart, secondsOf, usual, progressOf, hasWork, estimate, estimateSound, aboutText, unfitText, setupText, setupFailed, statusText, isActive };

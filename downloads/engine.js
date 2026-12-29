@@ -15,7 +15,7 @@ const path = require('path');
 const { NetError, openPublic, readPublic, openLocal, readLocalJson, parsePublicUrl, cleanHeaders } = require('./net');
 const policy = require('./policy');
 const streamKey = require('./streamKey');
-const { Remaster, readRemaster } = require('./remaster');
+const { Remaster, readRemasters } = require('./remaster');
 
 const { MB } = policy;
 
@@ -341,7 +341,7 @@ class Engine {
                     && /\.(?:srt|vtt)$/i.test(entry.file) && policy.isInside(raw.root, path.join(raw.root, entry.file)))
                 .map(({ lang, file }) => ({ lang, file })),
             subtitlesChecked: raw.subtitlesChecked === true,
-            remaster: readRemaster(raw.remaster, raw.root),
+            remasters: readRemasters(raw, raw.id, raw.root),
         };
     }
 
@@ -524,6 +524,7 @@ class Engine {
             tried: [],
             subtitles: [],
             subtitlesChecked: false,
+            remasters: [],
         };
         item.file = await this.chooseFile(item, policy.videoExtension(saved.filename) || 'mkv');
         this.links.set(item.id, live);
@@ -643,7 +644,7 @@ class Engine {
 
     async deleteItem(item) {
         if (this.remaster) await this.remaster.forget(item);
-        else if (item.remaster && item.remaster.file) await this.deleteFile(item, path.join(item.root, item.remaster.file));
+        else for (const { file } of item.remasters) if (file) await this.deleteFile(item, path.join(item.root, file));
         await this.deleteFile(item, this.partPath(item));
         for (const { file } of item.subtitles) await this.deleteFile(item, path.join(item.root, file));
         if (item.status === 'done') await this.deleteFile(item, this.filePath(item));
@@ -662,8 +663,8 @@ class Engine {
     // below a folder downloads were saved to, and reached without a link
     // leading out of it.
     async deleteFile(item, file) {
-        const made = item.remaster && item.remaster.file ? path.join(item.root, item.remaster.file) : null;
-        const own = [this.filePath(item), this.partPath(item), ...item.subtitles.map((entry) => path.join(item.root, entry.file)), ...(made ? [made, `${made}.part`] : [])];
+        const made = item.remasters.filter((remaster) => remaster.file).map((remaster) => path.join(item.root, remaster.file));
+        const own = [this.filePath(item), this.partPath(item), ...item.subtitles.map((entry) => path.join(item.root, entry.file)), ...made.flatMap((one) => [one, `${one}.part`])];
         const kind = /\.(?:srt|vtt)$/i.test(file) || policy.videoExtension(file.replace(/\.part$/, ''));
         if (!own.includes(file) || !kind || !this.roots.includes(item.root) || !policy.isInside(item.root, file)) {
             throw new DownloadsError('unsafe-delete');
@@ -1085,9 +1086,12 @@ class Engine {
             const size = await fsp.stat(this.filePath(item)).then((stat) => stat.size, () => null);
             if (size !== null) item.missing = size === item.size ? undefined : 'file';
             else item.missing = await fsp.stat(item.root).then(() => 'file', () => 'drive');
-            // A remastered copy that was deleted by hand; not one on a drive that is away.
-            const atIt = this.remaster !== null && this.remaster.isAt(item);
-            if (item.remaster && item.remaster.made && item.missing !== 'drive' && !atIt && !await exists(path.join(item.root, item.remaster.file))) item.remaster = null;
+            // Remastered copies that were deleted by hand; not those on a drive that is away.
+            if (item.missing === 'drive') continue;
+            for (const remaster of item.remasters) {
+                const atIt = this.remaster !== null && this.remaster.isAt(remaster);
+                if (remaster.made && !atIt && !await exists(path.join(item.root, remaster.file))) item.remasters = item.remasters.filter((other) => other !== remaster);
+            }
         }
         this.free = await this.freeSpace(this.folder);
     }
@@ -1309,7 +1313,7 @@ class Engine {
                 tried: item.tried,
                 subtitles: item.subtitles.map(({ lang }) => lang),
                 subtitlesChecked: item.subtitlesChecked,
-                remaster: this.remaster ? this.remaster.itemState(item) : null,
+                remasters: this.remaster ? this.remaster.itemStates(item) : [],
                 hasDetails: this.hasMeta(item),
                 offline: item.status === 'done' && !item.missing && this.hasMeta(item),
             })),
@@ -1326,15 +1330,15 @@ class Engine {
         // Asked for by hand and hours long: it goes on after the window is
         // closed, whatever is set for downloads. So does the download it waits for.
         const remastering = this.remaster ? this.remaster.left() : [];
-        const wanted = this.remaster ? active.filter(({ remaster }) => remaster && remaster.status === 'waiting') : [];
+        const wanted = this.remaster ? active.filter(({ remasters }) => remasters.some(({ status }) => status === 'waiting')) : [];
         const setup = this.remaster !== null && this.remaster.setup.work !== null;
         const goesOn = remastering.length + wanted.length > 0 || setup;
-        const now = remastering.map((item) => this.remaster.itemState(item)).find(({ status }) => status === 'working');
+        const now = remastering.map((remaster) => this.remaster.stateOf(remaster)).find(({ status }) => status === 'working');
         return {
             active: (this.settings.keepRunning ? active.length : wanted.length) + remastering.length + (setup ? 1 : 0),
             percent: now ? now.percent : percent,
             keepRunning: this.settings.keepRunning || goesOn,
-            ...(goesOn ? { text: now ? `Remastering, ${now.percent}%` : wanted.length > 0 ? `Downloading a film to remaster, ${percent}%` : 'Remaster is waiting' } : {}),
+            ...(goesOn ? { text: now ? `Enhancing, ${now.percent}%` : wanted.length > 0 ? `Downloading a film to enhance, ${percent}%` : 'AI Enhance is waiting' } : {}),
         };
     }
 }
