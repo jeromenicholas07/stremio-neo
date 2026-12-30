@@ -102,6 +102,8 @@ DARKEST = 0.02
 CELLS = (36, 64)
 FOLLOW_SCENE = 0.15
 CUT = 0.22
+HIGHLIGHTS = 0.72  # from here on they are pressed together, so that none is lost at white
+MOST_WHITE = 1.15  # what is brighter still is a lamp, and may be white
 CORE = 2.0
 LEAST_NOISE = 0.004
 MUCH_NOISE = 0.01
@@ -173,6 +175,8 @@ class Correction:
         if grade and not (grade["saturation"] == 1 and grade["range"] == 1 and all(v == 1 for v in grade["white"] + grade["gamma"])):
             of = lambda values: torch.tensor(values, device=device, dtype=torch.float32).view(1, 3, 1, 1)
             self.color = (of(grade["white"]), float(grade["range"]), of(grade["gamma"]), float(grade["saturation"]))
+            brightest = (1 + (1 / grade["range"] - 1) * 1.2) / min(grade["white"])
+            self.most = min(MOST_WHITE, max(1.0, *(brightest ** value for value in grade["gamma"])))
         self.luma = torch.tensor(LUMA, device=device).view(3, 1, 1)
         self.grid = None
         screen = look.get("screen")
@@ -256,8 +260,38 @@ class Correction:
         l = luma(x)
         x = l + (x - l) * saturation
         x = torch.where(x <= 1, torch.lerp(x, x * x * (3 - 2 * x), 0.05), x)
-        over = (x - 0.9).clamp_min(0)
-        return (x.clamp_max(0.9) + over / (1 + over * 6)).clamp(0, 1)
+        # The brightest this copy can become is white, and all below keeps its distance:
+        # cut off instead, curtains and clouds would be white areas.
+        steep = (self.most - HIGHLIGHTS) / (1 - HIGHLIGHTS)
+        over = ((x - HIGHLIGHTS) / (self.most - HIGHLIGHTS)).clamp(0, 1)
+        return x.clamp(0, HIGHLIGHTS) + (1 - HIGHLIGHTS) * steep * over / (1 + (steep - 1) * over)
+
+
+# Lines finer than the small picture the AI starts from can show: an old screen in the
+# film, a fence far away. Made smaller, they become broad stripes that aren't there, and
+# the AI draws those out; at full size it takes them for stripes itself. So it gets a
+# picture without them, and they go back in afterwards. How much finer drawing there is than it can show, against what
+# it can: over 200 on such a screen, 3 at most on hair, edges and lights.
+LINES = (6, 25)
+FINER = 0.55  # of the small picture's pixels: what is finer than that it can't show
+
+
+def fine_lines(x, size):
+    """Where there are such lines, 0 to 1, in a picture of `size`, and this one without them."""
+    l = luma(x)
+    small = lambda y: F.interpolate(y, size=size, mode="area")
+    high = l - blur(l, FINER * x.shape[-1] / size[1])
+    drawn = small(l - high)
+    drawn = drawn - blur(drawn, 1.5)
+    where = smoothstep(*LINES, blur(small(high * high), 4) / (blur(drawn * drawn, 4) + 1))
+    return where, x - F.interpolate(where, size=x.shape[-2:], mode="bilinear", align_corners=False) * high
+
+
+def with_lines(made, copy, where, scale):
+    """The copy's own lines instead of whatever the AI made of them. `scale`: how many
+    times larger than the small picture this is."""
+    where = F.interpolate(where, size=made.shape[-2:], mode="bilinear", align_corners=False)
+    return torch.lerp(made, blur_all(made, FINER * scale) + copy - blur_all(copy, FINER * scale), where).clamp(0, 1)
 
 
 # ── After the AI ────────────────────────────────────────────────────────────

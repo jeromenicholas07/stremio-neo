@@ -11,7 +11,7 @@ const { useRemasterActions, levelName, statusText, progressOf, isPlayable, hasWo
 
 // `item`: the download it is made from. `level`: one of its levels.
 const EnhancedRow = ({ className, item, level, engine, href, onPlay }) => {
-    const { pause, resume, remove, setUp } = useRemasterActions();
+    const { start, pause, resume, remove, setUp } = useRemasterActions();
     const [asking, setAsking] = React.useState(false);
     const { status, ready, percent } = level;
     const name = levelName(level.level);
@@ -42,6 +42,7 @@ const EnhancedRow = ({ className, item, level, engine, href, onPlay }) => {
                 {isActive(level) ? <ActionButton title={`Pause ${name}`} icon={'pause'} onClick={() => pause(item.id, level.level)} /> : null}
                 {status === 'paused' ? <ActionButton title={`Resume ${name}`} icon={'play'} onClick={() => resume(item.id, level.level)} /> : null}
                 {status === 'error' ? <ActionButton title={`Try ${name} again`} icon={'reset'} onClick={() => resume(item.id, level.level)} /> : null}
+                {level.newerSound ? <ActionButton title={'Clean the sound again: Neo now makes it even in volume. Takes minutes, the film can be played meanwhile'} icon={'audio-tracks'} onClick={() => start(item.id, level.level, true)} /> : null}
                 {
                     done ?
                         <ActionButton title={`Delete ${name}`} icon={'bin'} onClick={() => setAsking(true)} />

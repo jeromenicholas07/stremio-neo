@@ -24,6 +24,9 @@ const BLACK_FRAMES = 0.15;
 const BLACK_SHARE = 0.85;
 const WHITE_FRAMES = 0.88;
 const MIN_RANGE = 0.25;
+// So bright are a film's brightest scenes: only lamps are at full white. Brought
+// to that, a copy was too bright all over, and one bright enough became more so.
+const FULL = 0.92;
 // Greys are looked for in the middle tones, among the least colored pixels.
 const GREY_FROM = 0.12;
 const GREY_TO = 0.85;
@@ -190,9 +193,9 @@ function fitGrade(samples, screen = null, need = 1) {
     // is missing after that went with the veil, and only the bright lost it.
     const dimmed = brightest(frames);
     const balance = channels.map((c) => Math.exp(tint[c] - strongest));
-    const white = balance.map((value) => value * dimmed);
+    const white = balance.map((value) => value * Math.min(1, dimmed / FULL));
     const evened = raised.map((list) => list.map((p) => p.map((v, c) => v / white[c])));
-    const range = brightest(evened);
+    const range = Math.min(1, brightest(evened) / FULL);
     let stretched = evened.map((list) => list.map((p) => stretch(p, range).map((v) => clamp(v, 0, 1))));
 
     // And what is left of it in the greys, evened out by a gamma per channel.

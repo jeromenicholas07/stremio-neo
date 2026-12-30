@@ -86,6 +86,7 @@ const finishes = async (jobFile, job, onLine) => {
     if (task === 'sound') {
         onLine({ sound: 40 });
         fs.writeFileSync(path.join(work, 'sound.mka'), 'x');
+        fs.writeFileSync(path.join(work, 'sound.json'), JSON.stringify({ whole: true, with: 2 }));
         return { fps: null };
     }
     onLine({ at: 1200, of: frames, fps: 20 });
@@ -826,6 +827,31 @@ describe('a remaster', () => {
             await engine.remaster.cancel(engine.find(ID), 'standard');
             expect(fs.existsSync(path.join(films(), file))).toBe(false);
         });
+    });
+
+    test('a sound cleaned by an older Neo can be cleaned again, and only that is done', async () => {
+        const file = path.join('Film (2012)', 'Film (2012) [Enhanced Standard].mkv');
+        fs.mkdirSync(path.dirname(film()), { recursive: true });
+        fs.writeFileSync(path.join(films(), file), 'hours of work');
+        const tasks = [];
+        const joined = [];
+        const engine = await makeEngine({
+            joined,
+            items: [item({ remasters: [{ level: 'standard', sound: true, status: 'done', reason: null, done: 2400, total: 2400, file, made: { sound: true }, size: 11 }] })],
+            guard: (jobFile, job, onLine) => { tasks.push(JSON.parse(fs.readFileSync(jobFile, 'utf8')).task); return finishes(jobFile, job, onLine); },
+        });
+        expect(now(engine, 'standard')).toMatchObject({ status: 'done', sound: true, newerSound: true });
+        await engine.remaster.request(engine.find(ID), 'standard', true);
+        expect(now(engine, 'standard')).toMatchObject({ ready: true, newerSound: false });
+        await until(() => now(engine, 'standard').status === 'done' && joined.length > 0, 'done again');
+        expect(tasks).toEqual(['sound']);
+        expect(joined[joined.length - 1].join(' ')).toContain('-i sound.mka');
+        expect(now(engine, 'standard')).toMatchObject({ sound: true, newerSound: false });
+        expect(engine.find(ID).remasters[0].made).toEqual({ sound: true, with: 2 });
+        // Asked for once more there is nothing to do.
+        await engine.remaster.request(engine.find(ID), 'standard', true);
+        expect(now(engine, 'standard').status).toBe('done');
+        expect(tasks).toHaveLength(1);
     });
 
     test('waits until the film is downloaded; asked for by hand, neither is cleaned up by itself', async () => {

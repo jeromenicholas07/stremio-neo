@@ -27,7 +27,7 @@ were hard to tell apart, and it could only do a fraction of this.
 | model code | `downloads/ai/relay/` | RelayVSR (Apache-2.0), loaded piece by piece: Quick and Standard |
 | second AI | `downloads/ai/vovr/`, `detail.py` | VOVR (MIT), rewritten lean: makes up believable detail, in tiles of about 512 |
 | paces | `downloads/ai/redraw.py`, `carry.py` | Best: draws every 1st, 2nd or 4th frame by how fast things move; carries the detail to the rest |
-| sound | `downloads/ai/sound.py`, `voice/` | echo removal, voices apart from the rest (Inworld, Apache-2.0), hiss, level, tone, width |
+| sound | `downloads/ai/sound.py`, `voice/` | echo removal, voices apart from the rest (Inworld, Apache-2.0), hiss, even volume, tone, width |
 | conversion | `downloads/ai/convert.py` | VOVR's 6.4 GB of files into one of 3.2 GB, tensor by tensor, nothing in them can run |
 | jobs | `downloads/remaster.js` | queue, setup, resume, joining the pieces with the film's own sound and subtitles |
 | watching early | `downloads/growing.js` | the unfinished film as one ordinary file of full length, put together while it is read |
@@ -76,6 +76,21 @@ Cause: Windows' memory allowance (RAM + page file) ran out; memory on the card c
   made dark things black: the cut is measured, too (`cut`), and goes back.
 - Judged on 280 pictures from ten made-up cameras, as recorded and with the contrast raised, all from one film
   (Tears of Steel). Black areas: 8.5 before, 5 now, 4.9 in the film.
+
+## Even volume (`sound.py`, 2026-12-30)
+- The user's own film showed it: cleaning had made the volume more uneven (range 10.9 -> 15.5 LU, the quietest
+  tenth 9 dB lower, 178 instead of 55 jumps of over 10 dB), because it undid the riding of the recorder's level.
+- Now voices and the rest get a gain each. Voices: every phrase 0.8 of the way to the level all voices have. The
+  rest: loud down, very quiet as it is, up to 7 dB aside while someone speaks. Then -16 LUFS, like such copies.
+- To try settings on a whole film within a second: trial folder `ears`, `powers.py` once, then `tune.py`.
+- A finished film says what its sound was made with (`made.with`), so that it can be done again (`newerSound`).
+
+## What the user's film showed of the picture (2026-12-30)
+- White was brought to full. A film's brightest scenes are at about 0.92 of it (`FULL` in `grade.js`): copies came
+  out too bright, and one that was bright enough became more so. Above 0.72 a curve that ends at white.
+- An old screen in the film: lines finer than the small picture the AI starts from can show became broad stripes in
+  it, and the AI drew them out. What is wrong in the small picture can be told and is taken out, and afterwards
+  the copy's own lines go in (`fine_lines`, `with_lines`). Everywhere else nothing changes.
 
 ## Speed (looked up again on 2026-12-30)
 - Nothing published beats RelayVSR for this: ReCaVSR and SwiftVR are slower, RelayVSR X2 keeps a camera's blur.

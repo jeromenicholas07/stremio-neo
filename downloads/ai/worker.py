@@ -30,6 +30,7 @@ DETAILED = ("best", "ultra")  # done by another AI at the picture's own size (re
 PIECE = 480  # frames in a piece, then at the next cut: this much is lost at most when stopped
 PIECE_MOST = 900
 SCALE = 4  # the AI's picture, in each direction
+SOME_LINES = 0.02  # less is none (picture.fine_lines)
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 
@@ -396,20 +397,25 @@ class Relayed:
 
         def pairs():
             for frame in frames:
-                kept.append(frame)
-                yield self.shrink(frame), frame
+                small, whole, lines = self.shrink(frame)
+                kept.append((frame, lines))
+                yield small, whole
 
         for made in self.stream.enhance(pairs()):
-            yield self.complete(made, kept.pop(0))
+            yield self.complete(made, *kept.pop(0))
 
     def shrink(self, whole):
-        x = self.F.interpolate(whole.unsqueeze(0).float(), size=self.small, mode="area")
-        return x.round_().to(self.torch.uint8)[0]
+        lines, whole = self.picture.fine_lines(whole.unsqueeze(0).float(), self.small)
+        small = self.F.interpolate(whole, size=self.small, mode="area")
+        small, whole = (x.round_().clamp_(0, 255).to(self.torch.uint8)[0] for x in (small, whole))
+        return small, whole, (lines, lines.amax())
 
-    def complete(self, made, copy):
+    def complete(self, made, copy, lines):
         copy = self.picture.resize(copy.unsqueeze(0).float() / 255, *self.size)
         x = self.picture.resize(made[:, :, :self.made[0]], *self.size)
-        return self.picture.own_detail(self.picture.own_color(x, copy), copy)
+        x = self.picture.own_detail(self.picture.own_color(x, copy), copy)
+        where, most = lines
+        return self.picture.with_lines(x, copy, where, self.size[1] / self.small[1]) if float(most) > SOME_LINES else x
 
 
 class Detailed:
@@ -418,13 +424,36 @@ class Detailed:
     def __init__(self, remaster):
         import torch
 
+        import picture
         from redraw import Redraw
 
         torch.backends.cuda.matmul.allow_tf32 = True
+        self.torch, self.picture = torch, picture
         job = remaster.job
         self.size = (remaster.height, remaster.width)
-        self.shot = Redraw(job["weights"]["detail"], *self.size, every=job["level"] == "ultra", rows=job.get("rows", 33), tile=job.get("tile", 560),
-                           threads=max(2, own_cores())).shot
+        self.small = (remaster.height // SCALE, remaster.width // SCALE)
+        self.redraw = Redraw(job["weights"]["detail"], *self.size, every=job["level"] == "ultra", rows=job.get("rows", 33), tile=job.get("tile", 560),
+                             threads=max(2, own_cores()))
+
+    def shot(self, frames):
+        kept = []
+
+        def without_lines():
+            for frame in frames:
+                where, whole = self.picture.fine_lines(frame.unsqueeze(0).float(), self.small)
+                if float(where.amax()) > SOME_LINES:
+                    kept.append((frame.cpu(), where))
+                    frame = whole.round_().clamp_(0, 255).to(self.torch.uint8)[0]
+                else:
+                    kept.append(None)
+                yield frame
+
+        for x in self.redraw.shot(without_lines()):
+            lines = kept.pop(0)
+            if lines is not None:
+                copy, where = lines
+                x = self.picture.with_lines(x, copy.cuda().unsqueeze(0).float() / 255, where, SCALE)
+            yield x
 
 
 def own_cores():

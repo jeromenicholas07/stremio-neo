@@ -43,6 +43,9 @@ const PASSING = ['hot', 'again', 'running', 'memory'];
 const PASSING_MS = 30 * 60 * 1000;
 // Bytes a second of the finished film, for looking whether it fits. Generous.
 const SIZE_PER_SECOND = { quick: 1300000, standard: 1300000, best: 1900000, ultra: 1900000 };
+// How the sound is cleaned (ai/sound.py): 2 since it is even in volume, too. A
+// film finished with less can have it done again.
+const SOUND_MADE = 2;
 // The sound on its way: four files of plain numbers.
 const SOUND_PER_SECOND = 600000;
 // The film's own sound and subtitles, for watching it before it is finished.
@@ -105,7 +108,7 @@ function readRemaster(raw, id, root) {
     if (!raw || typeof raw !== 'object' || !(raw.level in LEVELS) || !STATUSES.includes(raw.status)) return null;
     const file = typeof raw.file === 'string' && policy.videoExtension(raw.file) && policy.isInside(root, path.join(root, raw.file)) ? raw.file : null;
     if (raw.status === 'done' && file === null) return null;
-    const made = file !== null && (raw.status === 'done' || Boolean(raw.made)) ? { sound: raw.made ? raw.made.sound === true : raw.sound === true } : null;
+    const made = file !== null && (raw.status === 'done' || Boolean(raw.made)) ? { sound: raw.made ? raw.made.sound === true : raw.sound === true, with: raw.made ? whole(raw.made.with) || 1 : 1 } : null;
     return {
         level: raw.level,
         sound: raw.sound === true,
@@ -124,6 +127,9 @@ function readRemaster(raw, id, root) {
         work: raw.work === id ? id : folderFor(id, raw.level),
     };
 }
+
+// Finished with its sound cleaned as an older Neo did.
+const isOlder = ({ made }) => made !== null && made.sound && made.with < SOUND_MADE;
 
 // The part of the AI a request still needs: none to leave the sound out, and
 // for cleaning only the sound not the one for the picture.
@@ -287,8 +293,9 @@ class Remaster {
 
     // The same picture: what there is of it stays, and only the sound is done or left out.
     async changeSound(item, remaster, sound) {
-        if (remaster.sound === sound) return this.resume(item, remaster.level);
-        if (remaster.made && remaster.made.sound === sound) return this.putBack(item, remaster);
+        const again = sound && remaster.status === 'done' && isOlder(remaster);
+        if (remaster.sound === sound && !again) return this.resume(item, remaster.level);
+        if (remaster.made && remaster.made.sound === sound && !again) return this.putBack(item, remaster);
         await this.stopJobOf(remaster);
         if (remaster.made === null) this.close(remaster);
         remaster.sound = sound;
@@ -769,7 +776,7 @@ class Remaster {
         if (finished && this.isOpen(item, remaster)) throw new RemasterError('playing');
         // In one go: the one there may be hours of work.
         await fsp.rename(`${target}.part`, target);
-        remaster.made = { sound: Boolean(cleaned) };
+        remaster.made = { sound: Boolean(cleaned), with: cleaned ? await madeWith(work) : 1 };
         remaster.size = (await fsp.stat(target)).size;
     }
 
@@ -912,6 +919,7 @@ class Remaster {
             reason: status === 'waiting' && (reason === null || reason === 'playing') ? (item !== null && this.isOpen(item, remaster) ? 'playing' : null) : reason,
             // Finished: it can be played, also while its sound is changed.
             ready: made !== null,
+            newerSound: status === 'done' && isOlder(remaster),
             soundPercent: job && job.sound >= 0 ? job.sound : null,
             early: this.earlyOf(remaster, job),
             // It is its AI that is being fetched, not another level's.
@@ -950,6 +958,8 @@ function restOf(streams, cleaned, subtitles, film) {
 }
 
 const exists = (file) => fsp.access(file).then(() => true, () => false);
+
+const madeWith = (work) => readJson(path.join(work, 'sound.json')).then((state) => whole(state && state.with) || 1);
 
 async function readJson(file) {
     try { return JSON.parse(await fsp.readFile(file, 'utf8')); } catch { return null; }

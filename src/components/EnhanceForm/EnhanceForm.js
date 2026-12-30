@@ -36,7 +36,8 @@ const EnhanceForm = ({ type, seconds, engine, levels, copy, copies, searching, o
     // On, unless this quality was made without: the film's own sound stays there to choose.
     const sound = ownSound !== null ? ownSound : existing === null || existing.sound;
     const failed = existing !== null && existing.status === 'error';
-    const onlySound = existing !== null && !failed && sound !== existing.sound;
+    const newerSound = existing !== null && existing.newerSound === true && sound;
+    const onlySound = existing !== null && !failed && (sound !== existing.sound || newerSound);
     const tooOld = mustRestart(engine, levels) && existing === null;
     const possible = copy !== null && !tooOld && (existing === null || failed || onlySound);
     const start = async () => {
@@ -102,6 +103,7 @@ const EnhanceForm = ({ type, seconds, engine, levels, copy, copies, searching, o
     ].filter(Boolean);
     const notes = [
         first.length > 0 ? `Neo downloads ${first.join(' and ')} first.` : null,
+        newerSound ? 'Neo cleans the sound better by now: voices and noise are even in volume.' : null,
         onlySound && existing.ready ? 'Only the sound is changed. That takes minutes, and the film can be played meanwhile.' : null,
         chosen === 'best' || chosen === 'ultra' ? 'What the copy barely shows, the AI has to guess: a small or blurry face can come out a little different.' : null,
         `Times are ${engine.speeds !== null ? 'for your graphics card' : 'rough until Neo has tried your graphics card'}${seconds ? '' : `, for ${usual(type).name}`}.`,
@@ -162,7 +164,7 @@ const EnhanceForm = ({ type, seconds, engine, levels, copy, copies, searching, o
                         <span className={styles['option-name']}>Clean up the sound</span>
                         <span className={styles['time']}>{`+ ${time(estimateSound({ seconds, type }, engine.speeds))}`}</span>
                     </span>
-                    <span className={styles['small']}>Less echo and audience, clearer voices. The original stays as a second track.</span>
+                    <span className={styles['small']}>Less echo and audience, clearer voices, even volume. The original stays as a second track.</span>
                 </span>
             </Toggle>
             <p className={styles['small']}>{notes.join(' ')}</p>
@@ -170,8 +172,8 @@ const EnhanceForm = ({ type, seconds, engine, levels, copy, copies, searching, o
                 tooOld ?
                     <p>Neo was updated. Quit it and open it again, then this film can be made at more than one quality.</p>
                     :
-                    <Button className={classnames(styles['start'], { 'disabled': !possible || starting })} title={onlySound ? 'Change the sound' : `Enhance it at the ${levelName(chosen)} level`} disabled={!possible || starting} onClick={start}>
-                        {starting ? 'Starting' : onlySound ? 'Change the sound' : failed ? 'Try again' : existing !== null ? `${levelName(chosen)} is already in the list` : `Start ${levelName(chosen)}`}
+                    <Button className={classnames(styles['start'], { 'disabled': !possible || starting })} title={newerSound ? 'Clean the sound again' : onlySound ? 'Change the sound' : `Enhance it at the ${levelName(chosen)} level`} disabled={!possible || starting} onClick={start}>
+                        {starting ? 'Starting' : newerSound ? 'Clean the sound again' : onlySound ? 'Change the sound' : failed ? 'Try again' : existing !== null ? `${levelName(chosen)} is already in the list` : `Start ${levelName(chosen)}`}
                     </Button>
             }
         </div>
