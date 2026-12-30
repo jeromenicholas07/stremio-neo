@@ -16,7 +16,7 @@ const FROM_ZERO = /\.(mkv|mp4|m4v|mov|webm|avi)$/i;
  * @param {object | null} stream - what of it plays
  * @returns {Array<{ id: string, name: string, url: string }>} the one that plays
  *   first, then the film as downloaded and its finished levels; empty when there
- *   is nothing to compare
+ *   is nothing to compare, or no enhanced one plays
  */
 function versionsOf(item, stream) {
     if (!item || !stream || typeof stream.url !== 'string') return [];
@@ -27,7 +27,7 @@ function versionsOf(item, stream) {
     ];
     const making = levelIn(stream);
     const own = making !== null ? { id: making, name: levelName(making), url: stream.url } : all.find(({ url }) => url === stream.url);
-    if (!own) return [];
+    if (!own || own.id === 'original') return [];
     const others = all.filter(({ id, url }) => id !== own.id && FROM_ZERO.test(decodeURIComponent(url)));
     return others.length > 0 ? [own, ...others] : [];
 }

@@ -58,6 +58,36 @@
                 background-color: var(--secondary-accent-color);
                 animation: sync-pulse 1.2s ease-in-out infinite;
             }
+
+            // The wand is drawn to its edges, the other icons are not.
+            &.version-button {
+                width: 4.25rem;
+
+                .icon {
+                    width: 2rem;
+                    height: 2rem;
+                }
+            }
+
+            .version-badge {
+                position: absolute;
+                bottom: 0.3rem;
+                left: 50%;
+                transform: translateX(-50%);
+                padding: 0 0.4rem;
+                border-radius: 0.55rem;
+                font-size: 0.7rem;
+                font-weight: 600;
+                line-height: 1rem;
+                white-space: nowrap;
+                color: #141414;
+                background-color: #fff;
+
+                &.enhanced {
+                    color: #fff;
+                    background-color: var(--enhance-color);
+                }
+            }
         }
 
         @keyframes sync-pulse {

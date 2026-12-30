@@ -6,7 +6,7 @@ const classnames = require('classnames');
 const { Button } = require('stremio/components');
 const styles = require('./styles');
 
-const OptionButton = ({ className, value, selected, onSelect }) => {
+const OptionButton = ({ className, value, label = `${value}x`, selected, onSelect }) => {
     const onClick = React.useCallback(() => {
         if (typeof onSelect === 'function') {
             onSelect(value);
@@ -17,7 +17,7 @@ const OptionButton = ({ className, value, selected, onSelect }) => {
             className={classnames(className, styles['option'], { 'selected': selected })}
             onClick={onClick}
         >
-            <div className={styles['label']}>{ value }x</div>
+            <div className={styles['label']}>{ label }</div>
             <div className={styles['icon']} />
         </Button>
     );
@@ -25,7 +25,8 @@ const OptionButton = ({ className, value, selected, onSelect }) => {
 
 OptionButton.propTypes = {
     className: PropTypes.string,
-    value: PropTypes.number,
+    value: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
+    label: PropTypes.string,
     selected: PropTypes.bool,
     onSelect: PropTypes.func,
 };

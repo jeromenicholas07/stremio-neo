@@ -20,6 +20,7 @@ const OptionsMenu = require('./OptionsMenu');
 const SubtitlesMenu = require('./SubtitlesMenu');
 const { default: AudioMenu } = require('./AudioMenu');
 const SpeedMenu = require('./SpeedMenu');
+const VersionsMenu = require('./VersionsMenu');
 const { default: SideDrawerButton } = require('./SideDrawerButton');
 const { default: SideDrawer } = require('./SideDrawer');
 const usePlayer = require('./usePlayer');
@@ -92,19 +93,21 @@ const Player = ({ urlParams, queryParams }) => {
     const [subtitlesMenuOpen, , closeSubtitlesMenu, toggleSubtitlesMenu] = useBinaryState(false);
     const [audioMenuOpen, , closeAudioMenu, toggleAudioMenu] = useBinaryState(false);
     const [speedMenuOpen, , closeSpeedMenu, toggleSpeedMenu] = useBinaryState(false);
+    const [versionsMenuOpen, , closeVersionsMenu, toggleVersionsMenu] = useBinaryState(false);
     const [statisticsMenuOpen, , closeStatisticsMenu, toggleStatisticsMenu] = useBinaryState(false);
     const [nextVideoPopupOpen, openNextVideoPopup, closeNextVideoPopup] = useBinaryState(false);
     const [sideDrawerOpen, , closeSideDrawer, toggleSideDrawer] = useBinaryState(false);
 
     const menusOpen = React.useMemo(() => {
-        return optionsMenuOpen || subtitlesMenuOpen || audioMenuOpen || speedMenuOpen || statisticsMenuOpen || sideDrawerOpen;
-    }, [optionsMenuOpen, subtitlesMenuOpen, audioMenuOpen, speedMenuOpen, statisticsMenuOpen, sideDrawerOpen]);
+        return optionsMenuOpen || subtitlesMenuOpen || audioMenuOpen || speedMenuOpen || versionsMenuOpen || statisticsMenuOpen || sideDrawerOpen;
+    }, [optionsMenuOpen, subtitlesMenuOpen, audioMenuOpen, speedMenuOpen, versionsMenuOpen, statisticsMenuOpen, sideDrawerOpen]);
 
     const closeMenus = React.useCallback(() => {
         closeOptionsMenu();
         closeSubtitlesMenu();
         closeAudioMenu();
         closeSpeedMenu();
+        closeVersionsMenu();
         closeStatisticsMenu();
         closeSideDrawer();
     }, []);
@@ -525,6 +528,9 @@ const Player = ({ urlParams, queryParams }) => {
         if (!event.nativeEvent.speedMenuClosePrevented) {
             closeSpeedMenu();
         }
+        if (!event.nativeEvent.versionsMenuClosePrevented) {
+            closeVersionsMenu();
+        }
         if (!event.nativeEvent.statisticsMenuClosePrevented) {
             closeStatisticsMenu();
         }
@@ -770,6 +776,12 @@ const Player = ({ urlParams, queryParams }) => {
             closeSpeedMenu();
         }
     }, [video.state.playbackSpeed]);
+
+    React.useEffect(() => {
+        if (version === null) {
+            closeVersionsMenu();
+        }
+    }, [version]);
 
     React.useEffect(() => {
         const toastFilter = (item) => item?.dataset?.type === 'CoreEvent';
@@ -1179,10 +1191,7 @@ const Player = ({ urlParams, queryParams }) => {
                 nextVideo={player.nextVideo}
                 stream={player.selected !== null ? player.selected.stream : null}
                 statistics={statistics}
-                versions={versions.versions}
-                version={versions.shown}
-                onVersionSelected={versions.show}
-                onVersionFlipped={versions.flip}
+                version={version}
                 onPlayRequested={onPlayRequested}
                 onPauseRequested={onPauseRequested}
                 onNextVideoRequested={onNextVideoRequested}
@@ -1195,6 +1204,7 @@ const Player = ({ urlParams, queryParams }) => {
                 subtitlesSyncing={subtitleSync.status === useSubtitleSync.SYNC_STATUS.DOWNLOADING || subtitleSync.status === useSubtitleSync.SYNC_STATUS.LISTENING}
                 onToggleAudioMenu={toggleAudioMenu}
                 onToggleSpeedMenu={toggleSpeedMenu}
+                onToggleVersionsMenu={toggleVersionsMenu}
                 onToggleStatisticsMenu={toggleStatisticsMenu}
                 onToggleSideDrawer={toggleSideDrawer}
                 onToggleOrientation={platform.isMobile ? toggleOrientation : undefined}
@@ -1300,6 +1310,17 @@ const Player = ({ urlParams, queryParams }) => {
                         className={classnames(styles['layer'], styles['menu-layer'])}
                         playbackSpeed={video.state.playbackSpeed}
                         onPlaybackSpeedChanged={onPlaybackSpeedChanged}
+                    />
+                    :
+                    null
+            }
+            {
+                versionsMenuOpen ?
+                    <VersionsMenu
+                        className={classnames(styles['layer'], styles['menu-layer'])}
+                        versions={versions.versions}
+                        shown={versions.shown}
+                        onShow={versions.show}
                     />
                     :
                     null

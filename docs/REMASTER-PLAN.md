@@ -48,7 +48,9 @@ Cause: Windows' memory allowance (RAM + page file) ran out; memory on the card c
    one at a time, read ahead (`model.py`, `Away`). Same picture, 4.5 GB less on the card and of the
    allowance, about 7 thousandths of a second more per frame. Used when memory is short.
 
-## Comparing versions (`versions.js`, `useVersions.js`)
+## Comparing versions (`versions.js`, `useVersions.js`, `VersionsMenu`)
+- Only while an enhanced version was opened: one button with the version's name as its badge, and a menu like
+  the speed menu's (the user's wish, 2026-12-30). The original opened by itself is an ordinary film.
 - mpv gets all versions as one film ("EDL"): its picture tracks are the versions, of the others only the
   picture is taken and opened no sooner than it is chosen. A switch takes 0.15 to 0.2 s, the sound never
   pauses. `!no_clip` is needed with `!delay_open`. If mpv can't open that, the film plays by itself.

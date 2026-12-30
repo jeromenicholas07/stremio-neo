@@ -13,14 +13,17 @@ describe('the versions of what plays', () => {
     test('the one that plays comes first, then the original and the finished levels', () => {
         const film = item([level('quick'), level('standard')]);
         expect(versionsOf(film, enhanced('standard')).map(({ id }) => id)).toEqual(['standard', 'original', 'quick']);
-        expect(versionsOf(film, original).map(({ id }) => id)).toEqual(['original', 'quick', 'standard']);
         expect(inOrder(versionsOf(film, enhanced('standard'))).map(fullName)).toEqual(['Original', 'Enhanced, Quick', 'Enhanced, Standard']);
     });
 
     test('one that is still being made can be compared, but not gone to from another', () => {
         const film = { ...item([level('quick')]), remasters: [level('quick'), level('best', { status: 'working', ready: false, play: making })] };
         expect(versionsOf(film, making).map(({ id }) => id)).toEqual(['best', 'original', 'quick']);
-        expect(versionsOf(film, original).map(({ id }) => id)).toEqual(['original', 'quick']);
+        expect(versionsOf(film, enhanced('quick')).map(({ id }) => id)).toEqual(['quick', 'original']);
+    });
+
+    test('the original opened by itself is just a film', () => {
+        expect(versionsOf(item([level('quick'), level('standard')]), original)).toEqual([]);
     });
 
     test('there is nothing to choose with one version, or for a stream', () => {

@@ -5,10 +5,10 @@ const PropTypes = require('prop-types');
 const classnames = require('classnames');
 const { default: Icon } = require('@stremio/stremio-icons/react');
 const { Button } = require('stremio/components');
+const EnhanceIcon = require('stremio/components/EnhanceIcon');
 const { useServices } = require('stremio/services');
 const SeekBar = require('./SeekBar');
 const VolumeSlider = require('./VolumeSlider');
-const VersionSwitch = require('./VersionSwitch');
 const styles = require('./styles');
 const { useBinaryState, usePlatform } = require('stremio/common');
 const { t } = require('i18next');
@@ -28,10 +28,7 @@ const ControlBar = ({
     nextVideo,
     stream,
     statistics,
-    versions,
     version,
-    onVersionSelected,
-    onVersionFlipped,
     onPlayRequested,
     onPauseRequested,
     onNextVideoRequested,
@@ -43,6 +40,7 @@ const ControlBar = ({
     subtitlesSyncing,
     onToggleAudioMenu,
     onToggleSpeedMenu,
+    onToggleVersionsMenu,
     onToggleSideDrawer,
     onToggleOptionsMenu,
     onToggleStatisticsMenu,
@@ -63,6 +61,9 @@ const ControlBar = ({
     }, []);
     const onSpeedButtonMouseDown = React.useCallback((event) => {
         event.nativeEvent.speedMenuClosePrevented = true;
+    }, []);
+    const onVersionsButtonMouseDown = React.useCallback((event) => {
+        event.nativeEvent.versionsMenuClosePrevented = true;
     }, []);
     const onVideosButtonMouseDown = React.useCallback((event) => {
         event.nativeEvent.videosMenuClosePrevented = true;
@@ -172,7 +173,16 @@ const ControlBar = ({
                         : null
                 }
                 <div className={styles['spacing']} />
-                {versions.length > 0 ? <VersionSwitch versions={versions} shown={version} onShow={onVersionSelected} onFlip={onVersionFlipped} /> : null}
+                {
+                    // Not among those that a narrow window folds away: it says what is on.
+                    version !== null ?
+                        <Button className={classnames(styles['control-bar-button'], styles['version-button'])} title={`Version: ${version.name} (V goes back and forth)`} tabIndex={-1} onMouseDown={onVersionsButtonMouseDown} onClick={onToggleVersionsMenu}>
+                            <EnhanceIcon className={styles['icon']} />
+                            <div className={classnames(styles['version-badge'], { [styles['enhanced']]: version.id !== 'original' })}>{version.name}</div>
+                        </Button>
+                        :
+                        null
+                }
                 <Button className={styles['control-bar-buttons-menu-button']} onClick={toggleButtonsMenu}>
                     <Icon className={styles['icon']} name={'more-vertical'} />
                 </Button>
@@ -225,10 +235,7 @@ ControlBar.propTypes = {
     nextVideo: PropTypes.object,
     stream: PropTypes.object,
     statistics: PropTypes.object,
-    versions: PropTypes.array.isRequired,
-    version: PropTypes.string,
-    onVersionSelected: PropTypes.func,
-    onVersionFlipped: PropTypes.func,
+    version: PropTypes.shape({ id: PropTypes.string, name: PropTypes.string }),
     onPlayRequested: PropTypes.func,
     onPauseRequested: PropTypes.func,
     onNextVideoRequested: PropTypes.func,
@@ -240,6 +247,7 @@ ControlBar.propTypes = {
     subtitlesSyncing: PropTypes.bool,
     onToggleAudioMenu: PropTypes.func,
     onToggleSpeedMenu: PropTypes.func,
+    onToggleVersionsMenu: PropTypes.func,
     onToggleSideDrawer: PropTypes.func,
     onToggleOptionsMenu: PropTypes.func,
     onToggleStatisticsMenu: PropTypes.func,
