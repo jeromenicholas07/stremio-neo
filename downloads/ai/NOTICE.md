@@ -23,7 +23,8 @@ License 2.0; `voice/LICENSE`), reduced to its network for speech. Its model was 
 others, on VocalSet and IndicVoices-R (CC BY 4.0) and VCTK (ODC-By 1.0).
 
 The echo removal in `sound.py` is Neo's own form of Weighted Prediction Error (Nakatani et al.,
-2010). The motion in `carry.py` is found by OpenCV (Apache License 2.0).
+2010). The motion in `carry.py` is found by OpenCV (Apache License 2.0); the search for it in
+`between.py` is Neo's own form of the method of Lucas and Kanade (1981).
 
 The models themselves are not part of Neo. The setup downloads them from their authors' pages
 and checks them against fixed checksums (`setup.json`); `convert.py` makes one lean file of

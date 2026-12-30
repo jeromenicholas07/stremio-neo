@@ -9,9 +9,13 @@ veil.js), the film's color correction. The numbers come from the study of the co
 After: the film's own detail goes back in where the copy shows it well enough, and its
 own light and color: the AI lifts what is black.
 
+The slowest steps are there twice: here, and as kernels for the card (kernels/colors.py)
+that give the same in a third of the time. Whoever changes one changes both.
+
 Pictures are 1,3,h,w tensors from 0 to 1, in the video's own (gamma) values.
 """
 
+import functools
 import math
 
 import torch
@@ -23,6 +27,29 @@ LUMA = (0.2126, 0.7152, 0.0722)
 def luma(x):
     r, g, b = LUMA
     return x[:, 0:1] * r + x[:, 1:2] * g + x[:, 2:3] * b
+
+
+@functools.cache
+def kernels_here():
+    """kernels/colors.py, or None where Triton, which builds them, doesn't work."""
+    try:
+        import kernels
+
+        kernels.ready()
+        from relay import backends
+
+        if backends.triton_available():
+            from kernels import colors
+
+            return colors
+    except Exception:
+        pass  # slower, but it goes
+    return None
+
+
+def fast(x):
+    """The kernels for a picture that lies on the card, where they work, else None."""
+    return kernels_here() if x.is_cuda else None
 
 
 # ── To and from the video's own form ────────────────────────────────────────
@@ -70,6 +97,8 @@ ONE_COLOR = 0.05  # and so is more of a step in color
 
 
 def clean_color(uv, light, amount):
+    if fast(uv):
+        return fast(uv).clean_color(uv, light, amount, STEPS, ONE_COLOR, ONE_SURFACE)
     h, w = uv.shape[-2:]
     x = torch.cat([uv.half().div_(ONE_COLOR), light.half().div_(ONE_SURFACE)], 1)
     for step in STEPS:
@@ -129,8 +158,9 @@ def onto(corners):
     return [x1 - x0 + g * x1, x3 - x0 + h * x3, x0, y1 - y0 + g * y1, y3 - y0 + h * y3, y0, g, h]
 
 
-def around(light):
-    """The light around every spot, as the lens spreads it. Beyond the picture it is dark."""
+def around_small(light):
+    """The light around every spot, as the lens spreads it. Beyond the picture it is dark.
+    So wide a blur has nothing small in it: SAMPLE across is enough."""
     h, w = light.shape[-2:]
     small = F.interpolate(light, size=(max(8, round(SAMPLE * h / w)), SAMPLE), mode="area")
     total = 0
@@ -140,18 +170,33 @@ def around(light):
         if less > 1:
             x = F.interpolate(x, scale_factor=less, mode="bilinear", align_corners=False)[:, :, : small.shape[-2], : small.shape[-1]]
         total = total + share * x
-    return F.interpolate(total, size=(h, w), mode="bilinear", align_corners=False)
+    return total
+
+
+def wider(x, size):
+    return F.interpolate(x, size=size, mode="bilinear", align_corners=False)
+
+
+def around(light):
+    """The same, as large as the picture."""
+    return wider(around_small(light), light.shape[-2:])
+
+
+def how_near(dx, dy):
+    return math.exp(-0.12 * (dx * dx + dy * dy))
 
 
 def alike(x, light, steep):
     """The average of every spot's surroundings, of what is as light as it is. How alike
     two spots are is the same seen from either one: it is worked out once for both."""
+    if fast(x):
+        return fast(x).alike(x, light, steep, AROUND, how_near)
     h, w = x.shape[-2:]
     r = REACH
     wide, near = F.pad(x, (r,) * 4, mode="replicate"), F.pad(light, (r,) * 4, mode="replicate")
     total, mean = torch.ones_like(light), x.clone()
     for dx, dy in AROUND:
-        share = math.exp(-0.12 * (dx * dx + dy * dy))
+        share = how_near(dx, dy)
         left, right = max(dx, 0), max(-dx, 0)
         k = near[:, :, r - dy:r + h, r - left:r + w + right] - near[:, :, r:r + h + dy, r - left + dx:r + w + right + dx]
         k.mul_(k).mul_(-steep).exp_()
@@ -196,7 +241,7 @@ class Correction:
         if self.grid is not None:
             x = F.grid_sample(x, self.grid, mode="bicubic", padding_mode="border", align_corners=False).clamp(0, 1)
         if self.veil is not None:
-            x = self.unveil(x)
+            return self.unveil(x)
         return self.correct(x) if self.color is not None else x
 
     def steady(self, x):
@@ -209,10 +254,11 @@ class Correction:
         return (x * (self.held / mean)).clamp(0, 1)
 
     def unveil(self, x):
+        """Glow and veil off, and what `correct` does, in one go."""
         # Where something had been cut off, there is less than nothing without the glow:
         # that is this scene's black, and goes back.
-        glow = self.scatter * around(x**LIGHT) if self.scatter > 0 else 0
-        cells = (F.adaptive_avg_pool2d(x, CELLS) ** LIGHT - (F.adaptive_avg_pool2d(glow, CELLS) if self.scatter > 0 else 0))[0] / (1 - self.scatter)
+        glow = around_small(x**LIGHT) if self.scatter > 0 else None
+        cells = (F.adaptive_avg_pool2d(x, CELLS) ** LIGHT - (0 if glow is None else self.scatter * wider(glow, CELLS)))[0] / (1 - self.scatter)
         small = F.adaptive_avg_pool2d(luma(x), (9, 16)).flatten()
         found = cells.flatten(1).sort(1).values[:, int(DARKEST * CELLS[0] * CELLS[1])]
         weights = self.luma.flatten()
@@ -235,16 +281,25 @@ class Correction:
         l = luma(x)
         noise = self.noise(l)
         noise, much = torch.stack([noise, smoothstep(LEAST_NOISE * 1.5, MUCH_NOISE, noise)]).tolist()
-        if much > 0:
-            mean = alike(x, l, 1 / (0.03 + 2.5 * noise) ** 2)
+        mean = alike(x, l, 1 / (0.03 + 2.5 * noise) ** 2) if much > 0 else None
+        calm = CORE * CORE * noise * noise * much
+        if fast(x):
+            numbers = [torch.tensor([share, self.scatter], device=x.device), gain.view(1), veil.flatten()]
+            if self.color is not None:
+                white, span, gamma, saturation = self.color
+                numbers += [torch.tensor([span, saturation, self.most], device=x.device), white.flatten(), gamma.flatten()]
+            return fast(x).tone(x, mean, calm, glow, torch.cat(numbers))
+        if mean is not None:
             d = x - mean
             q = d * d
-            x = mean.addcmul_(d, q / (q + CORE * CORE * noise * noise * much + 1e-9))
+            x = mean.addcmul_(d, q / (q + calm + 1e-9))
+        glow = 0 if glow is None else self.scatter * wider(glow, x.shape[-2:])
         x = (((x.clamp_min(0) ** LIGHT - glow) / (1 - self.scatter) - veil).clamp_min(0) * gain).clamp_max(1) ** (1 / LIGHT)
         # What was faint beside the veil is too dark without it, but black is black.
         x = x * (1 + share * SHADOWS[0] * torch.exp(-luma(x) / SHADOWS[1]))
         light = luma(x)
-        return x * light / (light + share * BLACK * (1 - light).clamp_min(0) + 1e-6)
+        x = x * light / (light + share * BLACK * (1 - light).clamp_min(0) + 1e-6)
+        return self.correct(x) if self.color is not None else x
 
     @staticmethod
     def noise(l):
@@ -345,6 +400,8 @@ def own_detail(made, copy):
     scale = made.shape[-1] / 1920
     sizes = [s * scale for s in SIZES]
     a, r = luma(made) * 255, luma(copy) * 255
+    if fast(made):
+        return fast(made).own_detail(made, a, r, sizes, SHARE, 6 * scale, blur)
     soft_a, soft_r = [blur(a, s) for s in sizes], [blur(r, s) for s in sizes]
     fine_a, fine_r = a - soft_a[0], r - soft_r[0]
     # At the finest size there is nothing true in such a copy: much more there than the

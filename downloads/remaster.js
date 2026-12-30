@@ -57,6 +57,10 @@ const JOB_VERSION = 2; // pieces of an older worker are not joined with new ones
 const TEST = { seconds: 11, most: 252, picture: 'mandelbrot=size=1920x1080:rate=24:maxiter=300,negate=enable=\'between(t,3.5,7)\',noise=alls=12:allf=t' };
 // How fast Best is depends on how much moves: it is worked out from Ultra, which always does the same.
 const TESTED = ['quick', 'standard', 'ultra'];
+// Times taken before the AI left frames out (ai/between.py, 2026-12-31) are turned
+// into those of now, until the next film shows them.
+const SPEEDS_MADE = 2;
+const FASTER_SINCE = { quick: 1.2, standard: 1.25 };
 const TEST_TRIES = 4;
 const TEST_RETRY_MS = 8000; // the memory of the one before takes a moment to come back
 // For telling when a film can be watched: how long the AI takes to start,
@@ -243,7 +247,10 @@ class Remaster {
         await this.setup.check();
         try {
             const saved = JSON.parse(await fsp.readFile(this.speedsPath, 'utf8'));
-            if (saved.card === (this.card && this.card.name)) this.speeds = saved.levels || {};
+            if (saved.card === (this.card && this.card.name)) {
+                const faster = (level) => (saved.made >= SPEEDS_MADE ? 1 : FASTER_SINCE[level] || 1);
+                this.speeds = Object.fromEntries(Object.entries(saved.levels || {}).map(([level, speed]) => [level, Math.round(speed * faster(level) * 100) / 100]));
+            }
         } catch { /* not known yet */ }
         // Folders of jobs that are no more.
         const wanted = new Set(this.all().filter(({ remaster }) => remaster.status !== 'done').map(({ remaster }) => remaster.work));
@@ -877,7 +884,7 @@ class Remaster {
     async learn(level, fps, first = false) {
         const before = this.speeds[level];
         this.speeds[level] = Math.round((first || !(before > 0) ? fps : before * 0.4 + fps * 0.6) * 100) / 100;
-        await fsp.writeFile(this.speedsPath, JSON.stringify({ card: this.card && this.card.name, levels: this.speeds })).catch(() => { /* known until the next start */ });
+        await fsp.writeFile(this.speedsPath, JSON.stringify({ card: this.card && this.card.name, made: SPEEDS_MADE, levels: this.speeds })).catch(() => { /* known until the next start */ });
     }
 
     /** Frames a second at each level, for 1920 x 1080; null while nothing is known. */

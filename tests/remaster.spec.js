@@ -500,6 +500,22 @@ describe('a remaster', () => {
         expect(best).toBeCloseTo(4.6, 1);
     });
 
+    test('times from before frames were left out become shorter once', async () => {
+        const file = path.join(dir, 'ai', 'speeds.json');
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, JSON.stringify({ card: CARD.name, levels: { standard: 10, ultra: 3 } }));
+        const engine = await makeEngine();
+        const { standard, ultra } = engine.remaster.speeds;
+        expect(standard).toBeGreaterThan(11);
+        expect(ultra).toBe(3);
+        await engine.remaster.learn('ultra', 3);
+        const next = await makeEngine();
+        expect(next.remaster.speeds).toEqual({ standard, ultra });
+        // Another card: nothing is known.
+        const other = await makeEngine({ card: { ...CARD, name: 'Another' } });
+        expect(other.remaster.speeds).toEqual({});
+    });
+
     test('goes on while something is watched, and begins then, too', async () => {
         const seen = [];
         const engine = await makeEngine({ guard: untilStopped(seen) });
@@ -1077,7 +1093,7 @@ describe('the setup', () => {
 });
 
 test('the launcher brings every file the engine needs', () => {
-    const listed = fs.readFileSync(path.join(__dirname, '../downloads/launcher.rsp'), 'utf8').split('\n').filter((line) => line.startsWith('/resource:')).map((line) => line.slice(10).split(','));
+    const listed = fs.readFileSync(path.join(__dirname, '../downloads/launcher.rsp'), 'utf8').split(/\r?\n/).filter((line) => line.startsWith('/resource:')).map((line) => line.slice(10).split(','));
     listed.forEach(([file]) => expect(fs.existsSync(path.join(__dirname, '..', file))).toBe(true));
     const names = listed.map(([, name]) => name.replace('downloads.', ''));
     const ai = (folder) => fs.readdirSync(path.join(__dirname, '../downloads', folder), { withFileTypes: true })

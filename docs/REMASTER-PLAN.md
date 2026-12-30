@@ -25,6 +25,8 @@ were hard to tell apart, and it could only do a fraction of this.
 | worker | `downloads/ai/worker.py` | film in, finished pieces out: crop, color and veil correction, cuts, RelayVSR, own detail back in, HEVC 10 bit |
 | guard | `downloads/ai/guard.py` | starts the worker inside hard limits, stops it before the PC suffers |
 | model code | `downloads/ai/relay/` | RelayVSR (Apache-2.0), loaded piece by piece: Quick and Standard |
+| frames left out | `downloads/ai/between.py` | Quick and Standard: every second frame, where the motion can be followed, comes from its neighbors |
+| fast colors | `downloads/ai/kernels/colors.py` | the slowest steps of `picture.py` as kernels for the card |
 | second AI | `downloads/ai/vovr/`, `detail.py` | VOVR (MIT), rewritten lean: makes up believable detail, in tiles of about 512 |
 | paces | `downloads/ai/redraw.py`, `carry.py` | Best: draws every 1st, 2nd or 4th frame by how fast things move; carries the detail to the rest |
 | sound | `downloads/ai/sound.py`, `voice/` | echo removal, voices apart from the rest (Inworld, Apache-2.0), hiss, even volume, tone, width |
@@ -105,6 +107,23 @@ Cause: Windows' memory allowance (RAM + page file) ran out; memory on the card c
   one kernel already written for it.
 - `torch.compile` for the color steps gave 16.6, but takes 1 GB more of the PC's memory and over a minute for
   every new size of picture. On this PC the AI then had to run in its smaller way: 12. Left out.
+- Instead, since 2026-12-31, the slowest color steps are kernels of their own (`kernels/colors.py`): 13 -> 4.5 ms,
+  no memory, 4 s to build once, the same picture (0.02 to 0.09 of 255 off). `picture.py` keeps the plain
+  steps: for a PC where Triton doesn't work, and to hold the kernels against (`tests/remasterFast.py`).
+- The big model takes 0.32 s a picture as long as at most 14 of its blocks wait in the file, 0.66 with all 30:
+  about 14 GB of free allowance is enough for full speed.
+
+## Frames that are not drawn (`between.py`, 2026-12-31)
+- Quick and Standard: every second frame is left out where that works, and comes from the finished pictures of its
+  two neighbors, moved to where the copy shows everything to be in it. Its light, broadly, is its own.
+- Whether it works is judged from the copy alone, before anything is drawn: the neighbors' copies, moved the same
+  way, against its own. That agrees with the true error (0.91). Any doubt, and the frame is drawn. After four
+  failures in a row it is tried only now and then: a try costs 3 ms.
+- About a third of all frames, in a battle (Tears of Steel) as in the user's film. Together with the kernels:
+  17.3 -> 24.0 and 14.6 -> 19.0 frames a second. As close to the real film as before (0.908 and 0.909), no more
+  flicker, 4 % less of the finest detail in those frames, not to be seen side by side.
+- Best and Ultra don't do this: Best has its own way (`redraw.py`), Ultra is there for drawing every frame.
+- Where Triton doesn't work every frame is drawn, as before.
 
 ## The kernels (`kernels/`)
 - Triton builds a little C program around each kernel and needs Python's headers for it. Neo's Python has none,

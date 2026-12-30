@@ -391,18 +391,28 @@ class Relayed:
         self.made = (self.small[0] * SCALE, self.small[1] * SCALE)
         self.model = Model(job["weights"]["wan"], job["weights"]["flash"], away=job.get("away", 0), away_path=os.path.join(job["work"], "away.bin"))
         self.stream = self.model.stream()
+        self.between = None  # else every frame is drawn
+        if picture.kernels_here():
+            import between
+
+            self.between = between
 
     def shot(self, frames):
-        kept = []
+        kept, last = [], None
 
         def pairs():
-            for frame in frames:
+            for frame, way in self.between.choose(frames) if self.between else ((frame, None) for frame in frames):
                 small, whole, lines = self.shrink(frame)
-                kept.append((frame, lines))
+                kept.append((frame, lines, way))
                 yield small, whole
 
         for made in self.stream.enhance(pairs()):
-            yield self.complete(made, *kept.pop(0))
+            frame, lines, way = kept.pop(0)
+            now = self.complete(made, frame, lines)
+            if way is not None:  # the one before it wasn't drawn
+                yield self.between.carry(last, now, way)
+            yield now
+            last = now
 
     def shrink(self, whole):
         lines, whole = self.picture.fine_lines(whole.unsqueeze(0).float(), self.small)
