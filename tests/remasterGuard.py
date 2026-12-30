@@ -148,7 +148,7 @@ class Running(unittest.TestCase):
         process = self.start("import time\nblocks = []\nwhile True:\n    blocks.append(bytearray(50 * 2**20))\n")
         said = self.lines(process)
         self.assertEqual(said[-1]["stopped"], "memory")
-        self.assertLess(said[-1]["peak"], 0.7)
+        self.assertLess(said[-1]["peak"], 0.7 + guard.IN_HAND)
         self.assertGreater(guard.memory().allowance_free, before - 1.0 * guard.GB)
 
     def test_everything_ends_when_neo_does(self):

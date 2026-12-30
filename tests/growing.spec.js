@@ -8,7 +8,7 @@ const { createServer } = require('../downloads/server');
 const { Engine } = require('../downloads/engine');
 const { RemasterError } = require('../downloads/remaster');
 const { GB } = require('../downloads/policy');
-const { levelIn, madeOf, within, beginAt, noteAt, soundOf } = require('../src/services/remaster/making');
+const { levelIn, madeOf, within, beginAt, noteAt, standsAt, soundOf } = require('../src/services/remaster/making');
 const text = require('../src/services/remaster/text');
 
 jest.setTimeout(10000);
@@ -103,7 +103,7 @@ async function soon(check) {
 }
 const said = (found, id) => found.filter(({ track: own }) => own === id).map((entry) => entry.said);
 const count = (from, to, what) => Array.from({ length: to - from }, (_, i) => `${what} ${from + i}`);
-const isBeat = ({ said: data }) => data === '\0\0\0\x03F\x01P';
+const isBeat = ({ track: own, said: data }) => data === (own === PICTURE ? '\0\0\0\x03F\x01P' : '\xe0');
 // Where the index says a part begins.
 function placeOf(film, part) {
     const { head } = film.layout;
@@ -223,9 +223,12 @@ describe('a film in the making', () => {
         expect(film.position).toEqual({ from: 60000, since: clock });
         expect(found.filter(isBeat).length).toBeGreaterThan(3);
         expect(new Set(found.filter(isBeat).map(({ time }) => time))).toEqual(new Set([60000]));
+        // Another version may be on screen, and only one of the sounds taken from this one.
+        expect(new Set(found.filter(isBeat).map(({ track: own }) => own))).toEqual(new Set([PICTURE, TRACK.clean, TRACK.own]));
         // Not one frame is lost or comes twice, whatever came in between.
-        expect(said(found.filter((entry) => !isBeat(entry)), PICTURE)).toEqual(count(0, 120, 'frame'));
-        expect(said(found, TRACK.clean)).toEqual(count(0, 120, 'clean'));
+        const rest = found.filter((entry) => !isBeat(entry));
+        expect(said(rest, PICTURE)).toEqual(count(0, 120, 'frame'));
+        expect(said(rest, TRACK.clean)).toEqual(count(0, 120, 'clean'));
     });
 
     test('jumped to, the signs of life lie after the place: the player leaves out what is before it', async () => {
@@ -438,6 +441,10 @@ describe('in the player', () => {
         const waits = madeOf(itemWith({ early: { open: true, wait: 0, until: 210000, waitsAt: 200000, next: 130 } }), engine, 'standard');
         expect(noteAt(waits, 199800)).toBe('The next part is still being enhanced. It goes on in about 2 min.');
         expect(noteAt(waits, 90000)).toBe(null);
+        expect([199950, 200000].map((time) => standsAt(waits, time))).toEqual([true, true]);
+        // Elsewhere it plays: also past it, before the engine's next word.
+        expect([90000, 199800, 200200, null].map((time) => standsAt(waits, time))).toEqual([false, false, false, false]);
+        expect(standsAt(making({}), 200000)).toBe(false);
         expect(noteAt(madeOf(itemWith({}), engine, 'standard'), 199800)).toBe(null);
         const held = (patch) => noteAt(madeOf(itemWith({ ...patch, early: { open: true, wait: 0, until: 200000, waitsAt: 200000, next: null } }), engine, 'standard'), 199800);
         expect(held({ status: 'paused' })).toContain('Resume it');

@@ -83,6 +83,14 @@ class Film:
     def next(self):
         return self.frames.get()
 
+    def broke_off(self):
+        """Once there are no more frames: whether that was not the film's end but its
+        reader's, for want of memory, say."""
+        try:
+            return self.process.wait(10) != 0
+        except subprocess.TimeoutExpired:
+            return True
+
     def close(self):
         self.stopped = True
         self.process.kill()
@@ -347,6 +355,9 @@ class Remaster:
                         say(at=finished.at, kept=finished.kept, of=total, fps=round((done - 80) / (now - began), 2) if began and done > 120 else None)
                     if most and done >= most:
                         raise Stopped
+            # A damaged end breaks off, too, but at the same place again: that is all there is.
+            if self.film.broke_off() and (done > 2 * PIECE or finished.first + done < 0.9 * total):
+                raise RuntimeError("the film could not be read any further")
             whole = True
         except Stopped:
             whole = False
@@ -396,8 +407,9 @@ class Relayed:
         return x.round_().to(self.torch.uint8)[0]
 
     def complete(self, made, copy):
+        copy = self.picture.resize(copy.unsqueeze(0).float() / 255, *self.size)
         x = self.picture.resize(made[:, :, :self.made[0]], *self.size)
-        return self.picture.own_detail(x, self.picture.resize(copy.unsqueeze(0).float() / 255, *self.size))
+        return self.picture.own_detail(self.picture.own_color(x, copy), copy)
 
 
 class Detailed:

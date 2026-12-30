@@ -100,6 +100,11 @@
                 "combos": [["R"]]
             },
             {
+                "name": "compareVersions",
+                "label": "Compare with the original",
+                "combos": [["V"]]
+            },
+            {
                 "name": "statisticsMenu",
                 "label": "SETTINGS_SHORTCUT_MENU_STATISTICS",
                 "combos": [["D"]]

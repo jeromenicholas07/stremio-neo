@@ -9,6 +9,7 @@ const ADDRESS = /^(http:\/\/127\.0\.0\.1:\d+\/file\/[^/]+\/making\/([a-z]+)\/)[^
 const EDGE_MS = 5000;
 // A stop so close before it is because of it.
 const NEAR_MS = 15000;
+const STANDS_MS = 100;
 
 /** The level a stream is of while it is made; null for any other stream. */
 function levelIn(stream) {
@@ -44,7 +45,13 @@ const beginAt = ({ until }, time) => (until === null || time <= until ? time : 0
 /** Why the player stands still, when that is because it has caught up with the AI. */
 const noteAt = ({ waitsAt, note }, time) => (waitsAt !== null && typeof time === 'number' && time >= waitsAt - NEAR_MS ? note : null);
 
+/**
+ * Whether the player stands where what is made ends. It says so itself, but not
+ * always: hardly has it gone to another version there, it takes itself for playing.
+ */
+const standsAt = ({ waitsAt }, time) => waitsAt !== null && typeof time === 'number' && Math.abs(time - waitsAt) <= STANDS_MS;
+
 /** The same film with only its sound, all of it: for lining up subtitles. */
 const soundOf = (stream) => ({ ...stream, url: `${ADDRESS.exec(stream.url)[1]}listen.mkv` });
 
-module.exports = { levelIn, madeOf, within, beginAt, noteAt, soundOf };
+module.exports = { levelIn, madeOf, within, beginAt, noteAt, standsAt, soundOf };

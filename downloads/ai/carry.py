@@ -12,21 +12,10 @@ from concurrent.futures import ThreadPoolExecutor
 import torch
 import torch.nn.functional as F
 
-from picture import blur, luma
+from picture import blur, blur_all, luma, soft
 
 FINE = ((0, 1.2), (1.2, 2.6))  # two sizes of detail, whose strength is kept
 TOLD_APART = 9  # of 255: more of a difference than this, and it isn't the same spot
-
-
-def soft(x, sigma):
-    """A wide blur, worked out at a quarter of the size."""
-    small = F.avg_pool2d(x, 4, ceil_mode=True, count_include_pad=False)
-    return F.interpolate(blur_all(small, sigma / 4), size=x.shape[-2:], mode="bilinear", align_corners=False)
-
-
-def blur_all(x, sigma):
-    b, c, h, w = x.shape
-    return blur(x.reshape(b * c, 1, h, w), sigma).view(b, c, h, w)
 
 
 def details(x):
@@ -35,15 +24,6 @@ def details(x):
 
 def strengths(x):
     return torch.cat([soft(luma(part) ** 2, 12) for part in details(x)], 1)
-
-
-def own_color(drawn, copy):
-    """The AI drifts in color, most of all in fast scenes: broadly, color and light are the copy's."""
-    off = copy - drawn
-    light = luma(off)
-    broad = F.avg_pool2d(light, 16, ceil_mode=True, count_include_pad=False)
-    broad = F.interpolate(blur_all(broad, 2.5), size=light.shape[-2:], mode="bilinear", align_corners=False)
-    return (drawn + soft(off - light, 12) + broad).clamp(0, 255)
 
 
 class Motion:

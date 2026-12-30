@@ -11,8 +11,9 @@ A shot is done in runs, each at one pace, that fade into each other.
 
 import torch
 
-from carry import Carrier, Motion, own_color, strengths
+from carry import Carrier, Motion, strengths
 from detail import Detail
+from picture import own_color
 
 BLOCK = 8  # frames; how much moves is looked at once in each
 FAST, MOVING = 0.24, 0.115  # of the picture lost when carried over half of four frames
@@ -119,7 +120,7 @@ class Redraw:
                 for old in [key for key in known if key < index - 1]:
                     del known[old]
                 copy = frames[drawn_at[index]][0].cuda().unsqueeze(0).float()
-                picture = own_color(drawn[index].unsqueeze(0).float(), copy)
+                picture = own_color(drawn[index].unsqueeze(0).float(), copy).clamp(0, 255)
                 known[index] = picture, copy, strengths(picture) if carried else None
             return known[index]
 

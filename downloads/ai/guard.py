@@ -50,6 +50,10 @@ WAYS = {
     "sound": [({}, 2.4, 0, 3.4)],
 }
 EASE = 1.0  # GB more must be free for the ways that take more than they have to
+# So many GB past what a way takes Windows refuses more. The figures above are what it
+# comes to, within a tenth: with nothing in hand the AI ended itself every few minutes.
+# It comes out of what stays free (reserves), which is watched all the time.
+IN_HAND = 0.7
 OWN = 0.6  # GB on the card that a program using it takes before anything else
 HOT = 84
 PRESENTATION = 4
@@ -316,7 +320,8 @@ def do(path):
     env["NEO_STOP"] = f"Local\\StremioNeoStop{os.getpid()}"
     kernel.CreateEventW.restype = ctypes.c_void_p
     stop = ctypes.c_void_p(kernel.CreateEventW(None, True, False, env["NEO_STOP"]))
-    box = Box(way["memory"])
+    most = way["memory"] + IN_HAND
+    box = Box(most)
     worker = box.start([sys.executable, "-I", "-B", "-X", "utf8", os.path.join(HERE, "worker.py"), own], env)
     say(started=True, **way["options"], card=way["card"], memory=way["memory"])
     # The PC must not go to sleep over it. The screen may.
@@ -396,7 +401,7 @@ def do(path):
         return 4 if why == "stalled" else 10
     # Refused memory shows as an error of its own, or as a crash in some library.
     if not told.get("done"):
-        full = told.get("error") == "memory" or box.peak() > way["memory"] - 0.4
+        full = told.get("error") == "memory" or box.peak() > most - 0.4
         say(stopped="memory" if full else told.get("error", "crashed"), code=worker.returncode, **ended)
         return 10 if full else 4
     say(finished=True, **ended)

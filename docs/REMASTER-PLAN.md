@@ -48,6 +48,50 @@ Cause: Windows' memory allowance (RAM + page file) ran out; memory on the card c
    one at a time, read ahead (`model.py`, `Away`). Same picture, 4.5 GB less on the card and of the
    allowance, about 7 thousandths of a second more per frame. Used when memory is short.
 
+## Comparing versions (`versions.js`, `useVersions.js`)
+- mpv gets all versions as one film ("EDL"): its picture tracks are the versions, of the others only the
+  picture is taken and opened no sooner than it is chosen. A switch takes 0.15 to 0.2 s, the sound never
+  pauses. `!no_clip` is needed with `!delay_open`. If mpv can't open that, the film plays by itself.
+- The number of a chosen picture stays for the next file in mpv, so it is set back before each.
+- While one is still being made and another is on screen, mpv takes only the sound from the first. It ran ahead
+  to where the film ends for now and hung there, deaf to the next switch or jump. So such a film is read only
+  8 s ahead (`cache-secs`), and the signs of life at its end lie on the sound tracks as well.
+
+- Hardly has it gone to another version there, mpv takes itself for playing: the page tells by the place (`standsAt`).
+
+## The guard's limit
+- What a level takes was also where Windows refused it more. It comes to that within 0.1 GB, so now and then the
+  AI ended itself with plenty free. Now the limit is 0.7 GB higher (`IN_HAND`); what must be free to start and what
+  is watched (`reserves`) is as before.
+
+## Black and glow (`scatter.js`, `veil.js`, `picture.py`)
+- The user's copy came out as grey as it went in (2026-12-30), for three reasons: the AI (RelayVSR) lifts
+  black by 2 to 6 of 255, now the copy's own light goes back in (`own_color`, as Best and Ultra had it); the
+  veil went off by only as much as the copy needed help, now all of it; and light scattered in the lens
+  wasn't known at all.
+- Scatter: around everything bright, near and far, a share of its light. Places that are black beside a light
+  show how much, over many scenes: the slope of the darkest against the light around them, of the quarter of
+  scenes with the least. On made-up cameras that comes within a tenth of the best possible.
+- Copies whose contrast was raised afterwards had a constant cut off below. Taking all of the glow off as well
+  made dark things black: the cut is measured, too (`cut`), and goes back.
+- Judged on 280 pictures from ten made-up cameras, as recorded and with the contrast raised, all from one film
+  (Tears of Steel). Black areas: 8.5 before, 5 now, 4.9 in the film.
+
+## Speed (looked up again on 2026-12-30)
+- Nothing published beats RelayVSR for this: ReCaVSR and SwiftVR are slower, RelayVSR X2 keeps a camera's blur.
+- Standard, 70 ms a frame: small model 27, big model 21, colors 14. The big model's blocks that wait in a file
+  now lie spread among the others: 17. The color steps, written with fewer copies, take 8 ms instead of 11.6
+  where a copy is noisy. In all 14.3 -> 15 frames a second, the same picture. Two thirds of the small model is
+  one kernel already written for it.
+- `torch.compile` for the color steps gave 16.6, but takes 1 GB more of the PC's memory and over a minute for
+  every new size of picture. On this PC the AI then had to run in its smaller way: 12. Left out.
+
+## The kernels (`kernels/`)
+- Triton builds a little C program around each kernel and needs Python's headers for it. Neo's Python has none,
+  so on any PC but the one this was made on (built there by another Python, 2026-12-28) Quick and Standard fell
+  back to the slow way and ran out of the card's memory. Neo brings a small `Python.h` of its own and gives
+  Triton the build step. To test as on a new PC: an empty folder as `TRITON_CACHE_DIR`.
+
 ## Watching it early (`growing.js`)
 - One Matroska file as long as the finished film, made up while it is read: parts of ten seconds, each with
   512 MB of room in the file, so the index is right before the parts exist. What is left over is an empty

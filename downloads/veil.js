@@ -25,6 +25,9 @@ const MOST_VEIL = 1.2;
 const SMALLEST = 1e-5;
 
 const luma = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+// From a video's value to light and back, also below nothing (scatter.js).
+const lightOf = (value) => Math.sign(value) * Math.abs(value) ** LIGHT;
+const valueOf = (light) => Math.sign(light) * Math.abs(light) ** (1 / LIGHT);
 
 function quantile(values, share) {
     const sorted = Float64Array.from(values).sort();
@@ -49,7 +52,7 @@ function cellsOf({ data, width }, { left, top, right, bottom }) {
             sums[cell + 3]++;
         }
     }
-    return Array.from({ length: w * h }, (_, i) => [0, 1, 2].map((c) => (sums[i * 4 + c] / sums[i * 4 + 3]) ** LIGHT));
+    return Array.from({ length: w * h }, (_, i) => [0, 1, 2].map((c) => lightOf(sums[i * 4 + c] / sums[i * 4 + 3])));
 }
 
 /** The veil over one scene, per channel, as light. */
@@ -59,20 +62,20 @@ const veilOf = (cells) => [0, 1, 2].map((c) => quantile(cells.map((cell) => cell
 function mostVeil(films) {
     const scenes = films.map((cells) => ({ veil: luma(...veilOf(cells)), light: cells.reduce((sum, cell) => sum + luma(...cell), 0) }))
         .sort((a, b) => a.light - b.light);
-    return MOST_VEIL * quantile(scenes.slice(0, Math.ceil(scenes.length / 2)).map(({ veil }) => veil), 0.75);
+    return Math.max(SMALLEST, MOST_VEIL * quantile(scenes.slice(0, Math.ceil(scenes.length / 2)).map(({ veil }) => veil), 0.75));
 }
 
-/** What takes the veil off one scene. */
-function sceneOf(cells, most) {
+/** What takes the veil off one scene. `cut`: so much may be missing below (scatter.js). */
+function sceneOf(cells, most, cut = 0) {
     const found = veilOf(cells);
     const capped = Math.min(1, most / Math.max(luma(...found), SMALLEST));
-    const veil = found.map((value) => value * capped);
+    const veil = found.map((value) => Math.max(-cut, value * capped));
     const light = cells.reduce((sum, cell) => sum + luma(...cell.map((value, c) => Math.max(0, value - veil[c]))), 0) / cells.length;
     const gain = Math.exp(GAIN.base) * Math.max(luma(...veil), SMALLEST) ** GAIN.veil * Math.max(light, SMALLEST) ** GAIN.light;
     return { veil, gain: Math.min(1, Math.max(LEAST_GAIN, gain)) };
 }
 
 /** A pixel ([r, g, b], 0 to 1) without it. */
-const unveil = (pixel, { veil, gain }) => pixel.map((value, c) => (Math.max(0, value ** LIGHT - veil[c]) * gain) ** (1 / LIGHT));
+const unveil = (pixel, { veil, gain }) => pixel.map((value, c) => (Math.max(0, lightOf(value) - veil[c]) * gain) ** (1 / LIGHT));
 
-module.exports = { LIGHT, CELLS, DARKEST, GAIN, LEAST_GAIN, SMALLEST, cellsOf, mostVeil, sceneOf, unveil };
+module.exports = { LIGHT, valueOf, CELLS, DARKEST, GAIN, LEAST_GAIN, SMALLEST, cellsOf, mostVeil, sceneOf, unveil };

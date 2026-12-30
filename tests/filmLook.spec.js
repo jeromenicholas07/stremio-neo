@@ -204,3 +204,71 @@ describe('what kind of copy it is', () => {
         expect(measure({ ...film, details: edges(1.9) }).rough).toBe(0);
     });
 });
+
+describe('light that spreads in the lens', () => {
+    const { around, scatterOf, takeOff } = require('../downloads/scatter');
+    const [SW, SH] = [240, 100];
+    const area = { left: 0, top: 0, right: SW, bottom: SH };
+    // Lit things of all sizes on a black stage, another one in every scene.
+    const stage = (seed) => {
+        const light = new Float32Array(SW * SH);
+        let state = seed * 7919 + 13;
+        const random = () => { state = state * 16807 % 2147483647; return state / 2147483647; };
+        for (let n = 0; n < 16; n++) {
+            const [x, y, w, h, value] = [random() * SW, random() * SH, 3 + random() * 45, 3 + random() * 30, 0.05 + random() * 0.9];
+            for (let j = Math.floor(y); j < Math.min(SH, y + h); j++) for (let i = Math.floor(x); i < Math.min(SW, x + w); i++) light[j * SW + i] = value;
+        }
+        return light;
+    };
+    const sampleOf = (light) => {
+        const data = new Uint8ClampedArray(SW * SH * 4).fill(255);
+        light.forEach((value, i) => { for (let c = 0; c < 3; c++) data[i * 4 + c] = Math.max(0, value) ** (1 / LIGHT) * 255; });
+        return { data, width: SW, height: SH };
+    };
+    // `cut`: the contrast raised afterwards.
+    const filmed = (amount, cut = 0) => Array.from({ length: 9 }, (_, n) => {
+        const light = stage(n + 1);
+        const glow = around(light, SW, SH);
+        return sampleOf(light.map((value, i) => (1 - amount) * value + amount * glow[i] - cut));
+    });
+    const blackest = (sample) => { const values = []; for (let i = 0; i < sample.data.length; i += 4) values.push(sample.data[i]); return values.sort((a, b) => a - b)[Math.floor(values.length * 0.2)]; };
+
+    test('a film without it has none, and more of it is found where there is more', () => {
+        expect(scatterOf(filmed(0), area)).toEqual({ amount: 0, cut: 0 });
+        const [little, much] = [0.08, 0.2].map((amount) => scatterOf(filmed(amount), area).amount);
+        expect(little).toBeGreaterThan(0.02);
+        expect(much).toBeGreaterThan(little * 1.6);
+        expect(much).toBeLessThanOrEqual(0.2);
+    });
+
+    test('taken off, black is black again and what is lit keeps its light', () => {
+        const [clean] = filmed(0);
+        const [hazy] = filmed(0.15);
+        const back = takeOff(hazy, 0.15);
+        expect(blackest(clean)).toBe(0);
+        expect(blackest(hazy)).toBeGreaterThan(8);
+        expect(Math.abs(blackest(back))).toBeLessThan(5);
+        const brightest = clean.data.indexOf(Math.max(...clean.data.filter((_, i) => i % 4 !== 3)));
+        expect(Math.abs(back.data[brightest] - clean.data[brightest])).toBeLessThan(12);
+    });
+
+    test('with the contrast raised afterwards it is found all the same, and so is what that cut off', () => {
+        const { amount, cut } = scatterOf(filmed(0.2, 0.003), area);
+        expect(amount).toBeGreaterThan(0.03);
+        expect(cut).toBeGreaterThan(0);
+        expect(cut).toBeLessThan(0.06);
+    });
+
+    test('a film without true black keeps its colors', () => {
+        // All of it lifted: the most there can be of a veil must not turn negative.
+        const lifted = filmed(0.2, 0.012).map((sample) => ({ ...sample, data: sample.data.map((value, i) => (i % 4 === 3 ? 255 : value * 0.8 + 12)) }));
+        const { veil } = fitGrade(lifted, null, 1);
+        expect(veil.most).toBeGreaterThan(0);
+    });
+
+    test('a copy with a good black and white is no good copy when there is a glow in it', () => {
+        const copy = filmed(0.2, 0.003);
+        expect(fitGrade(copy, null, 1).veil.share).toBeGreaterThan(0.5);
+        expect(fitGrade(copy, null, 0)).toMatchObject({ scatter: 0, cut: 0, veil: { share: 0 } });
+    });
+});

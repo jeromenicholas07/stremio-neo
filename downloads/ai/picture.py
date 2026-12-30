@@ -1,14 +1,18 @@
 """What happens to the picture before and after the AI, on the graphics card.
 
 Before: what a filmed screen needs so that its colors are the film's and its nights are
-dark: the light held steady, a tilted screen straightened, the grey veil taken off scene
-by scene (as in veil.js), the film's color correction. The numbers come from the study
-of the copy (study.js).
+dark: the light held steady, a tilted screen straightened, the glow around everything
+bright taken back (as in scatter.js), the grey veil taken off scene by scene (as in
+veil.js), the film's color correction. The numbers come from the study of the copy
+(study.js).
 
-After: the film's own detail goes back in where the copy shows it well enough.
+After: the film's own detail goes back in where the copy shows it well enough, and its
+own light and color: the AI lifts what is black.
 
 Pictures are 1,3,h,w tensors from 0 to 1, in the video's own (gamma) values.
 """
+
+import math
 
 import torch
 import torch.nn.functional as F
@@ -67,14 +71,13 @@ ONE_COLOR = 0.05  # and so is more of a step in color
 
 def clean_color(uv, light, amount):
     h, w = uv.shape[-2:]
-    out, light = uv.half(), light.half()
+    x = torch.cat([uv.half().div_(ONE_COLOR), light.half().div_(ONE_SURFACE)], 1)
     for step in STEPS:
-        around = F.unfold(F.pad(torch.cat([out, light], 1), (2 * step,) * 4, mode="replicate"), 5, dilation=step).view(3, 25, h, w)
-        dl = (around[2] - light[0]) / ONE_SURFACE
-        dc = (around[:2] - out[0].unsqueeze(1)) / ONE_COLOR
-        weight = torch.exp(-dl * dl - (dc * dc).sum(0))
-        out = ((around[:2] * weight).sum(1) / weight.sum(0)).unsqueeze(0)
-    return torch.lerp(uv, out.float(), amount)
+        near = F.unfold(F.pad(x, (2 * step,) * 4, mode="replicate"), 5, dilation=step).view(3, 25, h, w)
+        apart = near - x[0].unsqueeze(1)
+        weight = apart.mul_(apart).sum(0).neg_().exp_()
+        x[0, :2] = near[:2].mul_(weight).sum(1).div_(weight.sum(0))
+    return torch.lerp(uv, x[:, :2].float().mul_(ONE_COLOR), amount)
 
 
 def resize(x, height, width):
@@ -88,19 +91,25 @@ def resize(x, height, width):
 # ── Before the AI ───────────────────────────────────────────────────────────
 
 LIGHT = 1.8  # veil.js
+SPREAD = ((0.008, 0.4, 1), (0.025, 0.2, 2), (0.08, 0.1, 4), (0.25, 0.3, 8))  # scatter.js
+SAMPLE = 240
 GAIN = (-1.65, -0.42, 0.31)
 LEAST_GAIN = 0.2
+SHADOWS = (0.6, 0.1)  # how much they are lifted, and up to about where
+BLACK = 0.008  # so close to it, it is black
 SMALLEST = 1e-5
 DARKEST = 0.02
 CELLS = (36, 64)
-FOLLOW_SCENE = 0.08
+FOLLOW_SCENE = 0.15
 CUT = 0.22
 CORE = 2.0
 LEAST_NOISE = 0.004
 MUCH_NOISE = 0.01
 PULSE = (0.05, 0.14)
 FOLLOW = 0.1
-AROUND = [(x, y) for y in (-3, -1, 0, 1, 3) for x in (-3, -1, 0, 1, 3)]
+REACH = 3
+# One of every two spots that lie opposite each other.
+AROUND = [(x, y) for y in (0, 1, 3) for x in (-3, -1, 0, 1, 3) if (y, x) > (0, 0)]
 
 
 def smoothstep(low, high, x):
@@ -118,12 +127,47 @@ def onto(corners):
     return [x1 - x0 + g * x1, x3 - x0 + h * x3, x0, y1 - y0 + g * y1, y3 - y0 + h * y3, y0, g, h]
 
 
+def around(light):
+    """The light around every spot, as the lens spreads it. Beyond the picture it is dark."""
+    h, w = light.shape[-2:]
+    small = F.interpolate(light, size=(max(8, round(SAMPLE * h / w)), SAMPLE), mode="area")
+    total = 0
+    for far, share, less in SPREAD:
+        x = F.avg_pool2d(small, less, ceil_mode=True, count_include_pad=False) if less > 1 else small
+        x = blur(x.transpose(0, 1), far * SAMPLE / less, edge="constant").transpose(0, 1)
+        if less > 1:
+            x = F.interpolate(x, scale_factor=less, mode="bilinear", align_corners=False)[:, :, : small.shape[-2], : small.shape[-1]]
+        total = total + share * x
+    return F.interpolate(total, size=(h, w), mode="bilinear", align_corners=False)
+
+
+def alike(x, light, steep):
+    """The average of every spot's surroundings, of what is as light as it is. How alike
+    two spots are is the same seen from either one: it is worked out once for both."""
+    h, w = x.shape[-2:]
+    r = REACH
+    wide, near = F.pad(x, (r,) * 4, mode="replicate"), F.pad(light, (r,) * 4, mode="replicate")
+    total, mean = torch.ones_like(light), x.clone()
+    for dx, dy in AROUND:
+        share = math.exp(-0.12 * (dx * dx + dy * dy))
+        left, right = max(dx, 0), max(-dx, 0)
+        k = near[:, :, r - dy:r + h, r - left:r + w + right] - near[:, :, r:r + h + dy, r - left + dx:r + w + right + dx]
+        k.mul_(k).mul_(-steep).exp_()
+        there, back = k[:, :, dy:, left:left + w], k[:, :, :h, left - dx:left - dx + w]
+        mean.addcmul_(there, wide[:, :, r + dy:r + dy + h, r + dx:r + dx + w], value=share)
+        mean.addcmul_(back, wide[:, :, r - dy:r - dy + h, r - dx:r - dx + w], value=share)
+        total.add_(there, alpha=share).add_(back, alpha=share)
+    return mean.div_(total)
+
+
 class Correction:
     def __init__(self, study, height, width, device):
         self.device = device
         grade = (study or {}).get("grade")
         look = (study or {}).get("look") or {}
         self.need = float(look.get("need", 0.6))
+        self.scatter = float((grade or {}).get("scatter", 0))
+        self.cut = float((grade or {}).get("cut", 0))
         self.veil = grade["veil"] if grade and grade["veil"]["share"] > 0 else None
         self.color = None
         if grade and not (grade["saturation"] == 1 and grade["range"] == 1 and all(v == 1 for v in grade["white"] + grade["gamma"])):
@@ -161,12 +205,15 @@ class Correction:
         return (x * (self.held / mean)).clamp(0, 1)
 
     def unveil(self, x):
-        cells = F.adaptive_avg_pool2d(x, CELLS)[0]
+        # Where something had been cut off, there is less than nothing without the glow:
+        # that is this scene's black, and goes back.
+        glow = self.scatter * around(x**LIGHT) if self.scatter > 0 else 0
+        cells = (F.adaptive_avg_pool2d(x, CELLS) ** LIGHT - (F.adaptive_avg_pool2d(glow, CELLS) if self.scatter > 0 else 0))[0] / (1 - self.scatter)
         small = F.adaptive_avg_pool2d(luma(x), (9, 16)).flatten()
-        found = cells.flatten(1).sort(1).values[:, int(DARKEST * CELLS[0] * CELLS[1])] ** LIGHT
+        found = cells.flatten(1).sort(1).values[:, int(DARKEST * CELLS[0] * CELLS[1])]
         weights = self.luma.flatten()
-        found = found * (float(self.veil["most"]) / (found @ weights).clamp_min(SMALLEST)).clamp_max(1)
-        light = (((cells ** LIGHT) - found.view(3, 1, 1)).clamp_min(0) * self.luma).sum(0).mean()
+        found = (found * (float(self.veil["most"]) / (found @ weights).clamp_min(SMALLEST)).clamp_max(1)).clamp_min(-self.cut)
+        light = ((cells - found.view(3, 1, 1)).clamp_min(0) * self.luma).sum(0).mean()
         base, by_veil, by_light = GAIN
         gain = torch.exp(base + by_veil * torch.log((found @ weights).clamp_min(SMALLEST)) + by_light * torch.log(light.clamp_min(SMALLEST))).clamp(LEAST_GAIN, 1)
         now = torch.cat([found, gain[None]])
@@ -183,22 +230,17 @@ class Correction:
         # what stands out from its surroundings by more than the noise is kept.
         l = luma(x)
         noise = self.noise(l)
-        much = smoothstep(LEAST_NOISE * 1.5, MUCH_NOISE, noise)
-        if float(much) > 0:
-            h, w = x.shape[-2:]
-            wide, near = F.pad(x, (3, 3, 3, 3), mode="replicate"), F.pad(l, (3, 3, 3, 3), mode="replicate")
-            reach = 0.03 + 2.5 * noise
-            total, mean = torch.zeros_like(l), torch.zeros_like(x)
-            for dx, dy in AROUND:
-                e = (near[:, :, 3 + dy:3 + dy + h, 3 + dx:3 + dx + w] - l) / reach
-                k = torch.exp(-e * e - (dx * dx + dy * dy) * 0.12)
-                mean += k * wide[:, :, 3 + dy:3 + dy + h, 3 + dx:3 + dx + w]
-                total += k
-            mean /= total
+        noise, much = torch.stack([noise, smoothstep(LEAST_NOISE * 1.5, MUCH_NOISE, noise)]).tolist()
+        if much > 0:
+            mean = alike(x, l, 1 / (0.03 + 2.5 * noise) ** 2)
             d = x - mean
             q = d * d
-            x = mean + d * q / (q + CORE * CORE * noise * noise * much + 1e-9)
-        return ((x.clamp_min(0) ** LIGHT - veil).clamp_min(0) * gain) ** (1 / LIGHT)
+            x = mean.addcmul_(d, q / (q + CORE * CORE * noise * noise * much + 1e-9))
+        x = (((x.clamp_min(0) ** LIGHT - glow) / (1 - self.scatter) - veil).clamp_min(0) * gain).clamp_max(1) ** (1 / LIGHT)
+        # What was faint beside the veil is too dark without it, but black is black.
+        x = x * (1 + share * SHADOWS[0] * torch.exp(-luma(x) / SHADOWS[1]))
+        light = luma(x)
+        return x * light / (light + share * BLACK * (1 - light).clamp_min(0) + 1e-6)
 
     @staticmethod
     def noise(l):
@@ -221,18 +263,40 @@ class Correction:
 # ── After the AI ────────────────────────────────────────────────────────────
 
 
-def blur(x, sigma):
+def blur(x, sigma, edge="replicate"):
     reach = max(1, int(3 * sigma + 0.5))
     at = torch.arange(-reach, reach + 1, device=x.device, dtype=x.dtype)
     k = torch.exp(-at * at / (2 * sigma * sigma))
     k = k / k.sum()
-    return F.conv2d(F.conv2d(F.pad(x, (reach,) * 4, mode="replicate"), k.view(1, 1, 1, -1)), k.view(1, 1, -1, 1))
+    return F.conv2d(F.conv2d(F.pad(x, (reach,) * 4, mode=edge), k.view(1, 1, 1, -1)), k.view(1, 1, -1, 1))
 
 
 def strength(x, sigma):
     """How strong something is around each spot; worked out at a quarter of the size."""
     small = F.avg_pool2d(x, 4, ceil_mode=True, count_include_pad=False)
     return F.interpolate(blur(small, sigma / 4), size=x.shape[-2:], mode="bilinear", align_corners=False)
+
+
+def blur_all(x, sigma):
+    b, c, h, w = x.shape
+    return blur(x.reshape(b * c, 1, h, w), sigma).view(b, c, h, w)
+
+
+def soft(x, sigma):
+    """A wide blur, worked out at a quarter of the size."""
+    small = F.avg_pool2d(x, 4, ceil_mode=True, count_include_pad=False)
+    return F.interpolate(blur_all(small, sigma / 4), size=x.shape[-2:], mode="bilinear", align_corners=False)
+
+
+@torch.no_grad()
+def own_color(made, copy):
+    """The AI drifts in color, most of all in fast scenes, and lifts what is black: broadly,
+    color and light are the copy's."""
+    off = copy - made
+    light = luma(off)
+    broad = F.avg_pool2d(light, 16, ceil_mode=True, count_include_pad=False)
+    broad = F.interpolate(blur_all(broad, 2.5), size=light.shape[-2:], mode="bilinear", align_corners=False)
+    return made + soft(off - light, 12) + broad
 
 
 SIZES = (1.15, 2.6, 5.6)  # of detail, in pixels of a picture 1920 wide

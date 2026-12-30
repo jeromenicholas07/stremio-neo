@@ -40,7 +40,7 @@ const SLACK_MS = 5000; // and may be a little before it
 const ID = {
     header: 0x1a45dfa3, segment: 0x18538067,
     info: 0x1549a966, scale: 0x2ad7b1, duration: 0x4489, muxer: 0x4d80, writer: 0x5741,
-    tracks: 0x1654ae6b, track: 0xae, number: 0xd7, uid: 0x73c5,
+    tracks: 0x1654ae6b, track: 0xae, number: 0xd7, uid: 0x73c5, kind: 0x83,
     attachments: 0x1941a469,
     cues: 0x1c53bb6b, cue: 0xbb, cueTime: 0xb3, cuePlace: 0xb7, cueTrack: 0xf7, cuePosition: 0xf1,
     cluster: 0x1f43b675, time: 0xe7, block: 0xa3, group: 0xa0, blockInGroup: 0xa1,
@@ -176,10 +176,23 @@ function pictureTrack(track) {
     return element(ID.track, element(ID.number, number(PICTURE)), element(ID.uid, number(PICTURE)), ...kept);
 }
 
-// A frame's worth of nothing: only the mark that another one begins.
-function beat(at) {
+// The numbers of the sound tracks, as they stand before each of their blocks.
+function soundsOf(tracks) {
+    return tracks.flatMap((track) => {
+        const { from, to } = elementAt(track, 0);
+        const own = [...elementsIn(track, from, to)];
+        const value = (id) => own.filter((one) => one.id === id).map((one) => valueOf(track, one))[0];
+        return value(ID.kind) === 2 && value(ID.number) < 127 ? [value(ID.number)] : [];
+    });
+}
+
+// A frame's worth of nothing: only the mark that another one begins. The same as sound,
+// only the mark that a block ends: who compares versions may take nothing but that from
+// this film, and would otherwise hang here, deaf to any jump, until there is more.
+function beat(at, sounds) {
     const packet = Buffer.from([0x80 | PICTURE, 0, 0, 0x80, 0, 0, 0, 3, 0x46, 0x01, 0x50]);
-    return element(ID.cluster, element(ID.time, number(Math.max(0, at))), element(ID.block, packet));
+    return element(ID.cluster, element(ID.time, number(Math.max(0, at))), element(ID.block, packet),
+        ...sounds.map((track) => element(ID.block, Buffer.from([0x80 | track, 0, 0, 0x80, 0xe0]))));
 }
 
 // The last few of something that is slow to make.
@@ -270,6 +283,7 @@ class GrowingFilm {
         const [picture, beside] = await Promise.all([readLayout(this.pieceFile(0)), this.beside ? readLayout(path.join(this.work, 'beside.mkv')) : { tracks: [], attachments: null, clusters: [] }]);
         const info = element(ID.info, element(ID.scale, number(1000000)), element(ID.muxer, Buffer.from('Neo')), element(ID.writer, Buffer.from('Neo')),
             element(ID.duration, decimal(this.length)));
+        this.sounds = soundsOf(beside.tracks);
         const before = [info, element(ID.tracks, pictureTrack(picture.tracks[0]), ...beside.tracks), ...(beside.attachments ? [beside.attachments] : [])];
         const cues = (first) => element(ID.cues, ...Array.from({ length: this.count }, (_, part) => element(ID.cue, element(ID.cueTime, number(Math.max(0, this.beginOf(part)))),
             element(ID.cuePlace, element(ID.cueTrack, number(PICTURE)), element(ID.cuePosition, number(first + part * PART_BYTES))))));
@@ -456,7 +470,7 @@ class GrowingFilm {
         };
         // The player leaves out any picture before the place it jumped to, but
         // begins to read up to ten seconds earlier, for the subtitles.
-        const sign = beat(this.beginOf(jumped ? part + 2 : part));
+        const sign = beat(this.beginOf(jumped ? part + 2 : part), this.sounds);
         let sent = 0;
         this.waiting.add(place);
         try {

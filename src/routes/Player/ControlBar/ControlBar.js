@@ -8,6 +8,7 @@ const { Button } = require('stremio/components');
 const { useServices } = require('stremio/services');
 const SeekBar = require('./SeekBar');
 const VolumeSlider = require('./VolumeSlider');
+const VersionSwitch = require('./VersionSwitch');
 const styles = require('./styles');
 const { useBinaryState, usePlatform } = require('stremio/common');
 const { t } = require('i18next');
@@ -27,6 +28,10 @@ const ControlBar = ({
     nextVideo,
     stream,
     statistics,
+    versions,
+    version,
+    onVersionSelected,
+    onVersionFlipped,
     onPlayRequested,
     onPauseRequested,
     onNextVideoRequested,
@@ -167,6 +172,7 @@ const ControlBar = ({
                         : null
                 }
                 <div className={styles['spacing']} />
+                {versions.length > 0 ? <VersionSwitch versions={versions} shown={version} onShow={onVersionSelected} onFlip={onVersionFlipped} /> : null}
                 <Button className={styles['control-bar-buttons-menu-button']} onClick={toggleButtonsMenu}>
                     <Icon className={styles['icon']} name={'more-vertical'} />
                 </Button>
@@ -219,6 +225,10 @@ ControlBar.propTypes = {
     nextVideo: PropTypes.object,
     stream: PropTypes.object,
     statistics: PropTypes.object,
+    versions: PropTypes.array.isRequired,
+    version: PropTypes.string,
+    onVersionSelected: PropTypes.func,
+    onVersionFlipped: PropTypes.func,
     onPlayRequested: PropTypes.func,
     onPauseRequested: PropTypes.func,
     onNextVideoRequested: PropTypes.func,

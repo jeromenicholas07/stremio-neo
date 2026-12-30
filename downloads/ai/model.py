@@ -16,6 +16,7 @@ import torch
 import torch.nn.functional as F
 from accelerate import init_empty_weights
 
+import kernels
 from relay import backends
 from relay.geometry import RelayGeometry
 from relay.models.flash.model import FlashVSRConditionNet
@@ -121,6 +122,7 @@ class Model:
         torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = True
         torch.backends.cudnn.benchmark = True
         backends.force_backend(None)
+        kernels.ready()
         wan, flash = Weights(wan_path), Weights(flash_path)
         self.geometry = RelayGeometry(SCALE)
         config = dict(flash.config)
@@ -135,12 +137,14 @@ class Model:
             if not name.startswith("blocks."):
                 put(self.wan, name, wan.read(name, self.device, dtype))
         self.away = Away(away_path, self.device) if away else None
-        stay = len(self.wan.blocks) - away
+        # Spread among those that stay: the next one comes in while others work.
+        count = len(self.wan.blocks)
+        waits = {i for i in range(count) if (i + 1) * away // count > i * away // count}
         for i, block in enumerate(self.wan.blocks):
             for name in [name for name in wan.parts if name.startswith(f"blocks.{i}.")]:
                 put(self.wan, name, wan.read(name, self.device, dtype))
             quantize_module_linears_(block, device=self.device, scale_dtype=dtype)
-            if i >= stay:
+            if i in waits:
                 self.away.send(block)
             torch.cuda.empty_cache()
         for name in flash.parts:

@@ -13,12 +13,15 @@
 /resource:downloads/grade.js,downloads.grade.js
 /resource:downloads/look.js,downloads.look.js
 /resource:downloads/veil.js,downloads.veil.js
+/resource:downloads/scatter.js,downloads.scatter.js
 # The AI's own program.
 /resource:downloads/ai/NOTICE.md,downloads.ai/NOTICE.md
 /resource:downloads/ai/carry.py,downloads.ai/carry.py
 /resource:downloads/ai/convert.py,downloads.ai/convert.py
 /resource:downloads/ai/detail.py,downloads.ai/detail.py
 /resource:downloads/ai/guard.py,downloads.ai/guard.py
+/resource:downloads/ai/kernels/Python.h,downloads.ai/kernels/Python.h
+/resource:downloads/ai/kernels/__init__.py,downloads.ai/kernels/__init__.py
 /resource:downloads/ai/model.py,downloads.ai/model.py
 /resource:downloads/ai/picture.py,downloads.ai/picture.py
 /resource:downloads/ai/redraw.py,downloads.ai/redraw.py

@@ -31,6 +31,7 @@ const { chooseSubtitles, hasOpened } = require('./subtitleChoice');
 const useSkipSegments = require('./useSkipSegments');
 const useDownloadsReport = require('./useDownloadsReport');
 const useMaking = require('./useMaking');
+const useVersions = require('./useVersions');
 const createPlayerShellTransport = require('stremio/services/Shell/playerShellTransport');
 const SkipButton = require('./SkipButton');
 
@@ -49,7 +50,8 @@ const {
 const { recordCopyrightBlockObserved } = require('stremio/common/copyrightCheckHistory');
 const { postJson: postIncognito } = require('stremio/routes/Incognito/inc/incApi');
 const { downloads, isDownloadedCopy, failureKey, neighboursUrl } = require('stremio/services/downloads');
-const { within, beginAt, noteAt } = require('stremio/services/remaster/making');
+const { within, beginAt, noteAt, standsAt } = require('stremio/services/remaster/making');
+const { fullName } = require('stremio/services/remaster/versions');
 
 const findTrackByLang = (tracks, lang) => tracks.find((track) => track.lang === lang || langs.where('1', track.lang)?.[2] === lang);
 const findTrackById = (tracks, id) => tracks.find((track) => track.id === id);
@@ -360,6 +362,8 @@ const Player = ({ urlParams, queryParams }) => {
     makingRef.current = making;
     const timeRef = React.useRef(null);
     timeRef.current = video.state.time;
+    const versions = useVersions(urlParams);
+    const version = versions.versions.find(({ id }) => id === versions.shown) || null;
 
     const onSeekRequested = React.useCallback((requested) => {
         const time = makingRef.current !== null ? within(makingRef.current, requested, timeRef.current) : requested;
@@ -566,6 +570,7 @@ const Player = ({ urlParams, queryParams }) => {
                 player.libraryItem.state.timeOffset
                 :
                 0;
+            versions.begin(player.stream.content);
             video.load({
                 stream: {
                     ...player.stream.content,
@@ -593,7 +598,7 @@ const Player = ({ urlParams, queryParams }) => {
                 chromecastTransport: services.chromecast.active ? services.chromecast.transport : null,
                 // Its own wrapper, so the mpv observers and listeners each player
                 // sets up do not pile up across episodes (see playerShellTransport).
-                shellTransport: services.shell.active ? createPlayerShellTransport(services.shell.transport) : null,
+                shellTransport: services.shell.active ? createPlayerShellTransport(services.shell.transport, { open: versions.open, onPlain: versions.only }) : null,
             });
         }
     }, [streamingServer.baseUrl, player.selected, player.stream, forceTranscoding, casting]);
@@ -948,6 +953,10 @@ const Player = ({ urlParams, queryParams }) => {
         }
     }, [video.state.playbackSpeed, toggleSpeedMenu]);
 
+    onShortcut('compareVersions', () => {
+        versions.flip();
+    }, []);
+
     onShortcut('statisticsMenu', () => {
         closeMenus();
         const stream = player.selected?.stream;
@@ -1091,7 +1100,7 @@ const Player = ({ urlParams, queryParams }) => {
                     null
             }
             {
-                (video.state.buffering || !video.state.loaded) && !error ?
+                (video.state.buffering || !video.state.loaded || (making !== null && !video.state.paused && standsAt(making, video.state.time))) && !error ?
                     <BufferingLoader
                         ref={bufferingRef}
                         className={classnames(styles['layer'], styles['buffering-layer'])}
@@ -1170,6 +1179,10 @@ const Player = ({ urlParams, queryParams }) => {
                 nextVideo={player.nextVideo}
                 stream={player.selected !== null ? player.selected.stream : null}
                 statistics={statistics}
+                versions={versions.versions}
+                version={versions.shown}
+                onVersionSelected={versions.show}
+                onVersionFlipped={versions.flip}
                 onPlayRequested={onPlayRequested}
                 onPauseRequested={onPauseRequested}
                 onNextVideoRequested={onNextVideoRequested}
@@ -1194,6 +1207,7 @@ const Player = ({ urlParams, queryParams }) => {
                 className={classnames(styles['layer'], styles['indicator-layer'])}
                 videoState={video.state}
                 disabled={subtitlesMenuOpen}
+                message={version !== null ? fullName(version) : null}
             />
             {
                 nextVideoPopupOpen ?

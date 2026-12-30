@@ -10,6 +10,7 @@
 // from what else was on that screen.
 
 const { cellsOf, mostVeil, sceneOf, unveil } = require('./veil');
+const { scatterOf, takeOff } = require('./scatter');
 
 // Fewer samples than this say too little about the film.
 const MIN_SAMPLES = 8;
@@ -44,6 +45,8 @@ const DARKEN_BLOWN = 0.9;
 const FULL_COLOR = 0.155;
 const MONOCHROME = 0.02;
 const MOST_SATURATION = 1.25; // a dull film looks the same as a faded one
+// The haze goes as a whole, or it stays grey: all of it from this much need on.
+const HAZY = 0.4;
 // Darker than this along a whole edge, in every sample: a black bar.
 const BAR = 0.05;
 const MOST_BAR = 0.3;
@@ -123,8 +126,10 @@ function pixels({ data, width }, { left, top, right, bottom }) {
 }
 
 // How far from a clean film the copy is before any of this is worth doing:
-// 0 for a good copy, whose colors are the film's own, to 1.
-const damage = (black, white, saturation) => clamp((Math.max(...black) - 0.02) / 0.04, 0, 1)
+// 0 for a good copy, whose colors are the film's own, to 1. With the contrast
+// raised afterwards black and white look fine; the glow still gives it away.
+const damage = (black, white, saturation, scatter) => clamp((Math.max(...black) - 0.02) / 0.04, 0, 1)
+    + clamp((scatter - 0.02) / 0.03, 0, 1)
     + clamp((0.93 - Math.min(...white)) / 0.08, 0, 1)
     + clamp((Math.max(...white) - Math.min(...white) - 0.03) / 0.05, 0, 1)
     + clamp((saturation - 1.1) / 0.25, 0, 1);
@@ -134,9 +139,11 @@ const damage = (black, white, saturation) => clamp((Math.max(...black) - 0.02) /
  * @param {object | null} [screen] - where the filmed screen is, from look.js
  * @param {number} [need] - how much help the copy needs, likewise: a sharp one
  *   is no recording of a screen, and its colors are meant to be
- * @returns {{ black: number[], white: number[], gamma: number[], saturation: number } | null}
- *   per channel: `black` and `white` as they are in this copy, and the `gamma`
- *   that brings the greys and the middle back; null when it cannot tell
+ * @returns {{ scatter: number, cut: number, veil: object, white: number[], range: number, gamma: number[], saturation: number } | null}
+ *   `scatter`: how much light the lens spread, `cut`: what was cut off below
+ *   since (scatter.js); per channel the
+ *   `white` as it is in this copy, and the `gamma` that brings the greys and
+ *   the middle back; null when it cannot tell
  */
 function fitGrade(samples, screen = null, need = 1) {
     if (!samples || samples.length < MIN_SAMPLES) return null;
@@ -148,7 +155,10 @@ function fitGrade(samples, screen = null, need = 1) {
 
     const channels = [0, 1, 2];
     const frames = scenes.map(({ list }) => list);
-    const cells = scenes.map(({ sample }) => cellsOf(sample, area));
+    // The glow first: the rest is judged by what is there without it.
+    const { amount: scatter, cut } = scatterOf(scenes.map(({ sample }) => sample), area);
+    const clear = scenes.map(({ sample }) => takeOff(sample, scatter));
+    const cells = clear.map((sample) => cellsOf(sample, area));
     const most = mostVeil(cells);
     // The film's black in this copy: how bad it is.
     const black = channels.map((c) => BLACK_SHARE * quantile(frames.map((list) => quantile(list.map((p) => p[c]), DARKEST)), BLACK_FRAMES));
@@ -169,7 +179,7 @@ function fitGrade(samples, screen = null, need = 1) {
         const high = quantile(values, 1 - SHARED);
         return low > 0 ? low : (high < 0 ? high : 0);
     });
-    const raised = frames.map((list, i) => { const scene = sceneOf(cells[i], most); return list.map((p) => unveil(p, scene)); });
+    const raised = clear.map((sample, i) => { const scene = sceneOf(cells[i], most, cut); return pixels(sample, area).map((p) => unveil(p, scene)); });
     const tint = shared(raised.map((list) => {
         const bright = quantile(list.map((p) => luma(...p)), 0.95);
         return bright > 0.08 ? tintOf(list.filter((p) => luma(...p) >= bright)) : null;
@@ -216,10 +226,14 @@ function fitGrade(samples, screen = null, need = 1) {
         return off / Math.max(light, 0.02 * list.length);
     }), 0.5);
     const saturation = color < MONOCHROME ? 1 : clamp(FULL_COLOR / color, 1, MOST_SATURATION);
-    const share = Math.min(1, damage(black, white, saturation)) * need;
+    const worse = Math.min(1, damage(black, white, saturation, scatter));
+    const share = worse * need;
+    const haze = worse * Math.min(1, need / HAZY);
     const eased = (value, plain) => plain + (value - plain) * share;
     return {
-        veil: { most, share, area: screen ? null : [area.left / samples[0].width, area.top / samples[0].height, area.right / samples[0].width, area.bottom / samples[0].height] },
+        scatter: scatter * haze,
+        cut: cut * haze,
+        veil: { most, share: haze, area: screen ? null : [area.left / samples[0].width, area.top / samples[0].height, area.right / samples[0].width, area.bottom / samples[0].height] },
         white: white.map((value) => eased(value, 1)),
         range: eased(range, 1),
         gamma: gamma.map((value) => eased(value * overall, 1)),

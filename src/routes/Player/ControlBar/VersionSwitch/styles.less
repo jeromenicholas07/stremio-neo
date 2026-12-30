@@ -1,0 +1,56 @@
+@import (reference) '~stremio/common/screen-sizes.less';
+
+.version-switch {
+    flex: none;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.15rem;
+    height: 2.6rem;
+    margin: 0 0.75rem;
+    padding: 0.2rem;
+    border-radius: 1.3rem;
+    background-color: rgba(255, 255, 255, 0.14);
+
+    .icon {
+        flex: none;
+        width: 1.35rem;
+        height: 1.35rem;
+        margin: 0 0.35rem 0 0.6rem;
+        color: var(--enhance-color-light);
+    }
+
+    .version {
+        flex: none;
+        display: flex;
+        align-items: center;
+        height: 2.2rem;
+        padding: 0 0.95rem;
+        border-radius: 1.1rem;
+        font-size: 1rem;
+        color: rgba(255, 255, 255, 0.85);
+
+        &:hover {
+            color: #fff;
+            background-color: rgba(255, 255, 255, 0.12);
+        }
+
+        &.on {
+            font-weight: 600;
+            color: #141414;
+            background-color: #fff;
+
+            &.enhanced {
+                color: #fff;
+                background-color: var(--enhance-color);
+            }
+        }
+    }
+}
+
+// With little room only the one that is on: a tap goes to the other.
+@media only screen and (max-width: @xsmall) {
+    .version-switch .version:not(.on) {
+        display: none;
+    }
+}
