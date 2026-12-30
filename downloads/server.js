@@ -23,7 +23,7 @@ const readline = require('readline');
 const { Engine, DownloadsError } = require('./engine');
 const { RemasterError, inOrder, nameOf } = require('./remaster');
 
-const VERSION = '2026-12-30';
+const VERSION = '2026-12-30.2';
 const DEFAULT_PORT = 12472;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
@@ -69,14 +69,17 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
     // The levels that are finished, the best one first.
     const madeOf = (item) => inOrder(item.remasters).filter(({ made }) => made).reverse();
 
+    // Where a level is while it is made. The address stays good once it is finished.
+    const makingUrl = (item, { level }, file) => `${base()}/file/${item.token}/making/${level}/${encodeURIComponent(file)}`;
+
     // A remastered copy, or the film as it was downloaded. Add-ons and Skip
     // Intro know them all by the original file: they run exactly alike.
     function streamOf(item, remastered = null) {
-        const file = path.basename(remastered ? remastered.file : item.file);
+        const file = path.basename(remastered ? engine.remaster.fileOf(item, remastered) : item.file);
         return {
             name: remastered ? `Enhanced ${nameOf(remastered.level)}` : 'Downloaded',
             description: file,
-            url: remastered ? `${base()}/file/${item.token}/remastered/${encodeURIComponent(file)}` : fileUrl(item),
+            url: !remastered ? fileUrl(item) : remastered.made ? `${base()}/file/${item.token}/remastered/${encodeURIComponent(file)}` : makingUrl(item, remastered, file),
             subtitles: item.subtitles.map(({ lang, file: subtitles }, index) => ({
                 id: `neo-download-${index}`,
                 lang,
@@ -112,32 +115,62 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
         'cache-control': 'no-store',
     });
 
+    // Begins the answer to a request for all or a part of something this long:
+    // the part that is to follow, or null when that was all.
+    function beginPart(request, response, size, contentType, headers) {
+        const range = parseRange(request.headers.range, size);
+        if (range === null) {
+            send(request, response, 416, undefined, { 'content-range': `bytes */${size}` });
+            return null;
+        }
+        const { start, end } = range || { start: 0, end: size - 1 };
+        const origin = request.headers.origin;
+        response.writeHead(range ? 206 : 200, {
+            'content-type': contentType,
+            'content-length': Math.max(0, end - start + 1),
+            'accept-ranges': 'bytes',
+            'x-content-type-options': 'nosniff',
+            vary: 'origin',
+            ...(range ? { 'content-range': `bytes ${start}-${end}/${size}` } : {}),
+            ...(PAGE_ORIGINS.includes(origin) ? {
+                'access-control-allow-origin': origin,
+                'access-control-expose-headers': 'content-length, content-range, accept-ranges',
+            } : {}),
+            ...headers,
+        });
+        if (request.method !== 'HEAD' && size > 0) return { start, end };
+        response.end();
+        return null;
+    }
+
     function sendFile(request, response, file, contentType, headers) {
         fs.stat(file, (error, stat) => {
             if (error || !stat.isFile()) return send(request, response, 404);
-            const range = parseRange(request.headers.range, stat.size);
-            if (range === null) return send(request, response, 416, undefined, { 'content-range': `bytes */${stat.size}` });
-            const { start, end } = range || { start: 0, end: stat.size - 1 };
-            const origin = request.headers.origin;
-            response.writeHead(range ? 206 : 200, {
-                'content-type': contentType,
-                'content-length': Math.max(0, end - start + 1),
-                'accept-ranges': 'bytes',
-                'x-content-type-options': 'nosniff',
-                vary: 'origin',
-                ...(range ? { 'content-range': `bytes ${start}-${end}/${stat.size}` } : {}),
-                ...(PAGE_ORIGINS.includes(origin) ? {
-                    'access-control-allow-origin': origin,
-                    'access-control-expose-headers': 'content-length, content-range, accept-ranges',
-                } : {}),
-                ...headers,
-            });
-            if (request.method === 'HEAD' || stat.size === 0) return response.end();
-            const stream = fs.createReadStream(file, { start, end, highWaterMark: 512 * 1024 });
+            const part = beginPart(request, response, stat.size, contentType, headers);
+            if (part === null) return;
+            const stream = fs.createReadStream(file, { ...part, highWaterMark: 512 * 1024 });
             stream.on('error', () => response.destroy());
             response.on('close', () => stream.destroy());
             stream.pipe(response);
         });
+    }
+
+    // A level that is still being made (growing.js), or in the meantime was
+    // finished: whoever has the address from before gets the whole film.
+    function sendMaking(request, response, item, level, name) {
+        const remaster = item.remasters.find((candidate) => candidate.level === level);
+        if (!remaster) return send(request, response, 404);
+        const film = engine.remaster.filmOf(remaster);
+        // Its sound alone, for lining up subtitles: that doesn't wait for the picture.
+        if (film !== null && name === 'listen.mkv') return sendFile(request, response, film.beside ? path.join(film.work, 'beside.mkv') : engine.filePath(item), VIDEO_TYPES.mkv);
+        if (film !== null && film.canStart) {
+            const part = beginPart(request, response, film.size, VIDEO_TYPES.mkv, { 'cache-control': 'no-store' });
+            if (part === null) return undefined;
+            // The player shouldn't take what isn't made yet for a server that doesn't answer.
+            response.flushHeaders();
+            return film.send(response, part.start, part.end).catch((error) => engine.log(`a film in the making couldn't be read (${error.code || error.message})`));
+        }
+        return remaster.made ? sendFile(request, response, path.join(item.root, remaster.file), VIDEO_TYPES.mkv) : send(request, response, 404);
     }
 
     // ─── Read-only, by token ─────────────────────────────────────────────
@@ -156,6 +189,7 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
             if (!remastered) return send(request, response, 404);
             return sendFile(request, response, path.join(item.root, remastered.file), VIDEO_TYPES.mkv);
         }
+        if (parts[2] === 'making') return sendMaking(request, response, item, parts[3], parts[4]);
         return sendFile(request, response, engine.filePath(item), VIDEO_TYPES[extensionOf(item.file)] || 'application/octet-stream');
     }
 
@@ -244,8 +278,9 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
                     play: playable ? streamOf(own, made[0]) : null,
                     playOriginal: made.length > 0 ? streamOf(own) : null,
                     remasters: item.remasters.map((remaster) => {
-                        const finished = made.find(({ level }) => level === remaster.level);
-                        return { ...remaster, play: finished ? streamOf(own, finished) : null };
+                        const mine = own.remasters.find(({ level }) => level === remaster.level);
+                        const plays = made.includes(mine) || (playable && remaster.early !== null && remaster.early.open);
+                        return { ...remaster, play: plays ? streamOf(own, mine) : null };
                     }),
                 };
             }),
@@ -260,6 +295,9 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
         // Any of its copies may be the one that plays.
         const finished = madeOf(item).some((made) => level === undefined || made.level === level);
         if (['remaster', 'remaster-remove'].includes(action) && playing && playing.id === item.id && finished) throw new DownloadsError('playing');
+        // Watched while it is made: its pieces are needed, and the sound that goes with them.
+        const watched = item.remasters.find((other) => (level === undefined || other.level === level) && remaster.isWatched(item, other));
+        if (watched && (action === 'remaster-remove' || (action === 'remaster' && watched.sound !== (body.sound === true)))) throw new DownloadsError('playing');
         if (action === 'remaster') await remaster.request(item, level, body.sound === true);
         else if (action === 'remaster-pause') await remaster.pause(item, level);
         else if (action === 'remaster-resume') await remaster.resume(item, level);
@@ -278,7 +316,10 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
         if (!remaster) throw new DownloadsError('not-found');
         if (action === 'setup') remaster.setUpWhatWaits();
         else if (action === 'setup-stop') await remaster.setup.stop();
-        else if (action === 'setup-remove') await remaster.removeAi();
+        else if (action === 'setup-remove') {
+            if (remaster.all().some((entry) => remaster.isWatched(entry.item, entry.remaster))) throw new DownloadsError('playing');
+            await remaster.removeAi();
+        }
         else throw new DownloadsError('not-found');
     }
 

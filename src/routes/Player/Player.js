@@ -30,6 +30,7 @@ const useSubtitleSync = require('./useSubtitleSync');
 const { chooseSubtitles, hasOpened } = require('./subtitleChoice');
 const useSkipSegments = require('./useSkipSegments');
 const useDownloadsReport = require('./useDownloadsReport');
+const useMaking = require('./useMaking');
 const createPlayerShellTransport = require('stremio/services/Shell/playerShellTransport');
 const SkipButton = require('./SkipButton');
 
@@ -48,6 +49,7 @@ const {
 const { recordCopyrightBlockObserved } = require('stremio/common/copyrightCheckHistory');
 const { postJson: postIncognito } = require('stremio/routes/Incognito/inc/incApi');
 const { downloads, isDownloadedCopy, failureKey, neighboursUrl } = require('stremio/services/downloads');
+const { within, beginAt, noteAt } = require('stremio/services/remaster/making');
 
 const findTrackByLang = (tracks, lang) => tracks.find((track) => track.lang === lang || langs.where('1', track.lang)?.[2] === lang);
 const findTrackById = (tracks, id) => tracks.find((track) => track.id === id);
@@ -350,7 +352,17 @@ const Player = ({ urlParams, queryParams }) => {
         video.setVolume(volume);
     }, []);
 
-    const onSeekRequested = React.useCallback((time) => {
+    // Set while AI Enhance still works on what plays. Whatever reads all of the
+    // film (Skip Intro, lining up subtitles) must not wait for that.
+    const playingStream = player.stream?.type === 'Ready' ? player.stream.content : null;
+    const making = useMaking(urlParams, playingStream);
+    const makingRef = React.useRef(null);
+    makingRef.current = making;
+    const timeRef = React.useRef(null);
+    timeRef.current = video.state.time;
+
+    const onSeekRequested = React.useCallback((requested) => {
+        const time = makingRef.current !== null ? within(makingRef.current, requested, timeRef.current) : requested;
         video.setTime(time);
         seek(time, video.state.duration, video.state.manifest?.name);
     }, [video.state.duration, video.state.manifest]);
@@ -406,7 +418,7 @@ const Player = ({ urlParams, queryParams }) => {
         audioTracks: video.state.audioTracks,
         selectedAudioId: video.state.selectedAudioTrackId,
         streamingServerUrl: streamingServer.baseUrl || CONSTANTS.DEFAULT_STREAMING_SERVER_URL,
-        stream: player.stream?.type === 'Ready' ? player.stream.content : null,
+        stream: making !== null ? making.sound : playingStream,
         time: video.state.time,
         duration: video.state.duration,
         delay: video.state.extraSubtitlesDelay,
@@ -440,7 +452,7 @@ const Player = ({ urlParams, queryParams }) => {
     const skipSegments = useSkipSegments({
         player,
         neighboursUrl: skipNeighboursUrl,
-        stream: player.stream?.type === 'Ready' ? player.stream.content : null,
+        stream: making !== null ? making.original : playingStream,
         time: video.state.time,
         duration: video.state.duration,
         buffering: video.state.buffering,
@@ -547,6 +559,13 @@ const Player = ({ urlParams, queryParams }) => {
             const serverURL = streamingServer.baseUrl
                 ? (casting ? streamingServer.baseUrl : (streamingServer.selected?.transportUrl || streamingServer.baseUrl))
                 : (services.shell.active ? CONSTANTS.DEFAULT_STREAMING_SERVER_URL : null);
+            const watchedUntil = player.libraryItem !== null &&
+                player.selected.streamRequest !== null &&
+                player.selected.streamRequest.path !== null &&
+                player.libraryItem.state.video_id === player.selected.streamRequest.path.id ?
+                player.libraryItem.state.timeOffset
+                :
+                0;
             video.load({
                 stream: {
                     ...player.stream.content,
@@ -559,13 +578,7 @@ const Player = ({ urlParams, queryParams }) => {
                         []
                 },
                 autoplay: true,
-                time: player.libraryItem !== null &&
-                    player.selected.streamRequest !== null &&
-                    player.selected.streamRequest.path !== null &&
-                    player.libraryItem.state.video_id === player.selected.streamRequest.path.id ?
-                    player.libraryItem.state.timeOffset
-                    :
-                    0,
+                time: makingRef.current !== null ? beginAt(makingRef.current, watchedUntil) : watchedUntil,
                 forceTranscoding: forceTranscoding || casting,
                 maxAudioChannels: settings.surroundSound ? 32 : 2,
                 hardwareDecoding: settings.hardwareDecoding,
@@ -1085,6 +1098,7 @@ const Player = ({ urlParams, queryParams }) => {
                         started={video.state.loaded === true}
                         metaItem={player.metaItem}
                         progress={statistics.progress}
+                        note={making !== null ? noteAt(making, video.state.time) : null}
                     />
                     :
                     null
@@ -1146,7 +1160,7 @@ const Player = ({ urlParams, queryParams }) => {
                 paused={video.state.paused}
                 time={video.state.time}
                 duration={video.state.duration}
-                buffered={video.state.buffered}
+                buffered={making !== null && making.until !== null ? making.until : video.state.buffered}
                 volume={video.state.volume}
                 muted={video.state.muted}
                 playbackSpeed={video.state.playbackSpeed}

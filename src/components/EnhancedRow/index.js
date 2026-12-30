@@ -1,19 +1,19 @@
 // One quality level of a film: a line of its own that shows how far it is, and
-// plays the film once it is ready.
+// plays the film: once its first minutes are made, and from then on.
 
 const React = require('react');
 const PropTypes = require('prop-types');
 const ActionButton = require('stremio/components/ActionButton');
 const ConfirmDialog = require('stremio/components/ConfirmDialog');
 const MediaRow = require('stremio/components/MediaRow');
-const { formatBytes, formatTimeLeft } = require('stremio/services/downloads/format');
-const { useRemasterActions, levelName, statusText, progressOf, isPlayable, hasWork, setupFailed, isActive } = require('stremio/services/remaster');
+const { formatBytes } = require('stremio/services/downloads/format');
+const { useRemasterActions, levelName, statusText, progressOf, isPlayable, hasWork, setupFailed, isActive, playText, asideText } = require('stremio/services/remaster');
 
 // `item`: the download it is made from. `level`: one of its levels.
 const EnhancedRow = ({ className, item, level, engine, href, onPlay }) => {
     const { pause, resume, remove, setUp } = useRemasterActions();
     const [asking, setAsking] = React.useState(false);
-    const { status, ready, percent, secondsLeft } = level;
+    const { status, ready, percent } = level;
     const name = levelName(level.level);
     const done = status === 'done';
     // Finished, and only its sound is being changed: the film stays.
@@ -31,9 +31,10 @@ const EnhancedRow = ({ className, item, level, engine, href, onPlay }) => {
                 sublabel={name}
                 status={statusText(level, item, engine)}
                 tone={done && isPlayable(level) ? 'ready' : done || status === 'error' ? 'problem' : undefined}
-                aside={done ? formatBytes(level.size) : status === 'working' && secondsLeft !== null ? formatTimeLeft(secondsLeft) : undefined}
+                aside={done ? formatBytes(level.size) : asideText(level)}
                 percent={done || status === 'error' ? undefined : progressOf(level, item, engine)}
-                playTitle={`Play it enhanced, ${name}`}
+                playTitle={playText(level)}
+                playWait={level.early && status !== 'error' ? playText(level) : undefined}
                 href={level.play ? href : undefined}
                 onPlay={level.play ? onPlay : undefined}
             >

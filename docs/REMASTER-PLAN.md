@@ -12,6 +12,9 @@ were hard to tell apart, and it could only do a fraction of this.
   for this film*. The sound switch is on by default (the user's wish, 2026-12-30).
 - Every quality that was started is a line of its own, at the top of the streams and under its film in
   Downloads: a bar and the time left, pause, cancel; then play and delete. They are made one after the other.
+- It can be watched before it is finished (since 2026-12-30, the user's wish): the play button is there from
+  the start and says how long until the first 3 minutes are made. Caught up with the AI, the film waits
+  for another minute of film, with the time that takes, and goes on by itself.
 - The first time a quality needs it, its AI is downloaded (base 3.5 GB, RelayVSR 10.2 GB, VOVR 6.4 GB),
   then tried out on this PC for the real times.
 - Closing Neo's window leaves it running by the clock; after a restart it goes on where it was.
@@ -27,6 +30,7 @@ were hard to tell apart, and it could only do a fraction of this.
 | sound | `downloads/ai/sound.py`, `voice/` | echo removal, voices apart from the rest (Inworld, Apache-2.0), hiss, level, tone, width |
 | conversion | `downloads/ai/convert.py` | VOVR's 6.4 GB of files into one of 3.2 GB, tensor by tensor, nothing in them can run |
 | jobs | `downloads/remaster.js` | queue, setup, resume, joining the pieces with the film's own sound and subtitles |
+| watching early | `downloads/growing.js` | the unfinished film as one ordinary file of full length, put together while it is read |
 | study | `downloads/study.js` | what kind of copy it is: colors, softness, where the screen sits (`grade.js`, `look.js`, `veil.js`) |
 | launcher | `StremioLauncher.cs` | brings the files, tells where ffmpeg and the AI folder are, tray text |
 | page | `src/services/remaster`, `EnhanceForm`, `EnhancedRow`, `MediaRow`, Downloads | everything visible |
@@ -43,6 +47,20 @@ Cause: Windows' memory allowance (RAM + page file) ran out; memory on the card c
 7. The big model works on one frame in 35, so its 30 blocks can wait in a file and come to the card
    one at a time, read ahead (`model.py`, `Away`). Same picture, 4.5 GB less on the card and of the
    allowance, about 7 thousandths of a second more per frame. Used when memory is short.
+
+## Watching it early (`growing.js`)
+- One Matroska file as long as the finished film, made up while it is read: parts of ten seconds, each with
+  512 MB of room in the file, so the index is right before the parts exist. What is left over is an empty
+  element that players jump over. Compared packet by packet with a joined film: the same.
+- A playlist that grows (HLS) was tried first: the player could start near its end, and jumps got stuck.
+- Every part must begin with a key frame, exactly at the time the index says: mpv leaves out what is before
+  it. The worker's encoder is told so (`part` in job.json). Jobs begun before that can't be watched early.
+- Waiting for the AI, the player hangs in a read and can't even jump back. So a packet without a picture
+  comes twice a second. After a jump its time lies two parts further: with subtitles on, mpv reads from up
+  to ten seconds before the place and leaves out all picture until there.
+- Subtitle sync and Skip Intro read other files (all of the sound, the original film): they jump about in
+  the whole film and would wait for the AI.
+- The job's folder stays until the player is closed, also when the film is finished meanwhile.
 
 ## Decisions
 - Cross-frame sampling before the AI: tried, +0.01, RelayVSR does it itself. Left out.

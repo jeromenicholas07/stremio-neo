@@ -15,6 +15,19 @@
         animation: spin 0.8s linear infinite;
     }
 
+    .note {
+        position: absolute;
+        top: ~"calc(50% + 4rem)";
+        max-width: ~"min(34rem, 80vw)";
+        padding: 0.6rem 1.1rem;
+        border-radius: var(--border-radius);
+        text-align: center;
+        font-size: 1.15rem;
+        line-height: 1.4;
+        color: var(--primary-foreground-color);
+        background-color: rgba(0, 0, 0, 0.7);
+    }
+
     .mark {
         position: relative;
         animation: appear 0.4s ease-out, pulse 2.4s ease-in-out 0.4s infinite;

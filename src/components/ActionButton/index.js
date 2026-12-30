@@ -14,8 +14,8 @@ const DRAWN = {
     folder: 'M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0 1 21 8.7v8.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z',
 };
 
-const ActionButton = ({ className, title, icon, href, tabIndex, onClick }) => (
-    <Button className={classnames(className, styles['action-button'], { [styles['accent']]: icon === 'enhance' })} title={title} aria-label={title} href={href} tabIndex={tabIndex} onClick={onClick}>
+const ActionButton = ({ className, title, icon, href, tabIndex, disabled, onClick }) => (
+    <Button className={classnames(className, styles['action-button'], { [styles['accent']]: icon === 'enhance' })} title={title} aria-label={title} href={href} tabIndex={tabIndex} disabled={disabled} aria-disabled={disabled} onClick={onClick}>
         {
             icon === 'enhance' ?
                 <EnhanceIcon className={styles['icon']} />
@@ -35,6 +35,7 @@ ActionButton.propTypes = {
     icon: PropTypes.string.isRequired,
     href: PropTypes.string,
     tabIndex: PropTypes.number,
+    disabled: PropTypes.bool,
     onClick: PropTypes.func,
 };
 

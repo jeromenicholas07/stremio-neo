@@ -176,7 +176,9 @@ describe('a remaster', () => {
         engine.remaster.streamsOf = async () => [{ codec_type: 'audio', codec_name: 'aac' }, track, track, track];
         await engine.remaster.request(engine.find(ID), 'best', true);
         await until(() => now(engine).status === 'done', 'done');
-        expect(read).toHaveLength(1);
+        // Once for watching it early, together with its sound, and once for the finished film.
+        expect(read).toHaveLength(3);
+        expect(read[1].join(' ')).toContain('-i sound.mka -i subtitles.mks -i subtitles.mks -i subtitles.mks -map 1:a:0 -map 0:a? -map 2:s:0 -map 3:s:1 -map 4:s:2 -map 0:t?');
         expect(read[0].join(' ')).not.toContain('srt');
         const line = joined[0].join(' ');
         expect(line).toContain('-i sound.mka -i subtitles.mks -i subtitles.mks -i subtitles.mks -map 0:v:0 -map 2:a:0 -map 1:a? -map 3:s:0 -map 4:s:1 -map 5:s:2 -map 1:t?');

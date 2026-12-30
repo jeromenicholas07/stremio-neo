@@ -2,10 +2,11 @@
 // by an AI on the graphics card. It takes hours, so it is a job of its own next
 // to the downloads: one at a time, in pieces, stopped and gone on with at any
 // moment. It goes on while something is watched: the graphics card serves the
-// player first, and no frame came late in 4K. ai/guard.py runs it and keeps the PC safe; this keeps the queue,
-// looks at the film first (study.js), has its sound cleaned if that was asked
-// for (ai/sound.py), and joins the finished pieces with both sounds and the
-// film's subtitles.
+// player first, and no frame came late in 4K. ai/guard.py runs it and keeps the
+// PC safe; this keeps the queue, looks at the film first (study.js), has its
+// sound cleaned if that was asked for (ai/sound.py), and joins the finished
+// pieces with both sounds and the film's subtitles. Before that it can be
+// watched already, as far as it is (growing.js).
 //
 // A film can be done at several levels: each is a job and a file of its own,
 // kept with the download it is about (`item.remasters`, in the order asked for):
@@ -17,6 +18,7 @@ const path = require('path');
 const readline = require('readline');
 const { AiSetup } = require('./aiSetup');
 const { studyFile, probe, StudyError } = require('./study');
+const { GrowingFilm, PART_SECONDS, HEAD_MS } = require('./growing');
 const policy = require('./policy');
 
 // Each level's speed against the default one's, for a PC where only that is known,
@@ -43,6 +45,8 @@ const PASSING_MS = 30 * 60 * 1000;
 const SIZE_PER_SECOND = { quick: 1300000, standard: 1300000, best: 1900000, ultra: 1900000 };
 // The sound on its way: four files of plain numbers.
 const SOUND_PER_SECOND = 600000;
+// The film's own sound and subtitles, for watching it before it is finished.
+const BESIDE_PER_SECOND = 400000;
 const JOIN_MS = 60 * 60 * 1000;
 const SUBTITLES = 'subtitles.mks';
 const JOB_VERSION = 2; // pieces of an older worker are not joined with new ones
@@ -52,6 +56,14 @@ const TEST = { seconds: 11, most: 252, picture: 'mandelbrot=size=1920x1080:rate=
 const TESTED = ['quick', 'standard', 'ultra'];
 const TEST_TRIES = 4;
 const TEST_RETRY_MS = 8000; // the memory of the one before takes a moment to come back
+// For telling when a film can be watched: how long the AI takes to start,
+// seconds of sound cleaned in one, and how many frames more than needed there
+// are when a piece is finished.
+const START_SECONDS = 40;
+const SOUND_SPEED = 12;
+const PIECE_MORE = 300;
+// Players close and open the file again: not before this is it left for good.
+const LEFT_MS = 30000;
 
 const sleep = (ms, signal) => new Promise((resolve) => {
     const timer = setTimeout(resolve, ms);
@@ -204,6 +216,14 @@ class Remaster {
         // When it last got any further, or was asked to by hand.
         this.movedAt = 0;
         this.stopped = false;
+        // Films that can be watched while they are made, by their work's folder,
+        // and folders that are only kept until the player is closed.
+        this.films = new Map();
+        this.following = Promise.resolve();
+        this.later = new Map();
+        // Those that can't: begun by a Neo from before this, or their sound
+        // couldn't be laid out for it.
+        this.notEarly = new Set();
     }
 
     get speedsPath() { return path.join(this.options.dir, 'speeds.json'); }
@@ -224,6 +244,7 @@ class Remaster {
         for (const name of await fsp.readdir(path.join(this.options.dir, 'work')).catch(() => [])) {
             if (!wanted.has(name)) await fsp.rm(this.workOf(name), { recursive: true, force: true }).catch(() => { /* next time */ });
         }
+        await Promise.all(this.all().map(({ remaster }) => this.follow(remaster)));
         // An AI that was still being fetched when Neo ended goes on.
         this.setUpWhatWaits();
     }
@@ -269,6 +290,7 @@ class Remaster {
         if (remaster.sound === sound) return this.resume(item, remaster.level);
         if (remaster.made && remaster.made.sound === sound) return this.putBack(item, remaster);
         await this.stopJobOf(remaster);
+        if (remaster.made === null) this.close(remaster);
         remaster.sound = sound;
         remaster.attempt = 0;
         this.movedAt = this.engine.now();
@@ -323,6 +345,7 @@ class Remaster {
     // One level and everything made for it, gone. The film itself stays.
     async drop(item, remaster) {
         await this.stopJobOf(remaster);
+        this.close(remaster);
         await fsp.rm(this.workOf(remaster.work), { recursive: true, force: true, maxRetries: 5 }).catch(() => { /* cleaned up at the next start */ });
         const { file } = remaster;
         if (file !== null) {
@@ -372,6 +395,110 @@ class Remaster {
         Object.assign(remaster, { status, reason: reason || null, retryAt: retryAt || null, short: null });
     }
 
+    // ─── Watching it before it is finished ───────────────────────────────
+
+    /** The film as far as it is made; null when there is nothing to watch yet. */
+    filmOf(remaster) { return this.films.get(remaster.work) || null; }
+
+    /** What the finished film is called. It keeps the name it was given at first. */
+    fileOf(item, remaster) { return remaster.file || `${item.file.replace(/\.[^.\\/]+$/, '')} [Enhanced ${nameOf(remaster.level)}].mkv`; }
+
+    // Looks at what there is of it by now, one after the other.
+    follow(remaster) {
+        this.following = this.following.then(async () => {
+            const work = this.workOf(remaster.work);
+            const [about, beside] = await Promise.all(['job.json', 'beside.json'].map((name) => readJson(path.join(work, name))));
+            if (about && !about.part) this.notEarly.add(remaster.work);
+            if (remaster.made !== null || !about || !about.part || !beside || beside.sound !== remaster.sound) return;
+            const film = this.filmOf(remaster) || new GrowingFilm(work, about, { beside: beside.any, now: () => this.engine.now() });
+            await film.look();
+            if (film.made > 0) this.films.set(remaster.work, film);
+        }).catch(() => { /* nothing there yet */ });
+        return this.following;
+    }
+
+    // Everything but the picture, in one file: it only has to be read once.
+    async layBeside({ remaster, controller: { signal } }, about, source, work) {
+        const mark = path.join(work, 'beside.json');
+        const before = await readJson(mark);
+        if (!before || before.sound !== remaster.sound) {
+            await fsp.rm(mark, { force: true });
+            const options = { cwd: work, signal, timeoutMs: JOIN_MS };
+            const streams = await this.streamsOf(source, signal);
+            const tracks = await this.subtitlesOf(source, streams, options);
+            const cleaned = remaster.sound && await exists(path.join(work, 'sound.mka'));
+            const any = cleaned || tracks.length > 0 || streams.some(({ codec_type: type }) => type === 'audio');
+            if (any) {
+                await this.withSubtitles(tracks, (subtitles) => {
+                    const rest = restOf(streams, cleaned, subtitles, 0);
+                    return ['-nostdin', '-y', '-loglevel', 'error', '-i', source, ...rest.inputs, ...rest.maps, '-map_metadata', '1', '-c', 'copy',
+                        ...rest.names, '-max_muxing_queue_size', '4096', '-f', 'matroska', path.join(work, 'beside.mkv')];
+                }, options);
+            }
+            await fsp.writeFile(mark, JSON.stringify({ sound: remaster.sound, any }));
+        }
+        await this.follow(remaster);
+    }
+
+    /** Whether it is being watched from what is made so far. */
+    isWatched(item, remaster) {
+        const film = this.filmOf(remaster);
+        return film !== null && film.usedAt > 0 && (film.readers > 0 || (this.engine.playingNow() || {}).id === item.id);
+    }
+
+    close(remaster) {
+        const film = this.filmOf(remaster);
+        if (film) film.closed = true;
+        this.films.delete(remaster.work);
+        this.later.delete(remaster.work);
+        this.notEarly.delete(remaster.work);
+    }
+
+    // The job's folder isn't needed any more, but by someone who still watches from it.
+    async clearAway(item, remaster) {
+        const film = this.filmOf(remaster);
+        if (film && (this.isWatched(item, remaster) || this.engine.now() - film.usedAt < LEFT_MS)) {
+            this.later.set(remaster.work, { item, remaster });
+            return;
+        }
+        this.close(remaster);
+        await fsp.rm(this.workOf(remaster.work), { recursive: true, force: true, maxRetries: 5 }).catch(() => { /* cleaned up at the next start */ });
+    }
+
+    /** What the interface needs for it; null when this one can't be watched early. */
+    earlyOf(remaster, job) {
+        if (remaster.made !== null || this.notEarly.has(remaster.work)) return null;
+        const film = this.filmOf(remaster);
+        const open = film !== null && film.canStart;
+        return {
+            open,
+            // Seconds until it can be started, as far as that can be told.
+            wait: open ? 0 : this.secondsUntil(remaster, job, HEAD_MS),
+            // How far it is made, in ms of the film.
+            until: film === null ? 0 : film.until,
+            // Where the player has caught up with it, and seconds until it gets more.
+            waitsAt: film !== null && film.wait !== null ? film.wait.at : null,
+            next: film !== null && film.wait !== null ? this.secondsUntil(remaster, job, film.wait.for) : null,
+        };
+    }
+
+    // How long until so much of the film is made; null while nobody works on it.
+    secondsUntil(remaster, job, place) {
+        if (!job || !job.about || job.joining) return null;
+        const { about } = job;
+        const table = this.speedTable();
+        const speed = job.fps || (table && table[remaster.level] * 1920 * 1080 / (about.width * about.height));
+        if (!(speed > 0)) return null;
+        const since = (this.engine.now() - job.stepAt) / 1000;
+        let seconds = (Math.max(0, Math.min(about.frames, place / 1000 * about.rate) - remaster.done) + PIECE_MORE) / speed;
+        const starts = Math.max(5, START_SECONDS - since);
+        if (remaster.reason === 'sound') seconds += START_SECONDS + (job.sound >= 5 ? since * (100 - job.sound) / job.sound : Math.max(0, about.seconds / SOUND_SPEED - since));
+        // The sound is still to come after this, and then the start of the picture.
+        else if (job.cleaning) seconds += starts + about.seconds / SOUND_SPEED + START_SECONDS;
+        else if (remaster.reason !== null) seconds += starts;
+        return Math.round(seconds);
+    }
+
     // ─── The queue ───────────────────────────────────────────────────────
 
     // A finished film whose sound is changed is not replaced while it is open
@@ -400,6 +527,8 @@ class Remaster {
     tick() {
         this.goOn();
         this.keepAwake();
+        for (const { item, remaster } of [...this.later.values()]) this.clearAway(item, remaster);
+        for (const film of this.films.values()) if (film.readers === 0 && this.engine.now() - film.usedAt > LEFT_MS) film.rest();
     }
 
     goOn() {
@@ -428,8 +557,10 @@ class Remaster {
     }
 
     run(item, remaster) {
-        const job = { item, remaster, controller: new AbortController(), stopping: null, joining: false };
+        const job = { item, remaster, controller: new AbortController(), stopping: null, joining: false, cleaning: false, about: null, stepAt: this.engine.now() };
         this.job = job;
+        // Kept for someone who watches; now it is worked in again.
+        this.later.delete(remaster.work);
         this.set(remaster, 'working', 'studying');
         job.ended = this.work(job).catch((error) => this.onFailure(job, error)).then(async () => {
             if (this.job === job) this.job = null;
@@ -463,6 +594,7 @@ class Remaster {
         const source = this.engine.filePath(item);
         const work = this.workOf(remaster.work);
         const about = await this.prepare(job, source, work);
+        job.about = about;
         remaster.total = about.frames;
         await this.requireSpace(job, about, work);
         if (remaster.sound) await this.cleanSound(job, about, work);
@@ -470,17 +602,24 @@ class Remaster {
         const finished = !saved && remaster.made !== null && await exists(path.join(item.root, remaster.file));
         remaster.done = finished ? about.frames : saved ? saved.frames.reduce((sum, count) => sum + count, 0) : 0;
         if (!finished && (!saved || !saved.whole)) {
-            remaster.reason = 'starting';
+            this.step(job, 'starting');
+            // It is no reason to stop when that fails.
+            const beside = about.part ? this.layBeside(job, about, source, work).catch((error) => {
+                if (error.code === 'stopped') return;
+                this.log(`${this.engine.label(item)} can't be watched before it is finished (${error.said || error.code})`);
+                this.notEarly.add(remaster.work);
+            }) : null;
             const told = await this.guard(path.join(work, 'job.json'), job, (line) => {
                 if (line.started) remaster.reason = null;
                 if (!Number.isInteger(line.at)) return;
+                if (line.kept > (this.filmOf(remaster) || { made: 0 }).made) this.follow(remaster);
                 if (line.at > remaster.done) {
                     remaster.attempt = 0;
                     this.movedAt = this.engine.now();
                 }
                 remaster.done = Math.min(line.at, about.frames);
                 if (line.fps > 0) job.fps = line.fps;
-            });
+            }).finally(() => beside).finally(() => this.follow(remaster));
             if (told.fps > 0) await this.learn(remaster.level, fullSizeSpeed(told.fps, about));
         }
         job.joining = true;
@@ -489,7 +628,12 @@ class Remaster {
         this.set(remaster, 'done', null);
         remaster.done = remaster.total;
         this.log(`remastered ${this.engine.label(item)} (${remaster.level})`);
-        await fsp.rm(work, { recursive: true, force: true, maxRetries: 5 }).catch(() => { /* cleaned up at the next start */ });
+        await this.clearAway(item, remaster);
+    }
+
+    step(job, reason) {
+        job.remaster.reason = reason;
+        job.stepAt = this.engine.now();
     }
 
     // A film whose sound can't be cleaned (or has none) keeps its own: no reason to stop.
@@ -499,11 +643,12 @@ class Remaster {
         const file = path.join(work, 'sound-job.json');
         const { ffmpeg, weights, input } = about;
         await fsp.writeFile(file, JSON.stringify({ task: 'sound', input, work, ffmpeg, weights }));
-        remaster.reason = 'starting';
+        job.cleaning = true;
+        this.step(job, 'starting');
         try {
             await this.guard(file, job, (line) => {
                 if (line.sound >= 0) {
-                    remaster.reason = 'sound';
+                    if (remaster.reason !== 'sound') this.step(job, 'sound');
                     this.movedAt = this.engine.now();
                     job.sound = Math.min(99, Math.floor(line.sound));
                 }
@@ -513,6 +658,7 @@ class Remaster {
             this.log(`the sound of ${this.engine.label(item)} stays as it was (${error.code}${error.said ? `: ${error.said.trim().split('\n').pop().slice(0, 200)}` : ''})`);
             await fsp.writeFile(path.join(work, 'no-sound'), '');
         }
+        job.cleaning = false;
         job.sound = null;
     }
 
@@ -525,10 +671,11 @@ class Remaster {
         const file = path.join(work, 'job.json');
         const before = await readJson(file);
         if (before && JSON.stringify(before.same) === JSON.stringify(same) && before.input === source) return before;
+        this.close(job.remaster);
         await fsp.rm(work, { recursive: true, force: true, maxRetries: 5 });
         await fsp.mkdir(work, { recursive: true });
         const about = await (this.options.study || studyFile)({ ffmpeg: this.ffmpeg, ffprobe: this.ffprobe, file: source, signal: job.controller.signal });
-        const written = this.describe({ ...about, same, input: source, level, work });
+        const written = this.describe({ ...about, part: Math.round(PART_SECONDS * about.rate), same, input: source, level, work });
         await fsp.writeFile(`${file}.part`, JSON.stringify(written));
         await fsp.rename(`${file}.part`, file);
         return written;
@@ -541,7 +688,8 @@ class Remaster {
 
     // The pieces and the finished film both have to fit for a while.
     async requireSpace({ item, remaster }, about, work) {
-        const size = SIZE_PER_SECOND[remaster.level] * about.seconds * about.width * about.height / (1920 * 1080) + (remaster.sound ? SOUND_PER_SECOND * about.seconds : 0);
+        const beside = Math.min(item.size || Infinity, BESIDE_PER_SECOND * about.seconds);
+        const size = SIZE_PER_SECOND[remaster.level] * about.seconds * about.width * about.height / (1920 * 1080) + (remaster.sound ? SOUND_PER_SECOND * about.seconds : 0) + beside;
         const [here, there] = await Promise.all([this.engine.freeSpace(work), this.engine.freeSpace(item.root)]);
         const together = path.parse(work).root.toLowerCase() === path.parse(item.root).root.toLowerCase();
         const floor = 2 * policy.GB;
@@ -594,41 +742,27 @@ class Remaster {
         // themselves, rounding would pull picture and sound apart.
         const list = frames.map((count, index) => `file '${String(index).padStart(5, '0')}.mkv'\nduration ${(count / about.rate).toFixed(6)}`).join('\n');
         await fsp.writeFile(path.join(work, 'list.txt'), `ffconcat version 1.0\n${list}\n`);
-        // It keeps the name it was given at first.
-        const file = remaster.file || `${item.file.replace(/\.[^.\\/]+$/, '')} [Enhanced ${nameOf(remaster.level)}].mkv`;
+        const file = this.fileOf(item, remaster);
         const target = path.join(item.root, file);
         remaster.file = file;
         await this.engine.save();
         const streams = await this.streamsOf(source, signal);
         const options = { cwd: work, signal, timeoutMs: JOIN_MS };
         const tracks = await this.subtitlesOf(source, streams, options);
-        // The cleaned sound comes first; the film's own stays there to choose.
         const cleaned = remaster.sound && await exists(path.join(work, 'sound.mka'));
-        const spoken = streams.find(({ codec_type: type }) => type === 'audio');
-        const language = spoken && spoken.tags && /^[a-z]{2,3}$/.test(spoken.tags.language) ? spoken.tags.language : null;
-        const sound = cleaned ? ['-metadata:s:a:0', 'title=Cleaned up', ...(language ? ['-metadata:s:a:0', `language=${language}`] : []), '-disposition:a', '0', '-disposition:a:0', 'default'] : [];
-        const first = cleaned ? 3 : 2;
         // The picture begins where the film's does, also when it comes from a
         // file made earlier and stands a little later there.
         const late = finished ? about.late - ((await this.probe({ ffprobe: this.ffprobe, file: target, signal })).late || 0) : about.late;
-        const args = (subtitles) => [
-            '-nostdin', '-y', '-loglevel', 'error',
-            ...(Math.abs(late) > 0.001 ? ['-itsoffset', late.toFixed(6)] : []),
-            ...(finished ? ['-i', target] : ['-f', 'concat', '-safe', '0', '-i', 'list.txt']), '-i', source, ...(cleaned ? ['-i', 'sound.mka'] : []), ...subtitles.flatMap(() => ['-i', SUBTITLES]),
-            '-map', '0:v:0', ...(cleaned ? ['-map', '2:a:0'] : []), '-map', '1:a?',
-            // With the fonts they are written in.
-            ...subtitles.flatMap((track, index) => ['-map', `${first + index}:s:${index}`]), ...(subtitles.length > 0 ? ['-map', '1:t?'] : []),
-            '-map_metadata', '1', '-map_chapters', '1', '-c', 'copy',
-            ...sound, '-disposition:v:0', 'default', '-max_muxing_queue_size', '4096', '-f', 'matroska', `${target}.part`,
-        ];
-        try {
-            await this.runToEnd(this.ffmpeg, args(tracks), options);
-        } catch (error) {
-            if (error.code !== 'join' || tracks.length === 0) throw error;
-            // Odd subtitles or fonts are no reason to lose hours of work.
-            this.log(`subtitles left out: ${error.said || error.code}`);
-            await this.runToEnd(this.ffmpeg, args([]), options);
-        }
+        await this.withSubtitles(tracks, (subtitles) => {
+            const rest = restOf(streams, cleaned, subtitles, 1);
+            return [
+                '-nostdin', '-y', '-loglevel', 'error',
+                ...(Math.abs(late) > 0.001 ? ['-itsoffset', late.toFixed(6)] : []),
+                ...(finished ? ['-i', target] : ['-f', 'concat', '-safe', '0', '-i', 'list.txt']), '-i', source, ...rest.inputs,
+                '-map', '0:v:0', ...rest.maps, '-map_metadata', '1', '-map_chapters', '1', '-c', 'copy',
+                ...rest.names, '-disposition:v:0', 'default', '-max_muxing_queue_size', '4096', '-f', 'matroska', `${target}.part`,
+            ];
+        }, options);
         const done = await this.probe({ ffprobe: this.ffprobe, file: `${target}.part`, signal });
         if (!(done.width > 0)) throw new RemasterError('join');
         // Opened in the meantime: put together again once it is closed.
@@ -637,6 +771,17 @@ class Remaster {
         await fsp.rename(`${target}.part`, target);
         remaster.made = { sound: Boolean(cleaned) };
         remaster.size = (await fsp.stat(target)).size;
+    }
+
+    async withSubtitles(tracks, argsWith, options) {
+        try {
+            await this.runToEnd(this.ffmpeg, argsWith(tracks), options);
+        } catch (error) {
+            if (error.code !== 'join' || tracks.length === 0) throw error;
+            // Odd subtitles or fonts are no reason to lose hours of work.
+            this.log(`subtitles left out: ${error.said || error.code}`);
+            await this.runToEnd(this.ffmpeg, argsWith([]), options);
+        }
     }
 
     /**
@@ -768,6 +913,7 @@ class Remaster {
             // Finished: it can be played, also while its sound is changed.
             ready: made !== null,
             soundPercent: job && job.sound >= 0 ? job.sound : null,
+            early: this.earlyOf(remaster, job),
             // It is its AI that is being fetched, not another level's.
             needsAi: !this.canRun(remaster),
             // GB of memory to be freed before it can start.
@@ -782,6 +928,25 @@ class Remaster {
         return this.all().filter(({ item, remaster }) => item.status === 'done' && !item.missing && ['waiting', 'working'].includes(remaster.status) &&
             (this.canRun(remaster) || this.setup.work !== null)).map(({ remaster }) => remaster);
     }
+}
+
+/**
+ * What goes with the picture, for ffmpeg: the cleaned sound first, the film's
+ * own stays there to choose, then its subtitles with the fonts they are written
+ * in. `film`: the film's number among the inputs.
+ */
+function restOf(streams, cleaned, subtitles, film) {
+    const spoken = streams.find(({ codec_type: type }) => type === 'audio');
+    const language = spoken && spoken.tags && /^[a-z]{2,3}$/.test(spoken.tags.language) ? spoken.tags.language : null;
+    const first = film + (cleaned ? 2 : 1);
+    return {
+        inputs: [...(cleaned ? ['-i', 'sound.mka'] : []), ...subtitles.flatMap(() => ['-i', SUBTITLES])],
+        maps: [
+            ...(cleaned ? ['-map', `${film + 1}:a:0`] : []), '-map', `${film}:a?`,
+            ...subtitles.flatMap((track, index) => ['-map', `${first + index}:s:${index}`]), ...(subtitles.length > 0 ? ['-map', `${film}:t?`] : []),
+        ],
+        names: cleaned ? ['-metadata:s:a:0', 'title=Cleaned up', ...(language ? ['-metadata:s:a:0', `language=${language}`] : []), '-disposition:a', '0', '-disposition:a:0', 'default'] : [],
+    };
 }
 
 const exists = (file) => fsp.access(file).then(() => true, () => false);

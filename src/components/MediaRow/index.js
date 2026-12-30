@@ -9,7 +9,7 @@ const { default: Button } = require('stremio/components/Button');
 const ProgressBar = require('stremio/components/ProgressBar');
 const styles = require('./styles');
 
-const MediaRow = ({ className, label, sublabel, title, tags, status, tone, aside, percent, accent, playTitle, href, onPlay, children }) => {
+const MediaRow = ({ className, label, sublabel, title, tags, status, tone, aside, percent, accent, playTitle, playWait, href, onPlay, children }) => {
     const playable = Boolean(href || onPlay);
     const content = (
         <React.Fragment>
@@ -46,6 +46,7 @@ const MediaRow = ({ className, label, sublabel, title, tags, status, tone, aside
             <div className={styles['actions']}>
                 {/* The line itself is there for the keyboard. */}
                 {playable ? <ActionButton className={styles['play']} title={playTitle || 'Play'} icon={'play'} tabIndex={-1} href={href} onClick={onPlay} /> : null}
+                {!playable && playWait ? <span title={playWait}><ActionButton className={classnames(styles['play'], styles['not-yet'])} title={playWait} icon={'play'} tabIndex={-1} disabled={true} /></span> : null}
                 {children}
             </div>
         </div>
@@ -71,6 +72,8 @@ MediaRow.propTypes = {
     playTitle: PropTypes.string,
     href: PropTypes.string,
     onPlay: PropTypes.func,
+    // Not playable yet, but soon: the button is there and says when.
+    playWait: PropTypes.string,
     // More buttons at the end of the line.
     children: PropTypes.node,
 };

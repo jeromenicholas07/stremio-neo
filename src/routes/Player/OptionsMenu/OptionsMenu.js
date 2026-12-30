@@ -8,6 +8,7 @@ const { usePlatform, useToast } = require('stremio/common');
 const { useServices } = require('stremio/services');
 const { IOS_EXTERNAL_PLAYERS, getExternalMediaUrl } = require('stremio/common/iosExternalPlayers');
 const magnetLink = require('stremio/common/magnetLink');
+const { levelIn } = require('stremio/services/remaster/making');
 const Option = require('./Option');
 const styles = require('./styles');
 
@@ -146,7 +147,8 @@ const OptionsMenu = ({ className, stream, playbackDevices, extraSubtitlesTracks,
                     null
             }
             {
-                streamingUrl || downloadUrl ?
+                // A film AI Enhance still works on is on this PC, and not one file yet.
+                (streamingUrl || downloadUrl) && levelIn(stream) === null ?
                     <Option
                         icon={'download'}
                         label={t('CTX_DOWNLOAD_VIDEO')}

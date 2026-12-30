@@ -93,12 +93,15 @@ class Film:
 class Piece:
     """Writes one piece of the finished film."""
 
-    def __init__(self, job, index, height, width):
+    def __init__(self, job, index, first, height, width):
         self.path = os.path.join(job["work"], f"{index:05d}.mkv")
         self.count = 0
+        # Watched while it is made, a film consists of parts (growing.js): each
+        # begins with a frame that can be shown without those before it.
+        alone = ["-force_key_frames", f"expr:not(mod(n+{first},{job['part']}))", "-forced-idr", "1"] if job.get("part") else []
         self.process = subprocess.Popen(
             [job["ffmpeg"], "-nostdin", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "p010le", "-s", f"{width}x{height}", "-r", str(job["fps"]), "-i", "-",
-             "-an", "-c:v", "hevc_nvenc", "-preset", "p5", "-profile:v", "main10", "-rc", "vbr", "-cq", str(job.get("quality", 23)), "-b:v", "0", "-spatial-aq", "1", "-bf", "0",
+             "-an", "-c:v", "hevc_nvenc", "-preset", "p5", "-profile:v", "main10", "-rc", "vbr", "-cq", str(job.get("quality", 23)), "-b:v", "0", "-spatial-aq", "1", "-bf", "0", *alone,
              "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-f", "matroska", self.path + ".part"],
             stdin=subprocess.PIPE, creationflags=NO_WINDOW)
 
@@ -126,6 +129,7 @@ class Finished:
                 break
         self.first = sum(self.pieces)
         self.at = self.first
+        self.kept = self.first  # frames in finished pieces
         self.failed = None
         self.queue = queue.Queue(4)
         self.thread = threading.Thread(target=self._work, daemon=True)
@@ -141,11 +145,12 @@ class Finished:
                         piece.finish()
                         self.pieces.append(piece.count)
                         write_json(self.list, {"frames": self.pieces})
+                        self.kept = sum(self.pieces)
                         piece = None
                 if entry is None:
                     return
                 if piece is None:
-                    piece = Piece(self.job, len(self.pieces), *self.size)
+                    piece = Piece(self.job, len(self.pieces), sum(self.pieces), *self.size)
                 piece.write(entry[0].numpy().tobytes())
                 self.at += 1
         except Exception as error:
@@ -178,6 +183,11 @@ def write_json(path, value):
         json.dump(value, file)
         file.flush()
         os.fsync(file.fileno())
+    for attempt in range(20):
+        try:
+            return os.replace(path + ".part", path)
+        except PermissionError:  # being read at this very moment
+            time.sleep(0.05)
     os.replace(path + ".part", path)
 
 
@@ -334,7 +344,7 @@ class Remaster:
                         began = now  # the first ones wait for everything to warm up
                     if now - said > 1.5:
                         said = now
-                        say(at=finished.at, of=total, fps=round((done - 80) / (now - began), 2) if began and done > 120 else None)
+                        say(at=finished.at, kept=finished.kept, of=total, fps=round((done - 80) / (now - began), 2) if began and done > 120 else None)
                     if most and done >= most:
                         raise Stopped
             whole = True

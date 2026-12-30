@@ -7,6 +7,7 @@
 /resource:downloads/policy.js,downloads.policy.js
 /resource:downloads/streamKey.js,downloads.streamKey.js
 /resource:downloads/remaster.js,downloads.remaster.js
+/resource:downloads/growing.js,downloads.growing.js
 /resource:downloads/aiSetup.js,downloads.aiSetup.js
 /resource:downloads/study.js,downloads.study.js
 /resource:downloads/grade.js,downloads.grade.js

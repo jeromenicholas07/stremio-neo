@@ -9,9 +9,10 @@ const styles = require('./styles');
 /**
  * While a video opens: the title's logo, filling up as a torrent gets ready.
  * Its name if it has no logo, and Neo's logo if there is no title at all. Once
- * the video has started, a small spinner that leaves the picture visible.
+ * the video has started, a small spinner that leaves the picture visible, and
+ * below it why it stands still, where that is known.
  */
-const BufferingLoader = React.forwardRef(({ className, started, metaItem, progress }, ref) => {
+const BufferingLoader = React.forwardRef(({ className, started, metaItem, progress, note }, ref) => {
     const loading = !!metaItem && metaItem.type === 'Loading';
     const title = metaItem?.type === 'Ready' ? metaItem.content : null;
     const mark = (part) => (
@@ -30,7 +31,10 @@ const BufferingLoader = React.forwardRef(({ className, started, metaItem, progre
         <div ref={ref} className={classnames(className, styles['buffering-loader-container'])}>
             {
                 started ?
-                    <div className={styles['spinner']} />
+                    <React.Fragment>
+                        <div className={styles['spinner']} />
+                        {note ? <div className={styles['note']} role={'status'}>{note}</div> : null}
+                    </React.Fragment>
                     :
                     // Nothing yet, rather than Neo's logo for a moment
                     loading ?
@@ -54,6 +58,7 @@ BufferingLoader.propTypes = {
     started: PropTypes.bool,
     metaItem: PropTypes.object,
     progress: PropTypes.number,
+    note: PropTypes.string,
 };
 
 module.exports = BufferingLoader;

@@ -96,7 +96,7 @@ An AI redraws a poor copy of a film on your PC, clean and in much finer detail. 
 1. On a film's or episode's page, press the purple **AI Enhance** button at the bottom left. A card opens above the streams.
 2. The card shows the copy it will use, Auto-Pick's first choice. Press **Change** to use another one. If the film is already downloaded, that copy is used.
 3. Pick a quality and press **Start**. The time beside each one is for this film on your graphics card.
-4. It gets a line of its own at the top of the streams, with a bar and the time left. When it's done, press play on that line.
+4. It gets a line of its own at the top of the streams, with a bar and the time left. Its play button opens after a short while already (see below).
 
 You can start more than one quality of the same film. Each has its own line and is made one after the other. **Downloads** shows the same lines under the film, with play, pause and delete for each. A film that's already downloaded can be started there, too, with the wand.
 
@@ -107,6 +107,7 @@ You can start more than one quality of the same film. Each has its own line and 
 | Best | 5 to 7 h | The AI adds lifelike skin, hair and fabric. It draws every frame where things move fast, fewer in calm scenes |
 | Ultra | 9 to 12 h | The same for every single frame. Steadiest in fast action |
 
+- **Watch it before it's finished:** the sound is cleaned first, then the picture is made from the beginning on. As soon as the first three minutes are there, you can press play; until then the button says how long that takes. For a two-hour film on an RTX 5070 Ti it's about 15 minutes with Quick or Standard, 20 to 35 with Best or Ultra. When you catch up with the AI, the film stops, says for how long, and goes on by itself. That happens now and then with Standard, rarely with Quick, and most of the time with Best and Ultra, which are better left to finish. The part that's ready is marked on the seek bar, and you can't jump past it.
 - **The sound, too:** **Clean up the sound** is on by default and made for recordings from a cinema. Hall echo, hiss and audience noise go, voices get clearer, and thin sound gets its highs and lows back. It takes about 8 minutes for a 1.5-hour film. The original sound stays as a second track, which you can pick in the player. To change only the sound of a finished film, open the card, pick its quality and flip the switch: that takes minutes.
 - **The first time:** Neo downloads what the quality you pick needs, once: about 14 GB for Quick and Standard, about 10 GB for Best and Ultra. Then it tries them for a few seconds, so the times you see are for your PC. You can remove all of it again in **Downloads**; enhanced films stay.
 - **Closing Neo** leaves it running, with an icon by the clock. After a restart it carries on where it was.

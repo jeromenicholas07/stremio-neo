@@ -2,7 +2,7 @@
 // The work itself is done on this PC by the download engine, which calls it a
 // remaster (downloads/remaster.js).
 
-const { formatBytes, percentOf } = require('../downloads/format');
+const { formatBytes, formatTimeLeft, percentOf } = require('../downloads/format');
 
 const LEVELS = [
     { id: 'quick', name: 'Quick', gives: 'Clean and steady, less fine detail' },
@@ -158,6 +158,23 @@ function statusText(remaster, item, engine) {
     }
 }
 
+/**
+ * What its play button says. A level can be watched while it is made, once its
+ * first minutes are there: `early` says how far that is.
+ */
+function playText({ level, early }) {
+    if (!early) return `Play it enhanced, ${levelName(level)}`;
+    if (early.open) return `Play it while the AI works on it: the first ${Math.floor(early.until / 60000)} minutes are ready`;
+    return early.wait !== null ? `Can be played in ${aboutText(early.wait)}` : 'Can be played once its first minutes are ready';
+}
+
+/** Beside the status of one that isn't finished: until it can be watched, then until all of it is there. */
+function asideText({ status, early, secondsLeft }) {
+    if (status !== 'working') return undefined;
+    if (early && !early.open) return early.wait !== null ? `Play in ${aboutText(early.wait)}` : undefined;
+    return secondsLeft !== null ? formatTimeLeft(secondsLeft) : undefined;
+}
+
 /** Whether the AI a level needs couldn't be put on this PC: it doesn't go on until that is tried again. */
 const setupFailed = ({ status, needsAi }, engine) => status === 'waiting' && needsAi !== false && Boolean(engine && !engine.setup.running && engine.setup.failure);
 
@@ -172,4 +189,4 @@ const progressOf = ({ status, reason, percent, soundPercent, needsAi }, item, en
 const hasWork = ({ status, ready, percent }) => status !== 'done' && !ready && percent > 0;
 const isActive = ({ status }) => ['waiting', 'working'].includes(status);
 
-module.exports = { LEVELS, DEFAULT_LEVEL, levelName, levelsOf, mustRestart, secondsOf, usual, progressOf, isPlayable, hasWork, estimate, estimateSound, aboutText, unfitText, setupText, setupFailed, statusText, isActive };
+module.exports = { LEVELS, DEFAULT_LEVEL, levelName, levelsOf, mustRestart, secondsOf, usual, progressOf, isPlayable, playText, asideText, hasWork, estimate, estimateSound, aboutText, unfitText, setupText, setupFailed, statusText, isActive };
