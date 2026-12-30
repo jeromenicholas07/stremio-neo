@@ -9,7 +9,7 @@ were hard to tell apart, and it could only do a fraction of this.
 ## What people see
 - Title page: a purple button opens a card above the streams: copy, quality, sound, **Start**.
   Quick (1.5 h), **Standard** (default, 2.5 h), Best (4.5-6 h), Ultra (9-12 h), with the time *on this PC
-  for this film*. The sound switch is on by itself when the name says it's a recording from a cinema.
+  for this film*. The sound switch is on by default (the user's wish, 2026-12-30).
 - Every quality that was started is a line of its own, at the top of the streams and under its film in
   Downloads: a bar and the time left, pause, cancel; then play and delete. They are made one after the other.
 - The first time a quality needs it, its AI is downloaded (base 3.5 GB, RelayVSR 10.2 GB, VOVR 6.4 GB),

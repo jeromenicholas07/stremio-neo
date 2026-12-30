@@ -8,7 +8,6 @@ const classnames = require('classnames');
 const { default: Button } = require('stremio/components/Button');
 const { default: Toggle } = require('stremio/components/Toggle');
 const { formatBytes } = require('stremio/services/downloads/format');
-const { fromCinema } = require('stremio/services/downloads/rightFile');
 const { LEVELS, DEFAULT_LEVEL, levelName, mustRestart, usual, estimate, estimateSound, aboutText, unfitText, hasWork } = require('stremio/services/remaster/text');
 const { describeCopy } = require('stremio/services/remaster/copies');
 const styles = require('./styles');
@@ -34,8 +33,8 @@ const EnhanceForm = ({ type, seconds, engine, levels, copy, copies, searching, o
     const [starting, setStarting] = React.useState(false);
     // What there was when it was started is no answer to what is asked now.
     const existing = levels.find(({ level }) => level === chosen) || null;
-    const suggested = existing !== null ? existing.sound : copy !== null && fromCinema(copy.file);
-    const sound = ownSound !== null ? ownSound : suggested;
+    // On, unless this quality was made without: the film's own sound stays there to choose.
+    const sound = ownSound !== null ? ownSound : existing === null || existing.sound;
     const failed = existing !== null && existing.status === 'error';
     const onlySound = existing !== null && !failed && sound !== existing.sound;
     const tooOld = mustRestart(engine, levels) && existing === null;
