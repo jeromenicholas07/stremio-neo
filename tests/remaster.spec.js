@@ -250,10 +250,17 @@ describe('a remaster', () => {
             // Play is pressed just as it is put together.
             engine.playing = { id: ID, streaming: false, torrent: null, at: engine.now() };
             await finish();
-            await until(() => joined.length === 2, 'put together');
-            await new Promise((resolve) => setTimeout(resolve, 60));
+            await until(() => joined.length === 2 && engine.remaster.job === null, 'put together');
+            // Left open and paused, it keeps neither the queue nor the PC busy.
+            skew += 11000;
+            engine.playing.at = engine.now();
+            engine.tick();
+            expect(now(engine)).toMatchObject({ status: 'waiting', reason: 'playing', ready: true });
+            expect(engine.remaster.job).toBe(null);
+            expect(engine.remaster.awake).toBe(false);
             expect(fs.readFileSync(made('Best'), 'utf8')).toBe('hours of work');
             engine.playing = null;
+            engine.tick();
             await until(() => now(engine).status === 'done', 'done afterwards');
             expect(fs.readFileSync(made('Best')).length).toBe(500);
         });
@@ -425,6 +432,63 @@ describe('a remaster', () => {
         expect(now(waiting).status).toBe('waiting');
     });
 
+    test('a film being worked on steps aside while another level’s AI is tried out, then goes on', async () => {
+        const at = [];
+        let most = 0;
+        let tested = null;
+        // As the real one: never two at a time.
+        const guard = (jobFile, job, onLine) => {
+            const { level, most: test } = JSON.parse(fs.readFileSync(jobFile, 'utf8'));
+            at.push(level);
+            most = Math.max(most, at.length);
+            const end = () => at.splice(at.indexOf(level), 1);
+            if (test) return new Promise((resolve) => { tested = () => { end(); resolve({ fps: 3 }); }; });
+            return untilStopped([])(jobFile, job, onLine).finally(end);
+        };
+        const engine = await makeEngine({ installed: ['relay'], guard });
+        engine.remaster.speeds = { quick: 20, standard: 14 };
+        await engine.remaster.request(engine.find(ID), 'standard');
+        await until(() => now(engine, 'standard').percent === 25, 'a quarter');
+        engine.remaster.setup.start = (part) => { engine.remaster.setup.have.add(part); return Promise.resolve(); };
+        await engine.remaster.request(engine.find(ID), 'ultra');
+        await until(() => tested !== null, 'trying it out');
+        expect(at).toEqual(['ultra']);
+        expect(now(engine, 'standard')).toMatchObject({ status: 'waiting', percent: 25 });
+        engine.tick();
+        tested();
+        await until(() => now(engine, 'standard').status === 'working' && at.length === 1, 'goes on');
+        expect(at).toEqual(['standard']);
+        expect(most).toBe(1);
+        // It is still known: it can be paused.
+        await engine.remaster.pause(engine.find(ID), 'ultra');
+        await engine.remaster.pause(engine.find(ID), 'standard');
+        expect(now(engine, 'standard').status).toBe('paused');
+        await until(() => at.length === 0, 'really stopped');
+    });
+
+    test('asked for twice at once, it is there once', async () => {
+        const engine = await makeEngine({ guard: fails('hdr') });
+        await engine.remaster.request(engine.find(ID), 'best');
+        await until(() => now(engine).status === 'error' && engine.remaster.job === null, 'failed');
+        engine.remaster.guard = untilStopped([]);
+        await Promise.all([engine.remaster.request(engine.find(ID), 'best'), engine.remaster.request(engine.find(ID), 'best')]);
+        expect(engine.find(ID).remasters.map(({ level }) => level)).toEqual(['best']);
+    });
+
+    test('an older Neo still finds the one it knew', async () => {
+        const old = { level: 'standard', sound: true, status: 'waiting', reason: null, done: 1200, total: 2400, file: null, made: null, size: 0 };
+        const engine = await makeEngine({ items: [item({ remaster: old })], guard: untilStopped([]) });
+        await engine.remaster.request(engine.find(ID), 'best');
+        const saved = () => JSON.parse(fs.readFileSync(path.join(dir, 'data', 'index.json'), 'utf8')).items[0];
+        expect(saved().remasters.map(({ level }) => level)).toEqual(['standard', 'best']);
+        expect(saved().remaster).toMatchObject({ level: 'standard', work: ID });
+        await engine.remaster.cancel(engine.find(ID), 'standard');
+        expect(saved().remaster).toMatchObject({ level: 'best' });
+        await engine.remaster.cancel(engine.find(ID), 'best');
+        expect(saved().remaster).toBe(null);
+        expect(engine.state().items[0].remaster).toBeUndefined();
+    });
+
     test('how fast Best is comes from the level done by the same AI', async () => {
         const engine = await makeEngine();
         engine.remaster.speeds = { quick: 30, standard: 20, ultra: 2.6 };
@@ -433,82 +497,32 @@ describe('a remaster', () => {
         expect(best).toBeCloseTo(4.6, 1);
     });
 
-    test('steps aside while something plays and goes on with the same job afterwards', async () => {
+    test('goes on while something is watched, and begins then, too', async () => {
         const seen = [];
         const engine = await makeEngine({ guard: untilStopped(seen) });
         await engine.remaster.request(engine.find(ID), 'standard');
         await until(() => now(engine).percent === 25, 'a quarter');
         expect(now(engine).secondsLeft).toBe(120);
-        engine.setPlaying({ streaming: true });
-        await until(() => now(engine).reason === 'watching', 'stepped aside');
-        // Asked for another one now, that says why it doesn't begin, too.
-        await engine.remaster.request(engine.find(ID), 'quick');
-        expect(now(engine, 'quick')).toMatchObject({ status: 'waiting', reason: 'watching' });
-        await engine.remaster.cancel(engine.find(ID), 'quick');
+        // Another film, or this one.
+        for (const playing of [{ streaming: true }, { id: ID, streaming: false }]) {
+            engine.setPlaying(playing);
+            skew += 30000;
+            engine.setPlaying(playing);
+            expect(now(engine)).toMatchObject({ status: 'working', percent: 25 });
+        }
+        expect(seen).toHaveLength(1);
         await engine.remaster.cancel(engine.find(ID), 'standard');
-        seen.length = 0;
-        engine.setPlaying({});
-        skew += 120000;
-        await engine.remaster.request(engine.find(ID), 'standard');
-        await until(() => now(engine).percent === 25, 'a quarter again');
-        engine.setPlaying({ streaming: true });
-        await until(() => now(engine).reason === 'watching', 'stepped aside again');
-        const job = fs.readFileSync(seen[0], 'utf8');
-        engine.tick();
-        expect(seen).toHaveLength(1);
-        engine.setPlaying({ streaming: false });
-        engine.tick();
-        expect(seen).toHaveLength(1); // the next episode may be about to start
-        skew += 61000;
-        engine.tick();
-        await until(() => seen.length === 2, 'goes on');
-        expect(fs.readFileSync(seen[1], 'utf8')).toBe(job);
-    });
-
-    test('a film left paused in the player holds it back no longer, and is still protected', async () => {
-        const seen = [];
-        const engine = await makeEngine({ guard: untilStopped(seen) });
-        await engine.remaster.request(engine.find(ID), 'standard');
-        await until(() => seen.length === 1, 'begun');
-        engine.setPlaying({ id: ID, streaming: false });
-        await until(() => now(engine).reason === 'watching', 'stepped aside');
-        skew += 61000;
-        engine.setPlaying({ id: ID, streaming: false });
-        engine.tick();
-        expect(now(engine).reason).toBe('watching');
-        expect(seen).toHaveLength(1);
-        engine.setPlaying({ id: ID, streaming: false, still: true });
-        skew += 61000;
-        engine.setPlaying({ id: ID, streaming: false, still: true });
-        await until(() => seen.length === 2, 'goes on');
-        expect(engine.playingNow().id).toBe(ID);
-        // Watched on.
-        engine.setPlaying({ id: ID, streaming: false, still: false });
-        await until(() => now(engine).reason === 'watching', 'stepped aside again');
-    });
-
-    test('with the player closed it says that it goes on soon, and asked to, it does at once', async () => {
-        const seen = [];
-        const engine = await makeEngine({ guard: untilStopped(seen) });
-        await engine.remaster.request(engine.find(ID), 'standard');
-        await until(() => seen.length === 1, 'begun');
-        engine.setPlaying({ streaming: true });
-        await until(() => now(engine).reason === 'watching', 'stepped aside');
-        await engine.remaster.pause(engine.find(ID));
-        await engine.remaster.resume(engine.find(ID));
-        expect(now(engine)).toMatchObject({ status: 'waiting', reason: 'watching' });
-        engine.setPlaying({ streaming: false });
-        expect(now(engine)).toMatchObject({ status: 'waiting', reason: 'soon' });
-        expect(seen).toHaveLength(1);
-        await engine.remaster.pause(engine.find(ID));
-        await engine.remaster.resume(engine.find(ID));
-        await until(() => seen.length === 2, 'goes on at once');
-        await engine.remaster.cancel(engine.find(ID));
-        // So does another one asked for then.
-        engine.setPlaying({ streaming: true });
-        engine.setPlaying({ streaming: false });
         await engine.remaster.request(engine.find(ID), 'quick');
-        await until(() => seen.length === 3, 'begins at once');
+        await until(() => seen.length === 2, 'begins');
+        expect(now(engine).status).toBe('working');
+    });
+
+    test('one that an older Neo had stopped for a film goes on at once', async () => {
+        const seen = [];
+        const engine = await makeEngine({ items: [item({ remaster: { level: 'standard', sound: false, status: 'waiting', reason: 'watching', done: 1200, total: 2400, file: null, made: null, size: 0 } })], guard: untilStopped(seen) });
+        expect(engine.find(ID).remasters[0].reason).not.toBe('watching');
+        engine.tick();
+        await until(() => seen.length === 1, 'goes on');
     });
 
     describe('keeps the PC awake', () => {
@@ -536,23 +550,42 @@ describe('a remaster', () => {
             expect(awake).toEqual([true, false]);
         });
 
-        test('but not while it waits, and not after Neo ended', async () => {
+        test('but not while it is paused, and not after Neo ended', async () => {
             const engine = await makeEngine({ guard: untilStopped([]), remaster: { keepAwake } });
             engine.tick();
             expect(awake).toEqual([]);
             await engine.remaster.request(engine.find(ID), 'standard');
             await until(() => now(engine).percent === 25, 'a quarter');
-            engine.setPlaying({ streaming: true });
-            await until(() => now(engine).reason === 'watching', 'stepped aside');
+            await engine.remaster.pause(engine.find(ID));
             skew += 11000;
-            engine.setPlaying({ streaming: true });
-            expect(awake).toEqual([true, false]);
-            engine.setPlaying({ streaming: false });
-            skew += 61000;
             engine.tick();
+            expect(awake).toEqual([true, false]);
+            await engine.remaster.resume(engine.find(ID));
             await until(() => awake.length === 3, 'goes on');
             await engine.stop();
             expect(awake).toEqual([true, false, true, false]);
+        });
+
+        test('through a short break, but not for ever while nothing gets any further', async () => {
+            for (const code of ['hot', 'memory', 'crashed', 'running']) {
+                awake.length = 0;
+                fs.rmSync(path.join(dir, 'data'), { recursive: true, force: true });
+                const engine = await makeEngine({ guard: fails(code), remaster: { keepAwake } });
+                engine.remaster.engine.log = () => { /* not here */ };
+                await engine.remaster.request(engine.find(ID), 'best');
+                await until(() => now(engine).status === 'waiting' && engine.remaster.job === null, code);
+                skew += 25000;
+                engine.remaster.keepAwake();
+                expect([code, awake]).toEqual([code, [true]]);
+                skew += 31 * 60000;
+                now(engine);
+                engine.remaster.all()[0].remaster.retryAt = engine.now() + 60000;
+                engine.remaster.keepAwake();
+                skew += 11000;
+                engine.remaster.keepAwake();
+                expect([code, awake]).toEqual([code, [true, false]]);
+                await engine.stop();
+            }
         });
 
         test('while the AI and the film it is for are fetched, as long as something arrives', async () => {
@@ -1110,6 +1143,8 @@ describe('in words', () => {
         // The AI is being fetched for another film.
         expect(text.progressOf(remaster, here, engine(true))).toBe(60);
         expect(text.progressOf({ ...remaster, status: 'waiting' }, here, engine(true))).toBe(25);
+        // Its own is there: another level's is on its way.
+        expect(text.progressOf({ ...remaster, status: 'waiting', needsAi: false }, here, engine(true))).toBe(60);
         expect(text.progressOf({ ...remaster, reason: 'sound', soundPercent: 40 }, here, engine(false))).toBe(40);
         // The film comes first.
         expect(text.progressOf({ ...remaster, status: 'waiting', percent: 0 }, { status: 'downloading', size: 200, received: 50 }, engine(true))).toBe(25);
@@ -1150,11 +1185,26 @@ describe('in words', () => {
         expect(at({ status: 'waiting', reason: 'soon', percent: 34 })).toBe('Goes on in a moment (34%)');
         expect(at({ status: 'waiting', reason: 'soon' })).toBe('Starts in a moment');
         expect(at({ status: 'waiting', reason: 'memory', missing: 2.2 })).toBe('Waiting for memory: close a few apps (about 3 GB short)');
-        expect(at({ status: 'done' })).toBe('Ready to play');
+        expect(at({ status: 'done', ready: true })).toBe('Ready to play');
+        expect(at({ status: 'waiting', reason: 'playing' })).toBe('Goes on once you close the film');
         // Only its sound is changed.
         expect(at({ status: 'working', reason: 'sound', soundPercent: 40, ready: true })).toBe('Cleaning the sound, 40%');
         engine.setup.running = true;
         engine.setup.received = 3221225472;
         expect(at({ status: 'waiting' })).toBe('Downloading the AI, 3 GB of 12.1 GB');
+        expect(at({ status: 'waiting', needsAi: true })).toBe('Downloading the AI, 3 GB of 12.1 GB');
+        expect(at({ status: 'waiting', needsAi: false, percent: 74 })).toBe('Waiting for its turn, 74%');
+        engine.setup = { running: false, failure: 'connection' };
+        expect(text.setupFailed({ status: 'waiting', needsAi: true }, engine)).toBe(true);
+        expect(text.setupFailed({ status: 'waiting' }, engine)).toBe(true);
+        expect(text.setupFailed({ status: 'waiting', needsAi: false }, engine)).toBe(false);
+        expect(text.setupFailed({ status: 'paused', needsAi: true }, engine)).toBe(false);
+        engine.testing = { step: 1, steps: 2 };
+        expect(at({ status: 'waiting', needsAi: false, percent: 74 })).toBe('Trying the AI out on this PC, 1 of 2');
+        // Finished, but there is no stream of it.
+        expect(at({ status: 'done', ready: true, play: { url: 'x' } })).toBe('Ready to play');
+        expect(at({ status: 'done', ready: true, play: null }, { status: 'done', missing: 'drive' })).toBe('Its drive isn’t connected');
+        expect(at({ status: 'done', ready: true, play: null }, { status: 'done', missing: 'file' })).toContain('is gone');
+        expect(at({ status: 'done', ready: true, play: null }, { status: 'downloading', size: 2, received: 1 })).toContain('downloaded again');
     });
 });

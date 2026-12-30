@@ -2,7 +2,7 @@
 const mockStorage = new Map();
 global.localStorage = { getItem: (k) => (mockStorage.has(k) ? mockStorage.get(k) : null), setItem: (k, v) => mockStorage.set(k, String(v)), removeItem: (k) => mockStorage.delete(k) };
 
-const { copiesOf, describeCopy, isHdr } = require('../src/services/remaster/copies');
+const { copiesOf, describeCopy, keyOf, isHdr } = require('../src/services/remaster/copies');
 const { getGlobalAutoPickSettings } = require('../src/common/autoPick');
 
 const GB = 1024 ** 3;
@@ -26,6 +26,15 @@ describe('the copies to choose from', () => {
         const sample = copy('Film.sample.mkv', { behaviorHints: { filename: 'Film.sample.mkv', videoSize: 1024 ** 2 } });
         const unknown = copy('Film.TS.mkv', { name: 'Yet another', behaviorHints: { filename: 'Film.TS.mkv' } });
         expect(names([sample, poor, unknown, good, { ...good, addonName: 'the same from elsewhere' }])).toEqual(['Film.1080p.WEB.mkv', 'Film.480p.CAM.mkv', 'Film.TS.mkv']);
+    });
+
+    it('are told apart also when their files have the same name', () => {
+        const link = copy('Film.CAM.mkv');
+        const torrent = { ...copy('Film.CAM.mkv'), url: undefined, infoHash: 'a'.repeat(40), fileIdx: 0 };
+        const other = { ...torrent, infoHash: 'b'.repeat(40) };
+        const found = copiesOf([link, torrent, other], getGlobalAutoPickSettings());
+        expect(found).toHaveLength(3);
+        expect(new Set(found.map(keyOf)).size).toBe(3);
     });
 
     it('are named by their file, its size and who has it, and never by an address', () => {

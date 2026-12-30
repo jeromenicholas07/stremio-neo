@@ -33,4 +33,4 @@ function describeCopy(stream) {
     return { file: file || from || 'Copy', size, from: [from, size !== null ? formatBytes(size) : null].filter(Boolean).join(', ') };
 }
 
-module.exports = { copiesOf, describeCopy, isHdr };
+module.exports = { copiesOf, describeCopy, keyOf: streamKey, isHdr };

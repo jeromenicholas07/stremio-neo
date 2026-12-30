@@ -341,8 +341,10 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
     const onOwnCopyClick = React.useCallback(() => onManualStreamClick({}), [onManualStreamClick]);
 
     // Whoever opens AI Enhance is not here to have something start by itself.
+    // Back from a stream that failed, they are waiting for the next one again.
     const [wasEnhancing, setWasEnhancing] = React.useState(false);
-    React.useEffect(() => setWasEnhancing(false), [videoId]);
+    const failedToken = queryParams?.get('autopickRetry') || null;
+    React.useEffect(() => setWasEnhancing(false), [videoId, failedToken]);
     React.useEffect(() => {
         if (enhancing) setWasEnhancing(true);
     }, [enhancing]);
@@ -938,6 +940,7 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
                             videoId={videoId}
                             seconds={secondsOf(runtime)}
                             streams={allReadyStreams}
+                            searching={countLoadingAddons > 0}
                             settings={effectiveAutoPickSettings}
                             onDownload={onDownload}
                             onClose={onEnhanceClose}

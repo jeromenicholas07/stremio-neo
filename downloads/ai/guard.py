@@ -146,8 +146,7 @@ def full_screen():
     state = screen()
     if state not in FULL_SCREEN:
         return False
-    # Neo stops this by itself while it plays something. Left over that is a
-    # film paused in full screen, which is no reason to wait for hours.
+    # A film in Neo is no reason to stop: the card serves the player first.
     return state == PRESENTATION or (in_front() or "").lower() != NEO
 
 

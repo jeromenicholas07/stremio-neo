@@ -7,7 +7,7 @@ const ActionButton = require('stremio/components/ActionButton');
 const ConfirmDialog = require('stremio/components/ConfirmDialog');
 const MediaRow = require('stremio/components/MediaRow');
 const { formatBytes, formatTimeLeft } = require('stremio/services/downloads/format');
-const { useRemasterActions, levelName, statusText, progressOf, hasWork, setupFailed, isActive } = require('stremio/services/remaster');
+const { useRemasterActions, levelName, statusText, progressOf, isPlayable, hasWork, setupFailed, isActive } = require('stremio/services/remaster');
 
 // `item`: the download it is made from. `level`: one of its levels.
 const EnhancedRow = ({ className, item, level, engine, href, onPlay }) => {
@@ -30,14 +30,14 @@ const EnhancedRow = ({ className, item, level, engine, href, onPlay }) => {
                 label={'Enhanced'}
                 sublabel={name}
                 status={statusText(level, item, engine)}
-                tone={done ? 'ready' : status === 'error' ? 'problem' : undefined}
+                tone={done && isPlayable(level) ? 'ready' : done || status === 'error' ? 'problem' : undefined}
                 aside={done ? formatBytes(level.size) : status === 'working' && secondsLeft !== null ? formatTimeLeft(secondsLeft) : undefined}
                 percent={done || status === 'error' ? undefined : progressOf(level, item, engine)}
                 playTitle={`Play it enhanced, ${name}`}
                 href={level.play ? href : undefined}
                 onPlay={level.play ? onPlay : undefined}
             >
-                {status === 'waiting' && setupFailed(engine) ? <ActionButton title={'Install the AI again'} icon={'reset'} onClick={setUp} /> : null}
+                {setupFailed(level, engine) ? <ActionButton title={'Install the AI again'} icon={'reset'} onClick={setUp} /> : null}
                 {isActive(level) ? <ActionButton title={`Pause ${name}`} icon={'pause'} onClick={() => pause(item.id, level.level)} /> : null}
                 {status === 'paused' ? <ActionButton title={`Resume ${name}`} icon={'play'} onClick={() => resume(item.id, level.level)} /> : null}
                 {status === 'error' ? <ActionButton title={`Try ${name} again`} icon={'reset'} onClick={() => resume(item.id, level.level)} /> : null}

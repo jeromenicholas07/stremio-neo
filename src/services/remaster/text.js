@@ -83,6 +83,7 @@ function setupText({ setup, testing }) {
 }
 
 const WAITING = {
+    // This and 'soon' only from an engine from before 2026-12-30: it no longer stops for a film.
     watching: 'Paused while you watch',
     busy: 'Paused while something runs full screen',
     battery: 'Paused until the PC is plugged in',
@@ -90,6 +91,7 @@ const WAITING = {
     running: 'Waiting for the one before to end',
     space: 'Waiting for space on the drive',
     again: 'Interrupted, trying again',
+    playing: 'Goes on once you close the film',
 };
 const WORKING = { studying: 'Looking at the film', starting: 'Starting the AI', finishing: 'Putting the film together' };
 const ERRORS = {
@@ -110,6 +112,20 @@ function levelsOf(item) {
 /** Whether another level would replace the one there is: the engine is older than this page until Neo is started again. */
 const mustRestart = (engine, levels) => engine.several !== true && levels.length > 0;
 
+/**
+ * What goes on with the AI, as far as it is why this level waits: another
+ * level may be the one that needs what is being fetched. An older engine
+ * doesn't say whose it is.
+ */
+function setupOf({ needsAi }, engine) {
+    if (!engine) return null;
+    return engine.testing || needsAi !== false ? setupText(engine) : null;
+}
+
+// Finished, but the engine plays it only while the film it was made from is here.
+const UNPLAYABLE = { drive: 'Its drive isn’t connected', file: 'Its downloaded film is gone. Download it again to play this.' };
+const isPlayable = ({ ready, play }) => ready && play !== null;
+
 // The film has to be here first.
 const DOWNLOAD = { paused: 'Waiting: the film’s download is paused', error: 'Waiting: the film couldn’t be downloaded' };
 
@@ -122,7 +138,7 @@ const DOWNLOAD = { paused: 'Waiting: the film’s download is paused', error: 'W
 function statusText(remaster, item, engine) {
     const { status, reason, percent, soundPercent, missing } = remaster;
     switch (status) {
-        case 'done': return 'Ready to play';
+        case 'done': return isPlayable(remaster) ? 'Ready to play' : UNPLAYABLE[item.missing] || 'Can be played once the film is downloaded again';
         case 'paused': return percent > 0 ? `Paused at ${percent}%` : 'Paused';
         case 'error': return ERRORS[reason] || 'It stopped with an error. Try again, or choose another level.';
         case 'working':
@@ -130,7 +146,7 @@ function statusText(remaster, item, engine) {
             if (WORKING[reason]) return WORKING[reason];
             return `Enhancing, ${percent}%`;
         default: {
-            const setup = engine ? setupText(engine) : null;
+            const setup = setupOf(remaster, engine);
             if (item.status === 'downloading') return `Downloading the film, ${percentOf(item)}%`;
             if (item.status !== 'done') return DOWNLOAD[item.status] || 'Waiting for the film to download';
             if (setup) return setup;
@@ -142,18 +158,18 @@ function statusText(remaster, item, engine) {
     }
 }
 
-/** Whether the AI couldn't be put on this PC: nothing goes on until that is tried again. */
-const setupFailed = (engine) => Boolean(engine && !engine.setup.running && engine.setup.failure);
+/** Whether the AI a level needs couldn't be put on this PC: it doesn't go on until that is tried again. */
+const setupFailed = ({ status, needsAi }, engine) => status === 'waiting' && needsAi !== false && Boolean(engine && !engine.setup.running && engine.setup.failure);
 
 /** How far a level's bar is, in percent. */
-const progressOf = ({ status, reason, percent, soundPercent }, item, engine) => {
+const progressOf = ({ status, reason, percent, soundPercent, needsAi }, item, engine) => {
     const { setup } = engine;
     if (item.status !== 'done') return percentOf(item);
-    if (status === 'waiting' && setup.running && setup.size > 0) return Math.min(100, setup.received / setup.size * 100);
+    if (status === 'waiting' && needsAi !== false && setup.running && setup.size > 0) return Math.min(100, setup.received / setup.size * 100);
     return reason === 'sound' && soundPercent !== null ? soundPercent : percent;
 };
 /** Whether cancelling would throw work away. */
 const hasWork = ({ status, ready, percent }) => status !== 'done' && !ready && percent > 0;
 const isActive = ({ status }) => ['waiting', 'working'].includes(status);
 
-module.exports = { LEVELS, DEFAULT_LEVEL, levelName, levelsOf, mustRestart, secondsOf, usual, progressOf, hasWork, estimate, estimateSound, aboutText, unfitText, setupText, setupFailed, statusText, isActive };
+module.exports = { LEVELS, DEFAULT_LEVEL, levelName, levelsOf, mustRestart, secondsOf, usual, progressOf, isPlayable, hasWork, estimate, estimateSound, aboutText, unfitText, setupText, setupFailed, statusText, isActive };

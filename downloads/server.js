@@ -263,7 +263,13 @@ function createServer({ engine, secret, port = DEFAULT_PORT, openFolder }) {
         if (action === 'remaster') await remaster.request(item, level, body.sound === true);
         else if (action === 'remaster-pause') await remaster.pause(item, level);
         else if (action === 'remaster-resume') await remaster.resume(item, level);
-        else if (action === 'remaster-remove') await remaster.cancel(item, level);
+        else if (action === 'remaster-remove') {
+            const { file } = remaster.of(item, level) || { file: null };
+            // Deleted while its drive is away, the film would stay there for good.
+            if (file !== null && item.missing === 'drive') throw new DownloadsError('drive-missing');
+            if (file !== null) await engine.requireDrive(item);
+            await remaster.cancel(item, level);
+        }
         else throw new DownloadsError('not-found');
     }
 

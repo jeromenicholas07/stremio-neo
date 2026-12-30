@@ -24,8 +24,9 @@ const stepOf = (event) => ({ ArrowDown: 1, ArrowUp: -1 }[event.key] || 0);
  * `levels`: the ones the film has been asked for at already.
  * `copy`: the one it is made from, `{ file, from, size, here }`, or null while
  * none is found. `copies`: streams to choose another from, if that is possible.
+ * `searching`: more of them may come.
  */
-const EnhanceForm = ({ type, seconds, engine, levels, copy, copies, onCopy, onStart }) => {
+const EnhanceForm = ({ type, seconds, engine, levels, copy, copies, searching, onCopy, onStart }) => {
     const free = [DEFAULT_LEVEL, 'best', 'ultra', 'quick'].find((id) => !levels.some(({ level }) => level === id));
     const [chosen, setChosen] = React.useState(free || DEFAULT_LEVEL);
     const [ownSound, setOwnSound] = React.useState(null);
@@ -40,6 +41,8 @@ const EnhanceForm = ({ type, seconds, engine, levels, copy, copies, onCopy, onSt
     const tooOld = mustRestart(engine, levels) && existing === null;
     const possible = copy !== null && !tooOld && (existing === null || failed || onlySound);
     const start = async () => {
+        // The keyboard reaches a button that is switched off, too.
+        if (!possible || starting) return;
         setStarting(true);
         if (await onStart(chosen, sound) === false) setStarting(false);
     };
@@ -106,7 +109,7 @@ const EnhanceForm = ({ type, seconds, engine, levels, copy, copies, onCopy, onSt
     ].filter(Boolean);
     return (
         <div className={styles['enhance-form']}>
-            <p className={styles['intro']}>An AI redraws the film in finer detail. It runs in the background and pauses while you watch or play a game.</p>
+            <p className={styles['intro']}>An AI redraws the film in finer detail. It runs in the background, also while you watch something, and pauses for games.</p>
             <div>
                 <div className={styles['heading']}>
                     <span>Copy</span>
@@ -119,7 +122,7 @@ const EnhanceForm = ({ type, seconds, engine, levels, copy, copies, onCopy, onSt
                             <div className={styles['small']}>{copy.here ? 'Already downloaded. To use another copy, delete this one in Downloads.' : copy.from}</div>
                         </div>
                         :
-                        <div className={styles['small']}>{copies !== null ? 'Looking for copies' : 'No copy found yet'}</div>
+                        <div className={styles['small']}>{searching ? 'Looking for copies' : 'No copy found that can be enhanced'}</div>
                 }
             </div>
             <div>
@@ -183,6 +186,7 @@ EnhanceForm.propTypes = {
     levels: PropTypes.array.isRequired,
     copy: PropTypes.shape({ file: PropTypes.string, from: PropTypes.string, size: PropTypes.number, here: PropTypes.bool, stream: PropTypes.object }),
     copies: PropTypes.array,
+    searching: PropTypes.bool,
     onCopy: PropTypes.func,
     // Gives false when it couldn't be started.
     onStart: PropTypes.func.isRequired,

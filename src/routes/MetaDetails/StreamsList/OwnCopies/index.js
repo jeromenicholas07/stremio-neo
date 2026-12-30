@@ -3,6 +3,7 @@
 
 const React = require('react');
 const PropTypes = require('prop-types');
+const { useRouteFocused } = require('stremio-router');
 const EnhancedRow = require('stremio/components/EnhancedRow');
 const MediaRow = require('stremio/components/MediaRow');
 const { downloads, useDownload, playerLink, formatBytes } = require('stremio/services/downloads');
@@ -26,7 +27,9 @@ function useLinks(download) {
 
 const OwnCopies = ({ type, videoId, onPlay }) => {
     const download = useDownload(type, videoId);
-    const engine = useRemasterEngine({ watch: levelsOf(download).length > 0 });
+    // The page stays loaded under the player.
+    const routeFocused = useRouteFocused();
+    const engine = useRemasterEngine({ watch: routeFocused && levelsOf(download).length > 0 });
     const linkOf = useLinks(download);
     if (download === null) return null;
     const levels = engine !== null ? levelsOf(download) : [];

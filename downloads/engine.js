@@ -15,7 +15,7 @@ const path = require('path');
 const { NetError, openPublic, readPublic, openLocal, readLocalJson, parsePublicUrl, cleanHeaders } = require('./net');
 const policy = require('./policy');
 const streamKey = require('./streamKey');
-const { Remaster, readRemasters } = require('./remaster');
+const { Remaster, readRemasters, forOlder } = require('./remaster');
 
 const { MB } = policy;
 
@@ -376,7 +376,7 @@ class Engine {
                 roots: this.roots,
                 libraryToken: this.libraryToken,
                 nextOrder: this.nextOrder,
-                items: this.items.map(({ missing, retryAt, attempt, ...item }) => item), // eslint-disable-line no-unused-vars
+                items: this.items.map(({ missing, retryAt, attempt, ...item }) => ({ ...item, remaster: forOlder(item) })), // eslint-disable-line no-unused-vars
             }, null, 1);
             const temporary = `${this.indexPath}.tmp`;
             const handle = await fsp.open(temporary, 'w');
@@ -421,13 +421,13 @@ class Engine {
     }
 
     // `infoHash` is the torrent being watched, null when it isn't one, and
-    // missing while the player doesn't know yet. `still`: open, but left paused.
-    setPlaying({ id, streaming, infoHash, still }) {
+    // missing while the player doesn't know yet.
+    setPlaying({ id, streaming, infoHash }) {
         const item = typeof id === 'string' ? this.items.find((candidate) => candidate.id === id) : null;
         const torrent = typeof infoHash === 'string' ? infoHash.toLowerCase() : infoHash;
         const before = this.playingNow();
         if (before && before.streaming && streaming !== true) this.quietUntil = this.now() + AFTER_STREAMING_MS;
-        this.playing = item || torrent || streaming === true ? { id: item ? item.id : null, streaming: streaming === true, torrent, still: still === true, at: this.now() } : null;
+        this.playing = item || torrent || streaming === true ? { id: item ? item.id : null, streaming: streaming === true, torrent, at: this.now() } : null;
         this.tick();
     }
 

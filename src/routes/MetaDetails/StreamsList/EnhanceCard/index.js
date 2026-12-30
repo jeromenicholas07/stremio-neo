@@ -3,21 +3,23 @@
 
 const React = require('react');
 const PropTypes = require('prop-types');
+const { useRouteFocused } = require('stremio-router');
 const { default: Icon } = require('@stremio/stremio-icons/react');
 const { default: Button } = require('stremio/components/Button');
 const EnhanceForm = require('stremio/components/EnhanceForm');
 const EnhanceIcon = require('stremio/components/EnhanceIcon');
 const { useDownload } = require('stremio/services/downloads');
 const { useRemasterEngine, useRemasterActions, levelsOf } = require('stremio/services/remaster');
-const { copiesOf, describeCopy } = require('stremio/services/remaster/copies');
+const { copiesOf, describeCopy, keyOf } = require('stremio/services/remaster/copies');
 const styles = require('./styles');
 
 /**
- * `streams`: of every add-on, `settings`: Auto-Pick's, which put them in order.
+ * `streams`: of every add-on so far, `searching`: whether some still look for
+ * more, `settings`: Auto-Pick's, which put them in order.
  * `onDownload` downloads one and gives the download's id, or null.
  */
-const EnhanceCard = ({ type, videoId, seconds, streams, settings, onDownload, onClose }) => {
-    const engine = useRemasterEngine({ watch: true });
+const EnhanceCard = ({ type, videoId, seconds, streams, searching, settings, onDownload, onClose }) => {
+    const engine = useRemasterEngine({ watch: useRouteFocused() });
     const download = useDownload(type, videoId);
     const { start } = useRemasterActions();
     const copies = React.useMemo(() => copiesOf(streams, settings), [streams, settings]);
@@ -27,7 +29,7 @@ const EnhanceCard = ({ type, videoId, seconds, streams, settings, onDownload, on
         card.current.scrollIntoView({ block: 'nearest' });
     }, []);
     // The streams may have been loaded again since it was chosen.
-    const stream = copies.find((copy) => own !== null && describeCopy(copy).file === own) || copies[0] || null;
+    const stream = copies.find((copy) => own !== null && keyOf(copy) === own) || copies[0] || null;
     const copy = download !== null ?
         { file: download.sourceName || download.stream.filename || download.fileName, size: download.size, from: null, here: download.status === 'done', stream: null }
         :
@@ -55,7 +57,8 @@ const EnhanceCard = ({ type, videoId, seconds, streams, settings, onDownload, on
                 levels={levelsOf(download)}
                 copy={copy}
                 copies={download !== null ? null : copies}
-                onCopy={(chosen) => setOwn(describeCopy(chosen).file)}
+                searching={searching}
+                onCopy={(chosen) => setOwn(keyOf(chosen))}
                 onStart={onStart}
             />
         </section>
@@ -67,6 +70,7 @@ EnhanceCard.propTypes = {
     videoId: PropTypes.string,
     seconds: PropTypes.number,
     streams: PropTypes.array.isRequired,
+    searching: PropTypes.bool,
     settings: PropTypes.object,
     onDownload: PropTypes.func.isRequired,
     onClose: PropTypes.func.isRequired,
