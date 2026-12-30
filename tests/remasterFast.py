@@ -13,10 +13,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import torch  # noqa: E402
 import torch.nn.functional as F  # noqa: E402
 
+import between  # noqa: E402
 import picture  # noqa: E402
 
-assert picture.kernels_here(), "Triton doesn't work here"
-import between  # noqa: E402
+on_the_card = unittest.skipUnless(picture.kernels_here(), "needs an NVIDIA card, and Triton to work")
 
 
 def scenery(height, width, seed=1):
@@ -38,6 +38,7 @@ def both(step):
         picture.kernels_here = here
 
 
+@on_the_card
 class SamePicture(unittest.TestCase):
     def alike(self, step, mean, most):
         fast, plain = both(step)
@@ -130,6 +131,7 @@ class Order(unittest.TestCase):
         self.assertGreater(len(tried), 60)
 
 
+@on_the_card
 class Motion(unittest.TestCase):
     def frames(self, across, down, height=728, width=1920):
         """Three frames of a camera that moves so many pixels a frame, 3,h,w from 0 to 1."""
