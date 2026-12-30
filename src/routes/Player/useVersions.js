@@ -5,7 +5,7 @@ const React = require('react');
 const { useServices } = require('stremio/services');
 const { choosePicture } = require('stremio/services/Shell/playerShellTransport');
 const { downloads } = require('stremio/services/downloads');
-const { versionsOf, addressOf, optionsOf, inOrder } = require('stremio/services/remaster/versions');
+const { versionsOf, addressOf, inOrder } = require('stremio/services/remaster/versions');
 
 const NONE = { versions: [], shown: null, before: null };
 
@@ -13,9 +13,9 @@ const NONE = { versions: [], shown: null, before: null };
  * @param {{ type: string, videoId: string }} urlParams
  * @returns {{ versions: Array<{ id: string, name: string }>, shown: string | null,
  *   show: (id: string) => void, flip: () => void, begin: (stream: object | null) => void,
- *   open: (url: string) => { url: string, options: string | null }, only: () => void }} `versions` is empty
+ *   open: (url: string) => string, only: () => void }} `versions` is empty
  *   when there is nothing to compare. `begin`: before a stream is loaded.
- *   `open`: what the player is to open for it, and with which options. `only`: that didn't work
+ *   `open`: the address the player is to open for it. `only`: that didn't work
  */
 const useVersions = ({ type, videoId }) => {
     const { shell } = useServices();
@@ -33,7 +33,7 @@ const useVersions = ({ type, videoId }) => {
 
     const open = React.useCallback((url) => {
         const { versions } = latest.current;
-        return versions.length > 0 && versions[0].url === url ? { url: addressOf(versions), options: optionsOf(versions) } : { url, options: null };
+        return versions.length > 0 && versions[0].url === url ? addressOf(versions) : url;
     }, []);
 
     const show = React.useCallback((id) => {

@@ -50,21 +50,16 @@ function trackLatest(transport) {
 // Right after it was asked to open several versions as one, an error means it can't.
 const OPENING_MS = 10000;
 
-// What comes after the address: how, at which place in the list, and the options.
-function withOptions(rest, options) {
-    if (options === null) return rest;
-    return rest.length > 0 ? [...rest.slice(0, -1), `${rest[rest.length - 1]},${options}`] : ['replace', '-1', options];
-}
-
 /**
  * @param {{ send: Function, on: Function, off: Function }} transport - the Shell transport
- * @param {{ open?: (url: string) => { url: string, options: string | null }, onPlain?: () => void }} [options]
- *   `open`: what to open for a stream, where that is more than its own address,
- *   and with which of mpv's options. `onPlain`: that didn't work, only the
+ * @param {{ open?: (url: string) => string, onPlain?: () => void }} [options]
+ *   `open`: what to open for a stream, where that is more than its own address.
+ *   The Shell takes no option but where to start: with any other it drops the
+ *   whole command and says nothing. `onPlain`: that didn't work, only the
  *   stream itself plays
  * @returns {{ send: Function, on: Function, off: Function, dispose: Function }}
  */
-function createPlayerShellTransport(transport, { open = (url) => ({ url, options: null }), onPlain = () => { /* as asked */ } } = {}) {
+function createPlayerShellTransport(transport, { open = (url) => url, onPlain = () => { /* as asked */ } } = {}) {
     trackLatest(transport);
     const listeners = [];
     // The last value of each property given to this player.
@@ -106,9 +101,9 @@ function createPlayerShellTransport(transport, { open = (url) => ({ url, options
             if (event === 'mpv-command' && Array.isArray(args) && args[0] === 'loadfile') {
                 if (pictureChosen) transport.send('mpv-set-prop', ['vid', 'auto']);
                 pictureChosen = false;
-                const { url, options } = open(args[1]);
+                const url = open(args[1]);
                 opening = url !== args[1] ? { args, until: Date.now() + OPENING_MS } : null;
-                transport.send(event, [args[0], url, ...withOptions(args.slice(2), options)]);
+                transport.send(event, [args[0], url, ...args.slice(2)]);
                 return;
             }
             transport.send(event, args);

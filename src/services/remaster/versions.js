@@ -32,11 +32,6 @@ function versionsOf(item, stream) {
     return others.length > 0 ? [own, ...others] : [];
 }
 
-// A film that is still being made is read to where it ends for now, and there the
-// player waits, deaf to a switch as long as it takes only the sound from it. So it
-// is read no more than this far ahead, in seconds.
-const AHEAD = 'cache-secs=8';
-
 const quoted = (url) => `%${new TextEncoder().encode(url).length}%${url}`;
 
 /** What mpv is asked to play for them. The first one's picture is number 1, and so on. */
@@ -44,12 +39,9 @@ const addressOf = ([own, ...others]) => ['edl://!no_chapters;!no_clip', quoted(o
     // The codec is only there to be told before the file is opened.
     .concat(others.flatMap(({ url }) => ['!new_stream;!no_chapters;!no_clip;!delay_open,media_type=video,codec=h264', quoted(url)])).join(';');
 
-/** With which of mpv's options for this one file, if any. */
-const optionsOf = ([own]) => (levelIn(own) !== null ? AHEAD : null);
-
 /** In the order they are offered in: the film as downloaded, then from quick to ultra. */
 const inOrder = (versions) => ['original', 'quick', 'standard', 'best', 'ultra'].flatMap((id) => versions.filter((version) => version.id === id));
 
 const fullName = ({ id, name }) => (id === 'original' ? name : `Enhanced, ${name}`);
 
-module.exports = { versionsOf, addressOf, optionsOf, inOrder, fullName };
+module.exports = { versionsOf, addressOf, inOrder, fullName };

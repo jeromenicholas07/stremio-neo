@@ -55,9 +55,12 @@ Cause: Windows' memory allowance (RAM + page file) ran out; memory on the card c
   picture is taken and opened no sooner than it is chosen. A switch takes 0.15 to 0.2 s, the sound never
   pauses. `!no_clip` is needed with `!delay_open`. If mpv can't open that, the film plays by itself.
 - The number of a chosen picture stays for the next file in mpv, so it is set back before each.
-- While one is still being made and another is on screen, mpv takes only the sound from the first. It ran ahead
-  to where the film ends for now and hung there, deaf to the next switch or jump. So such a film is read only
-  8 s ahead (`cache-secs`), and the signs of life at its end lie on the sound tracks as well.
+- While one is still being made and another is on screen, mpv takes only the sound from the first. It runs ahead
+  to where the film ends for now and hung there, deaf to the next switch or jump. So the signs of life at its end
+  lie on the sound tracks as well. That is enough: a switch while it waits there costs a third of a second of sound.
+- **The Shell takes `loadfile` only with an address and `start=+N`.** With any other option it drops the command and
+  says nothing: no film, no error. On 2026-12-30 such films were asked for with `cache-secs` as well, and none of
+  them opened in Neo; the stand-in Shell of the tests took it. Its rules are now in `tests/shellRules.js`.
 
 - Hardly has it gone to another version there, mpv takes itself for playing: the page tells by the place (`standsAt`).
 
