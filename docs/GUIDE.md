@@ -102,8 +102,8 @@ You can start more than one quality of the same film. Each has its own line and 
 
 | Quality | A 1.5-hour film on an RTX 5070 Ti | |
 |---|---|---|
-| Quick | 1.5 to 2 h | Clean and steady, with less fine detail |
-| **Standard** | 2 to 3 h | Natural faces and fabric, close to the copy |
+| Quick | 1 to 1.5 h | Clean and steady, with less fine detail |
+| **Standard** | 1.5 to 2.5 h | Natural faces and fabric, close to the copy |
 | Best | 5 to 7 h | The AI adds lifelike skin, hair and fabric. It draws every frame where things move fast, fewer in calm scenes |
 | Ultra | 9 to 12 h | The same for every single frame. Steadiest in fast action |
 

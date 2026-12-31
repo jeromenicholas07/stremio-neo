@@ -1,6 +1,6 @@
 # AI Enhance: a film redrawn by AI
 
-Goal: a poor copy gets a truly better picture. It takes 1.5 to 12 hours in the background and leaves a
+Goal: a poor copy gets a truly better picture. It takes 1 to 12 hours in the background and leaves a
 finished film on the PC. In the code it is called "remaster".
 Tried and measured first (RTX 5070 Ti, 1920x800 film of 1.5 h); numbers in the memory notes.
 The filter that worked while a film played was taken out again on 2026-12-30: two features under one name
@@ -8,7 +8,7 @@ were hard to tell apart, and it could only do a fraction of this.
 
 ## What people see
 - Title page: a purple button opens a card above the streams: copy, quality, sound, **Start**.
-  Quick (1.5 h), **Standard** (default, 2.5 h), Best (4.5-6 h), Ultra (9-12 h), with the time *on this PC
+  Quick (1 h), **Standard** (default, 2 h), Best (4.5-6 h), Ultra (9-12 h), with the time *on this PC
   for this film*. The sound switch is on by default (the user's wish, 2026-12-30).
 - Every quality that was started is a line of its own, at the top of the streams and under its film in
   Downloads: a bar and the time left, pause, cancel; then play and delete. They are made one after the other.
@@ -122,6 +122,13 @@ Cause: Windows' memory allowance (RAM + page file) ran out; memory on the card c
 - About a third of all frames, in a battle (Tears of Steel) as in the user's film. Together with the kernels:
   17.3 -> 24.0 and 14.6 -> 19.0 frames a second. As close to the real film as before (0.908 and 0.909), no more
   flicker, 4 % less of the finest detail in those frames, not to be seen side by side.
+- Through Neo's own guard at a full 1920x1080, with glow, colors and a tilted screen to put right: Standard
+  13.3 -> 16.8 frames a second (16.3 and 14.1 in the ways that need less memory), Quick 20.1 -> 27.0. No more memory
+  than before, so the figures in `guard.py` stay. Best and Ultra: the same picture (48 dB), the same speed.
+- The clip a new PC is tried out with was a fractal: too fine to follow, nothing was left out, and the first times
+  shown were a fifth too long. Now soft shapes drift in it, with noise at times: 30 % left out, 28.0 and 17.7.
+- Best chooses how many frames to draw at thresholds: input that differs by 1 of 255 can tip a run that lies right on
+  one. Not a fault: over 20 s of film the measure was 0.1209 and 0.1208, 13 of 14 runs were alike.
 - Best and Ultra don't do this: Best has its own way (`redraw.py`), Ultra is there for drawing every frame.
 - Where Triton doesn't work every frame is drawn, as before.
 
@@ -135,6 +142,9 @@ Cause: Windows' memory allowance (RAM + page file) ran out; memory on the card c
 - One Matroska file as long as the finished film, made up while it is read: parts of ten seconds, each with
   512 MB of room in the file, so the index is right before the parts exist. What is left over is an empty
   element that players jump over. Compared packet by packet with a joined film: the same.
+- The film's sound and subtitles lie in a file of their own (`layBeside`), in which the film is input 0. Until
+  2026-12-31 the call named input 1 for the details: without cleaned sound or subtitles in the film there is
+  none, so such a film could only be opened when it was finished.
 - A playlist that grows (HLS) was tried first: the player could start near its end, and jumps got stuck.
 - Every part must begin with a key frame, exactly at the time the index says: mpv leaves out what is before
   it. The worker's encoder is told so (`part` in job.json). Jobs begun before that can't be watched early.

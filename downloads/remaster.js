@@ -23,7 +23,7 @@ const policy = require('./policy');
 
 // Each level's speed against the default one's, for a PC where only that is known,
 // and the part of the AI it needs (ai/setup.json).
-const LEVELS = { quick: 1.5, standard: 1, best: 0.46, ultra: 0.26 };
+const LEVELS = { quick: 1.6, standard: 1, best: 0.32, ultra: 0.18 };
 const PART = { quick: 'relay', standard: 'relay', best: 'detail', ultra: 'detail' };
 const DEFAULT_LEVEL = 'standard';
 const STATUSES = ['waiting', 'working', 'paused', 'error', 'done'];
@@ -54,13 +54,19 @@ const JOIN_MS = 60 * 60 * 1000;
 const SUBTITLES = 'subtitles.mks';
 const JOB_VERSION = 2; // pieces of an older worker are not joined with new ones
 // A moving picture with a cut every 3.5 seconds, as a film has: each takes time.
-const TEST = { seconds: 11, most: 252, picture: 'mandelbrot=size=1920x1080:rate=24:maxiter=300,negate=enable=\'between(t,3.5,7)\',noise=alls=12:allf=t' };
+// Soft shapes that drift, and now and then too much noise to follow them: as many frames
+// can be left out (ai/between.py) as in a film, three in ten.
+const TEST = {
+    seconds: 11, most: 252,
+    picture: 'mandelbrot=size=1920x1080:rate=24:maxiter=300:start_scale=2:end_scale=2,gblur=sigma=8,scroll=h=0.002:v=0.001,negate=enable=\'between(t,3.5,7)\',' +
+        'noise=alls=12:allf=t,noise=alls=60:allf=t:enable=\'gt(mod(t,3.5),2.1)\'',
+};
 // How fast Best is depends on how much moves: it is worked out from Ultra, which always does the same.
 const TESTED = ['quick', 'standard', 'ultra'];
 // Times taken before the AI left frames out (ai/between.py, 2026-12-31) are turned
 // into those of now, until the next film shows them.
 const SPEEDS_MADE = 2;
-const FASTER_SINCE = { quick: 1.2, standard: 1.25 };
+const FASTER_SINCE = { quick: 1.3, standard: 1.25 };
 const TEST_TRIES = 4;
 const TEST_RETRY_MS = 8000; // the memory of the one before takes a moment to come back
 // For telling when a film can be watched: how long the AI takes to start,

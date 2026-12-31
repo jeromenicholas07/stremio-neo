@@ -15,7 +15,7 @@ const levelName = (id) => (LEVELS.find((level) => level.id === id) || LEVELS[1])
 
 // Frames a second for a full 1920 x 1080 picture on an RTX 5070 Ti: until Neo
 // has tried this PC itself.
-const REFERENCE = { quick: 18, standard: 12, best: 5.5, ultra: 3.1 };
+const REFERENCE = { quick: 24, standard: 15, best: 5.5, ultra: 3 };
 const SOUND = 12; // seconds of sound cleaned in one
 const RATE = 24;
 // Where nobody says how long it is.
