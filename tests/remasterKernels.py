@@ -1,5 +1,5 @@
 """The small Python.h that Neo builds the AI's kernels with (downloads/ai/kernels) against
-Python's own. By hand, with a Python 3.13 that has its headers, and triton:
+Python's own. By hand, with a Python 3.13 that has its headers, and triton (Neo's own has none):
 python tests/remasterKernels.py [folder of Neo's Python]"""
 
 import os

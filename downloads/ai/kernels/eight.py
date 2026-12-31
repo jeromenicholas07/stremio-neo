@@ -106,6 +106,21 @@ class Matrix:
         return torch._scaled_mm(x, self.weight, self.one, self.one, out_dtype=torch.bfloat16)
 
 
+@torch.no_grad()
+def works():
+    """Two layers with GELU between them, this way and the usual one: hardly apart?"""
+    with torch.random.fork_rng(devices=["cuda"]):
+        torch.manual_seed(0)
+        up, down = torch.nn.Linear(256, 1024, device="cuda"), torch.nn.Linear(1024, 256, device="cuda")
+        x = torch.randn(64, 256, device="cuda")
+    plain = down(torch.nn.functional.gelu(up(x), approximate="tanh"))
+    first, second = Matrix.of(up), Matrix.of(down)
+    y, s = ready(x)
+    y, s = bent(first(y), s, first)
+    off = finished(second(y), s, second).float() - plain
+    return bool(off.pow(2).mean().sqrt() < 0.15 * plain.pow(2).mean().sqrt())
+
+
 def ready(x, shift=None, scale=None):
     """[tokens, width] in 8 bits, and each token's scale. With `shift` and `scale` it is
     normalized (as nn.LayerNorm does) and gets those first."""

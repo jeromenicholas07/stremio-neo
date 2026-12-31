@@ -8,9 +8,6 @@ RTX 5070 Ti the app is tuned for. Dequantization costs a few milliseconds per ke
 
 RTX 40/50 series GPUs convert FP8 natively; older GPUs still work because the cast is
 done by PyTorch element-wise kernels.
-
-Neo: where the card can also multiply in FP8, it does (kernels/eight.py): nothing is
-dequantized, and the matmuls take half the time.
 """
 
 from __future__ import annotations
@@ -18,8 +15,6 @@ from __future__ import annotations
 import torch
 import torch.nn.functional as F
 from torch import nn
-
-import kernels
 
 FP8_E4M3_MAX = 448.0
 
@@ -34,20 +29,11 @@ class Float8Linear(nn.Module):
         self.bias = nn.Parameter(bias, requires_grad=False) if bias is not None else None
         self.in_features = weight_fp8.shape[1]
         self.out_features = weight_fp8.shape[0]
-        self.matrix = None
 
     def dequantized_weight(self, dtype: torch.dtype) -> torch.Tensor:
         return self.weight.to(dtype) * self.scale.to(dtype)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        eight = kernels.in_eight()
-        if eight and self.bias is not None and x.dtype == torch.bfloat16:
-            if self.matrix is None:
-                # Made at the first use: a block that waited in a file (model.py's Away) is
-                # only then sure to lie in its place on the card, which never changes.
-                self.matrix = eight.Matrix(self.weight.data, self.scale.data, self.bias.data)
-            y, s = eight.ready(x.reshape(-1, self.in_features))
-            return eight.finished(self.matrix(y), s, self.matrix).view(*x.shape[:-1], -1)
         bias = self.bias.to(x.dtype) if self.bias is not None else None
         return F.linear(x, self.dequantized_weight(x.dtype), bias)
 

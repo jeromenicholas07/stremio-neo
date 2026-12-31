@@ -84,11 +84,11 @@ const TESTED = ['quick', 'standard', 'ultra', UPSCALE];
 // Times taken before the AI left frames out (ai/between.py, 2026-12-31) are turned
 // into those of now, until the next film shows them.
 const SPEEDS_MADE = 3;
-// And from before its large products were done in 8 bits (ai/kernels/eight.py), which
-// needs an RTX 40 or later.
+// And from before Best and Ultra did their large products in 8 bits (ai/kernels/eight.py),
+// which needs an RTX 40 or later.
 const FASTER_SINCE = [
     { made: 2, quick: 1.3, standard: 1.25 },
-    { made: 3, card: /RTX [4-9]0\d0/, standard: 1.06, best: 1.5, ultra: 1.6 },
+    { made: 3, card: /RTX [4-9]0\d0/, best: 1.5, ultra: 1.6 },
 ];
 const TEST_TRIES = 4;
 const TEST_RETRY_MS = 8000; // the memory of the one before takes a moment to come back
@@ -800,10 +800,7 @@ class Remaster {
                 try { line = JSON.parse(text); } catch { return; }
                 if (line.finished || line.stopped) result = line;
                 if (line.fps > 0) told.fps = line.fps;
-                if (typeof line.eight === 'boolean' && line.eight !== this.eight) {
-                    this.eight = line.eight;
-                    this.keepSpeeds();
-                }
+                this.noteEight(line);
                 onLine(line);
             });
             child.stderr.on('data', (chunk) => { complained = (complained + chunk).slice(-4000); });
@@ -961,6 +958,13 @@ class Remaster {
         const before = this.speeds[level];
         this.speeds[level] = Math.round((first || !(before > 0) ? fps : before * 0.4 + fps * 0.6) * 100) / 100;
         await this.keepSpeeds();
+    }
+
+    // Said by Best and Ultra as they begin.
+    noteEight({ eight }) {
+        if (typeof eight !== 'boolean' || eight === this.eight) return;
+        this.eight = eight;
+        this.keepSpeeds();
     }
 
     keepSpeeds() {

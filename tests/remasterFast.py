@@ -1,5 +1,5 @@
 """What makes the levels fast, against the plain way: the picture's slowest steps as kernels
-(downloads/ai/kernels/colors.py), the AIs' products in 8 bits (kernels/eight.py), and the
+(downloads/ai/kernels/colors.py), Best's and Ultra's products in 8 bits (kernels/eight.py), and the
 frames that are not drawn (downloads/ai/between.py). By hand, with Neo's own Python on a PC with an
 NVIDIA card: python tests/remasterFast.py"""
 
@@ -16,7 +16,6 @@ import torch.nn.functional as F  # noqa: E402
 import between  # noqa: E402
 import kernels  # noqa: E402
 import picture  # noqa: E402
-from relay.quant import quantize_linear  # noqa: E402
 from vovr import dit  # noqa: E402
 
 on_the_card = unittest.skipUnless(picture.kernels_here(), "needs an NVIDIA card, and Triton to work")
@@ -69,6 +68,19 @@ class InEightBits(unittest.TestCase):
                 # picture most of that cancels out. Anything done wrong is off by far more.
                 self.assertLess(self.off(plain[0] - x[0], fast - x[0]), 0.08)
 
+    def test_where_it_gives_something_wrong_it_is_left_alone(self):
+        do = kernels.in_eight()
+        self.assertTrue(do.works())
+        product = do.Matrix.__call__
+        do.Matrix.__call__ = lambda self, x: product(self, x) * 1.5
+        kernels.in_eight.cache_clear()
+        try:
+            self.assertIsNone(kernels.in_eight())
+        finally:
+            do.Matrix.__call__ = product
+            kernels.in_eight.cache_clear()
+        self.assertIsNotNone(kernels.in_eight())
+
     @torch.no_grad()
     def test_numbers_that_lie_crosswise_in_memory(self):
         do = kernels.in_eight()
@@ -111,19 +123,6 @@ class InEightBits(unittest.TestCase):
                     self.assertLess(self.off(one, fast(x, seen, caches[1], first)), 0.06)
         finally:
             kernels.in_eight = here
-
-    @torch.no_grad()
-    def test_a_layer_of_the_big_ai(self):
-        torch.manual_seed(4)
-        layer = quantize_linear(torch.nn.Linear(3072, 14336, device="cuda", dtype=torch.bfloat16), device=torch.device("cuda"))
-        x = torch.randn(2, 500, 3072, device="cuda", dtype=torch.bfloat16)
-        fast, here = layer(x), kernels.in_eight
-        kernels.in_eight = lambda: None
-        try:
-            plain = layer(x)
-        finally:
-            kernels.in_eight = here
-        self.assertLess(self.off(plain, fast), 0.08)
 
     def test_attention(self):
         torch.manual_seed(5)

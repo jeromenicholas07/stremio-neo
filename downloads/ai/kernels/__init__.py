@@ -20,8 +20,8 @@ def ready():
 
 @functools.cache
 def in_eight():
-    """kernels/eight.py, or None: where Triton doesn't work, and on cards from before the
-    RTX 40, which have no products in 8 bits."""
+    """kernels/eight.py, or None: where Triton doesn't work, on cards from before the RTX 40,
+    which have no products in 8 bits, and wherever a trial doesn't give what it should."""
     try:
         import torch
 
@@ -31,7 +31,7 @@ def in_eight():
         if torch.cuda.get_device_capability() >= (8, 9) and backends.triton_available():
             from kernels import eight
 
-            return eight
+            return eight if eight.works() else None
     except Exception:
         pass  # slower, but it goes
     return None

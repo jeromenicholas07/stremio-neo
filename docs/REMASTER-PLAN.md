@@ -31,7 +31,7 @@ were hard to tell apart, and it could only do a fraction of this.
 | model code | `downloads/ai/relay/` | RelayVSR (Apache-2.0), loaded piece by piece: Quick and Standard |
 | frames left out | `downloads/ai/between.py` | Quick and Standard: every second frame, where the motion can be followed, comes from its neighbors |
 | fast colors | `downloads/ai/kernels/colors.py` | the slowest steps of `picture.py` as kernels for the card |
-| products in 8 bits | `downloads/ai/kernels/eight.py` | the large products of both big AIs in FP8, and the small steps between them as five kernels |
+| products in 8 bits | `downloads/ai/kernels/eight.py` | the large products of Best's and Ultra's AI in FP8, and the small steps between them as five kernels |
 | second AI | `downloads/ai/vovr/`, `detail.py` | VOVR (MIT), rewritten lean: makes up believable detail, in tiles of about 512 |
 | paces | `downloads/ai/redraw.py`, `carry.py` | Best: draws every 1st, 2nd or 4th frame by how fast things move; carries the detail to the rest |
 | 4K | `downloads/ai/upscale.py`, `Upscaled` in `worker.py`, `planUpscale` in `study.js` | a clean film made larger by NVIDIA's Video Super Resolution, and nothing else done to it |
@@ -144,7 +144,8 @@ Cause: Windows' memory allowance (RAM + page file) ran out; memory on the card c
 - It takes 1.2 GB less. The guard counts on that only once the AI has said that it works on this PC (`NEO_EIGHT`).
 - Cards from before the RTX 40, and PCs where Triton doesn't work, do it as before.
 - The kernels take numbers as they lie in memory. What comes in may lie crosswise: `contiguous` first, or the picture is noise.
-- Standard's big AI had its weights in 8 bits already, but turned them back for every product: now 4 to 10 % faster.
+- Tried for Standard's big AI as well, which keeps its weights in 8 bits but turns them back for every product: between 6 %
+  faster and 8 % slower, by how many of its blocks wait in the file. Left out.
 
 ## Frames that are not drawn (`between.py`, 2026-12-31)
 - Quick and Standard: every second frame is left out where that works, and comes from the finished pictures of its

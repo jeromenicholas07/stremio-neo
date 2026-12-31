@@ -509,18 +509,24 @@ describe('a remaster', () => {
             return (await makeEngine({ card: { ...CARD, name: card } })).remaster.speeds;
         };
         const now = await later(CARD.name, 2);
-        expect([now.best > 7, now.ultra > 4.5, now.standard > 10, now.standard < 11]).toEqual([true, true, true, true]);
+        expect([now.best > 7, now.ultra > 4.5, now.standard]).toEqual([true, true, 10]);
         expect(await later('NVIDIA GeForce RTX 3080', 2)).toEqual(levels);
         expect(await later(CARD.name, 3)).toEqual(levels);
     });
 
     test('that its AI multiplies in 8 bits is remembered, for this card', async () => {
         const engine = await makeEngine({ guard: finishes });
+        const kept = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'ai', 'speeds.json'), 'utf8')).eight; } catch { return null; } };
         expect(engine.remaster.eight).toBe(false);
-        engine.remaster.eight = true;
-        await engine.remaster.learn('ultra', 5);
+        engine.remaster.noteEight({ at: 0, of: 100 });
+        expect(kept()).toBe(null);
+        engine.remaster.noteEight({ at: 0, of: 100, eight: true });
+        await until(() => kept() === true, 'kept');
         expect((await makeEngine()).remaster.eight).toBe(true);
         expect((await makeEngine({ card: { ...CARD, name: 'NVIDIA GeForce RTX 3080' } })).remaster.eight).toBe(false);
+        // Should it not work any more, it gets the usual memory again.
+        engine.remaster.noteEight({ at: 0, of: 100, eight: false });
+        await until(() => kept() === false, 'taken back');
     });
 
     test('times from before frames were left out become shorter once', async () => {
