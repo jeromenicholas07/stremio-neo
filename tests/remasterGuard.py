@@ -227,7 +227,7 @@ class Running(unittest.TestCase):
             json.dump({"level": "quick", "width": 1920, "height": 1080, "work": self.folder}, file)
         with open(os.path.join(AI, "worker.py"), encoding="utf8") as file:
             source = file.read()
-        endless = source.replace("Remaster(job).run(job.get(\"most\"))", "say(at=1)\n            while True:\n                sum(range(1000))").replace("sys.path.insert(0, HERE)", f"sys.path.insert(0, {AI!r})").replace("import torch\n\n        if not torch.cuda.is_available():", "import torch\n\n        if False:")
+        endless = source.replace("(Upscaled if job[\"level\"] == UPSCALED else Remaster)(job).run(job.get(\"most\"))", "say(at=1)\n            while True:\n                sum(range(1000))").replace("sys.path.insert(0, HERE)", f"sys.path.insert(0, {AI!r})").replace("import torch\n\n        if not torch.cuda.is_available():", "import torch\n\n        if False:")
         self.assertEqual(endless.count("while True:\n                sum"), 1)
         process = self.start(endless, WAYS={"quick": [({}, 0.1, 0, 2.0)]}, SILENT=20)
         self.assertTrue(json.loads(process.stdout.readline())["started"])
