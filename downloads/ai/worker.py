@@ -344,7 +344,7 @@ class Remaster:
         torch = self.torch
         finished = Finished(self.job, *self.size)
         total = self.job["frames"]
-        say(at=finished.first, of=total)
+        say(at=finished.first, of=total, **({"eight": True} if getattr(self.level, "eight", False) else {}))
         self.film = Film(self.job, finished.first)
         began, said, done = None, time.time(), 0
         try:
@@ -487,6 +487,7 @@ class Detailed:
         self.small = (remaster.height // SCALE, remaster.width // SCALE)
         self.redraw = Redraw(job["weights"]["detail"], *self.size, every=job["level"] == "ultra", rows=job.get("rows", 33), tile=job.get("tile", 560),
                              threads=max(2, own_cores()))
+        self.eight = bool(self.redraw.detail.dit.swift)  # for the guard: it takes less memory
 
     def shot(self, frames):
         kept = []

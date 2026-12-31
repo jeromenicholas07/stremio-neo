@@ -25,7 +25,7 @@ const policy = require('./policy');
 
 // Each level's speed against the default one's, for a PC where only that is known,
 // and the part of the AI it needs (ai/setup.json).
-const LEVELS = { quick: 1.6, standard: 1, best: 0.32, ultra: 0.18 };
+const LEVELS = { quick: 1.6, standard: 1, best: 0.43, ultra: 0.25 };
 const PART = { quick: 'relay', standard: 'relay', best: 'detail', ultra: 'detail' };
 const DEFAULT_LEVEL = 'standard';
 // A clean film made larger (ai/upscale.py): another thing than all of these, so
@@ -83,8 +83,13 @@ const TEST = {
 const TESTED = ['quick', 'standard', 'ultra', UPSCALE];
 // Times taken before the AI left frames out (ai/between.py, 2026-12-31) are turned
 // into those of now, until the next film shows them.
-const SPEEDS_MADE = 2;
-const FASTER_SINCE = { quick: 1.3, standard: 1.25 };
+const SPEEDS_MADE = 3;
+// And from before its large products were done in 8 bits (ai/kernels/eight.py), which
+// needs an RTX 40 or later.
+const FASTER_SINCE = [
+    { made: 2, quick: 1.3, standard: 1.25 },
+    { made: 3, card: /RTX [4-9]0\d0/, standard: 1.06, best: 1.5, ultra: 1.6 },
+];
 const TEST_TRIES = 4;
 const TEST_RETRY_MS = 8000; // the memory of the one before takes a moment to come back
 // For telling when a film can be watched: how long the AI takes to start,
@@ -243,6 +248,9 @@ class Remaster {
         this.card = null;
         this.unfit = 'unknown';
         this.speeds = {};
+        // Whether the AI of Best and Ultra multiplies in 8 bits here: it says so when it
+        // runs, and from then on the guard gives it less memory.
+        this.eight = false;
         this.job = null;
         this.testing = null;
         this.awake = false;
@@ -272,7 +280,9 @@ class Remaster {
         try {
             const saved = JSON.parse(await fsp.readFile(this.speedsPath, 'utf8'));
             if (saved.card === (this.card && this.card.name)) {
-                const faster = (level) => (saved.made >= SPEEDS_MADE ? 1 : FASTER_SINCE[level] || 1);
+                const since = FASTER_SINCE.filter(({ made, card }) => !(saved.made >= made) && (!card || card.test(saved.card)));
+                const faster = (level) => since.reduce((times, step) => times * (step[level] || 1), 1);
+                this.eight = saved.eight === true;
                 this.speeds = Object.fromEntries(Object.entries(saved.levels || {}).map(([level, speed]) => [level, Math.round(speed * faster(level) * 100) / 100]));
             }
         } catch { /* not known yet */ }
@@ -775,7 +785,7 @@ class Remaster {
     guard(jobFile, { controller }, onLine) {
         return new Promise((resolve, reject) => {
             const python = this.options.python || this.setup.python;
-            const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' };
+            const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1', NEO_EIGHT: this.eight ? '1' : '' };
             const child = spawn(python, ['-I', '-B', path.join(this.scripts, 'guard.py'), jobFile], { windowsHide: true, env, stdio: ['pipe', 'pipe', 'pipe'] });
             const told = { fps: null };
             let result = null;
@@ -790,6 +800,10 @@ class Remaster {
                 try { line = JSON.parse(text); } catch { return; }
                 if (line.finished || line.stopped) result = line;
                 if (line.fps > 0) told.fps = line.fps;
+                if (line.eight && !this.eight) {
+                    this.eight = true;
+                    this.keepSpeeds();
+                }
                 onLine(line);
             });
             child.stderr.on('data', (chunk) => { complained = (complained + chunk).slice(-4000); });
@@ -946,7 +960,11 @@ class Remaster {
     async learn(level, fps, first = false) {
         const before = this.speeds[level];
         this.speeds[level] = Math.round((first || !(before > 0) ? fps : before * 0.4 + fps * 0.6) * 100) / 100;
-        await fsp.writeFile(this.speedsPath, JSON.stringify({ card: this.card && this.card.name, made: SPEEDS_MADE, levels: this.speeds })).catch(() => { /* known until the next start */ });
+        await this.keepSpeeds();
+    }
+
+    keepSpeeds() {
+        return fsp.writeFile(this.speedsPath, JSON.stringify({ card: this.card && this.card.name, made: SPEEDS_MADE, eight: this.eight, levels: this.speeds })).catch(() => { /* known until the next start */ });
     }
 
     /** Frames a second at each level, for a full picture; null while nothing is known. */

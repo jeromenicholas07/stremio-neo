@@ -497,7 +497,30 @@ describe('a remaster', () => {
         engine.remaster.speeds = { quick: 30, standard: 20, ultra: 2.6 };
         const { best, standard } = engine.state().remaster.speeds;
         expect(standard).toBe(20);
-        expect(best).toBeCloseTo(4.6, 1);
+        expect(best).toBeCloseTo(4.5, 1);
+    });
+
+    test('times from before products in 8 bits become shorter on a card that has them', async () => {
+        const file = path.join(dir, 'ai', 'speeds.json');
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        const levels = { standard: 10, best: 5, ultra: 3 };
+        const later = async (card, made) => {
+            fs.writeFileSync(file, JSON.stringify({ card, made, levels }));
+            return (await makeEngine({ card: { ...CARD, name: card } })).remaster.speeds;
+        };
+        const now = await later(CARD.name, 2);
+        expect([now.best > 7, now.ultra > 4.5, now.standard > 10, now.standard < 11]).toEqual([true, true, true, true]);
+        expect(await later('NVIDIA GeForce RTX 3080', 2)).toEqual(levels);
+        expect(await later(CARD.name, 3)).toEqual(levels);
+    });
+
+    test('that its AI multiplies in 8 bits is remembered, for this card', async () => {
+        const engine = await makeEngine({ guard: finishes });
+        expect(engine.remaster.eight).toBe(false);
+        engine.remaster.eight = true;
+        await engine.remaster.learn('ultra', 5);
+        expect((await makeEngine()).remaster.eight).toBe(true);
+        expect((await makeEngine({ card: { ...CARD, name: 'NVIDIA GeForce RTX 3080' } })).remaster.eight).toBe(false);
     });
 
     test('times from before frames were left out become shorter once', async () => {
@@ -507,8 +530,8 @@ describe('a remaster', () => {
         const engine = await makeEngine();
         const { standard, ultra } = engine.remaster.speeds;
         expect(standard).toBeGreaterThan(11);
-        expect(ultra).toBe(3);
-        await engine.remaster.learn('ultra', 3);
+        expect(ultra).toBe(4.8);
+        await engine.remaster.learn('ultra', 4.8);
         const next = await makeEngine();
         expect(next.remaster.speeds).toEqual({ standard, ultra });
         // Another card: nothing is known.
@@ -1327,6 +1350,9 @@ describe('in words', () => {
         expect(on('RTX 4070 Ti SUPER')).toBeLessThan(on('RTX 4070 Ti'));
         expect(on('RTX 4090 Laptop GPU')).toBeGreaterThan(on('RTX 4090') * 1.9);
         expect(text.estimateSound(film, null, { name: 'NVIDIA GeForce RTX 3060' })).toBeGreaterThan(3 * text.estimateSound(film, null));
+        // An older one takes longer for Best than its size says.
+        const best = (name) => text.estimate('best', film, null, { name: `NVIDIA GeForce ${name}` }) / on(name);
+        expect(best('RTX 3080')).toBeGreaterThan(best('RTX 4070') * 1.4);
         // The same card with less memory takes longer.
         const memory = (gigabytes) => text.estimate('standard', film, null, { name: 'NVIDIA GeForce RTX 5060 Ti', memory: gigabytes });
         expect(memory(8)).toBeGreaterThan(memory(16) * 1.1);

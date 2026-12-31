@@ -104,8 +104,8 @@ You can start more than one quality of the same film. Each has its own line and 
 |---|---|---|
 | Quick | 1 to 1.5 h | Clean and steady, with less fine detail |
 | **Standard** | 1.5 to 2.5 h | Natural faces and fabric, close to the copy |
-| Best | 5 to 7 h | The AI adds lifelike skin, hair and fabric. It draws every frame where things move fast, fewer in calm scenes |
-| Ultra | 9 to 12 h | The same for every single frame. Steadiest in fast action |
+| Best | 3 to 5 h | The AI adds lifelike skin, hair and fabric. It draws every frame where things move fast, fewer in calm scenes |
+| Ultra | 5 to 8 h | The same for every single frame. Steadiest in fast action |
 
 - **Watch it before it's finished:** the sound is cleaned first, then the picture is made from the beginning on. As soon as the first three minutes are there, you can press play; until then the button says how long that takes. For a two-hour film on an RTX 5070 Ti it's about 15 minutes with Quick or Standard, 20 to 35 with Best or Ultra. When you catch up with the AI, the film stops, says for how long, and goes on by itself. That happens now and then with Standard, rarely with Quick, and most of the time with Best and Ultra, which are better left to finish. The part that's ready is marked on the seek bar, and you can't jump past it.
 - **The sound, too:** **Clean up the sound** is on by default and made for recordings from a cinema. Hall echo, hiss and audience noise go, voices get clearer, and thin sound gets its highs and lows back. The volume is even: quiet voices come up, battles come down, and music makes room while someone speaks. A film finished by an older Neo has a sound button in its line that does only this again, in minutes. It takes about 8 minutes for a 1.5-hour film. The original sound stays as a second track, which you can pick in the player. To change only the sound of a finished film, open the card, pick its quality and flip the switch: that takes minutes.

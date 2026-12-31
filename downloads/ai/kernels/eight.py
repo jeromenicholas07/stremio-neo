@@ -126,11 +126,11 @@ def bent(y, s, matrix):
 
 
 def finished(y, s, matrix, out=None, norm=None, places=None, tokens=1, half=1):
-    """What the layer gives, in 16 bits, into `out`. `norm`: the weights of an RMSNorm after
+    """What the layer gives, in 16 bits, into `out` or else where the product was. `norm`: the weights of an RMSNorm after
     it. `places`: the cosines and sines of its rotary positions, [tokens, half] each."""
     rows, width = y.shape
     if out is None:
-        out = torch.empty(rows, width, dtype=torch.bfloat16, device=y.device)
+        out = y  # each row is read as a whole before it is written
     if not all(part.is_contiguous() for part in (out, *(places or ()))):
         raise ValueError("not as it has to lie in memory")
     cos, sin = places if places is not None else (s, s)

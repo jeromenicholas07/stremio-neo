@@ -49,6 +49,9 @@ WAYS = {
     "ultra": DETAILED,
     "sound": [({}, 2.4, 0, 3.4)],
 }
+# Best and Ultra once it is known that their AI multiplies in 8 bits here (kernels/eight.py):
+# it needs an RTX 40 or 50, and Triton to work. remaster.js tells after the first run.
+IN_EIGHT = [({"rows": 33, "tile": 560}, 2.1, 2.0, 5.4), ({"rows": 17, "tile": 432}, 2.1, 1.3, 4.5)]
 # Its pictures are finished in 4K: four full ones.
 WAYS["uhd"] = [({}, 1.5, 0.3, 3.6)]
 EASE = 1.0  # GB more must be free for the ways that take more than they have to
@@ -79,16 +82,17 @@ def needs(way, width, height):
     return round(card, 1), round(card + besides, 1)
 
 
-def choose(level, free, total, width=1920, height=1080):
+def choose(level, free, total, width=1920, height=1080, eight=False):
     """The way to run a level: {"options", "card", "memory"}, or what it is short of.
 
     `free` and `total`: GB of "ram", "allowance" and "card".
     """
+    ways = IN_EIGHT if eight and WAYS[level] is DETAILED else WAYS[level]
     keep_ram, keep_allowance, keep_card = reserves(total["ram"], total["allowance"], total["card"])
     short, possible = None, False
-    for way in WAYS[level]:
+    for way in ways:
         card, memory = needs(way, width, height)
-        ease = 0 if way is WAYS[level][-1] else EASE
+        ease = 0 if way is ways[-1] else EASE
         missing = {
             "card": round(card + OWN + keep_card + ease - free["card"], 1),
             "allowance": round(memory + keep_allowance + ease - free["allowance"], 1),
@@ -305,7 +309,7 @@ def do(path):
         say(stopped=wait)
         return 10
     free, total = free_and_total(card)
-    way = choose(job.get("task") or job["level"], free, total, job.get("width", 1920), job.get("height", 1080))
+    way = choose(job.get("task") or job["level"], free, total, job.get("width", 1920), job.get("height", 1080), os.environ.get("NEO_EIGHT") == "1")
     if "short" in way:
         say(stopped="card" if way["never"] else "memory", short=way["short"])
         return 10

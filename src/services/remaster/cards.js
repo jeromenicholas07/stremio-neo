@@ -9,6 +9,8 @@ const REFERENCE = 43.9; // RTX 5070 Ti
 const LARGE = 0.85;
 // With 8 GB the AI has to do it in a way that takes less memory (ai/guard.py).
 const LITTLE = { memory: 10, slower: 0.85 };
+// Cards from before the RTX 40 have no products in 8 bits: Best and Ultra take longer (ai/kernels/eight.py).
+const OLDER = { series: /^[23]0/, levels: ['best', 'ultra'], slower: 0.65 };
 
 const DESKTOP = {
     '2060 SUPER': 7.2, '2060': 6.5, '2070 SUPER': 9.1, '2070': 7.5, '2080 Ti': 13.4, '2080 SUPER': 11.2, '2080': 10.1,
@@ -28,13 +30,14 @@ function modelOf({ name }) {
     return found ? { model: found[1].replace(/ti/i, 'Ti').replace(/super/i, 'SUPER'), laptop: /laptop|max-q|mobile/i.test(name) } : null;
 }
 
-/** 1 is as fast as an RTX 5070 Ti; null for a card that isn't known, such as one newer than this. */
-function powerOf(card) {
+/** At a level, 1 is as fast as an RTX 5070 Ti; null for a card that isn't known, such as one newer than this. */
+function powerOf(card, level) {
     const found = card ? modelOf(card) : null;
     const steps = found ? (found.laptop ? LAPTOP : DESKTOP)[found.model] : undefined;
     if (!steps) return null;
     const times = steps / REFERENCE;
-    return (times > 1 ? times ** LARGE : times) * (card.memory < LITTLE.memory ? LITTLE.slower : 1);
+    const older = OLDER.series.test(found.model) && OLDER.levels.includes(level);
+    return (times > 1 ? times ** LARGE : times) * (card.memory < LITTLE.memory ? LITTLE.slower : 1) * (older ? OLDER.slower : 1);
 }
 
 /** What to call it: "RTX 4070 Laptop". */

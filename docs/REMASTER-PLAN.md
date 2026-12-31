@@ -31,6 +31,7 @@ were hard to tell apart, and it could only do a fraction of this.
 | model code | `downloads/ai/relay/` | RelayVSR (Apache-2.0), loaded piece by piece: Quick and Standard |
 | frames left out | `downloads/ai/between.py` | Quick and Standard: every second frame, where the motion can be followed, comes from its neighbors |
 | fast colors | `downloads/ai/kernels/colors.py` | the slowest steps of `picture.py` as kernels for the card |
+| products in 8 bits | `downloads/ai/kernels/eight.py` | the large products of both big AIs in FP8, and the small steps between them as five kernels |
 | second AI | `downloads/ai/vovr/`, `detail.py` | VOVR (MIT), rewritten lean: makes up believable detail, in tiles of about 512 |
 | paces | `downloads/ai/redraw.py`, `carry.py` | Best: draws every 1st, 2nd or 4th frame by how fast things move; carries the detail to the rest |
 | 4K | `downloads/ai/upscale.py`, `Upscaled` in `worker.py`, `planUpscale` in `study.js` | a clean film made larger by NVIDIA's Video Super Resolution, and nothing else done to it |
@@ -132,6 +133,18 @@ Cause: Windows' memory allowance (RAM + page file) ran out; memory on the card c
   steps: for a PC where Triton doesn't work, and to hold the kernels against (`tests/remasterFast.py`).
 - The big model takes 0.32 s a picture as long as at most 14 of its blocks wait in the file, 0.66 with all 30:
   about 14 GB of free allowance is enough for full speed.
+
+## Best and Ultra in little more than half the time (`kernels/eight.py`, 2026-12-31)
+- Four fifths of Best's time is the drawing itself, and most of that the AI's transformer. Its card was half idle: some
+  3000 small steps between the large products took as long to hand out as the products to do. Now each group of them is
+  one kernel, the products are done in 8 bits, which an RTX 40 or 50 does twice as fast, and attention takes NVIDIA's own way,
+  which PyTorch for Windows has but doesn't take by itself. One call of it: 144 -> 58 ms.
+- On a hard clip at 1920 x 1080 through the guard: Best 6.0 -> 8.9 frames a second, Ultra 3.2 -> 5.0; on a wide film 8.5 -> 12.3
+  and 3.9 -> 7.1. As close to the real film as before to the third decimal; 99.9 % of all values within 7 of 255.
+- It takes 1.2 GB less. The guard counts on that only once the AI has said that it works on this PC (`NEO_EIGHT`).
+- Cards from before the RTX 40, and PCs where Triton doesn't work, do it as before.
+- The kernels take numbers as they lie in memory. What comes in may lie crosswise: `contiguous` first, or the picture is noise.
+- Standard's big AI had its weights in 8 bits already, but turned them back for every product: now 4 to 10 % faster.
 
 ## Frames that are not drawn (`between.py`, 2026-12-31)
 - Quick and Standard: every second frame is left out where that works, and comes from the finished pictures of its

@@ -39,6 +39,15 @@ class Choosing(unittest.TestCase):
         roomy, tight = (guard.choose("best", self.free(allowance=allowance), BIG) for allowance in (24.0, 12.5))
         self.assertEqual((roomy["options"]["rows"], tight["options"]["rows"]), (33, 17))
 
+    def test_with_products_in_eight_bits_best_takes_less(self):
+        for level in ("best", "ultra"):
+            usual, less = (guard.choose(level, self.free(), BIG, eight=eight) for eight in (False, True))
+            self.assertEqual(usual["options"], less["options"])
+            self.assertAlmostEqual(usual["memory"] - less["memory"], 1.2)
+            # Where the usual way had to be a smaller one, it is the full one.
+            self.assertEqual([guard.choose(level, self.free(allowance=13.8), BIG, eight=eight)["options"]["rows"] for eight in (False, True)], [17, 33])
+        self.assertEqual(guard.choose("standard", self.free(), BIG), guard.choose("standard", self.free(), BIG, eight=True))
+
     def test_waiting_blocks_have_two_rooms_in_turn(self):
         for level in ("quick", "standard"):
             for options, *_ in guard.WAYS[level]:

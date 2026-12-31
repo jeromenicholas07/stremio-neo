@@ -23,7 +23,7 @@ const readline = require('readline');
 const { Engine, DownloadsError } = require('./engine');
 const { RemasterError, inOrder, nameOf } = require('./remaster');
 
-const VERSION = '2026-12-31.1';
+const VERSION = '2026-12-31.2';
 const DEFAULT_PORT = 12472;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 

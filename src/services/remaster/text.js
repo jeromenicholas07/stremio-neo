@@ -18,7 +18,7 @@ const levelName = (id) => (id === UPSCALE ? '4K' : (LEVELS.find((level) => level
 
 // Frames a second for a full 1920 x 1080 picture on an RTX 5070 Ti: until Neo
 // has tried this PC itself.
-const REFERENCE = { quick: 24, standard: 15, best: 5.5, ultra: 3 };
+const REFERENCE = { quick: 24, standard: 16, best: 8.5, ultra: 4.8 };
 const SOUND = 12; // seconds of sound cleaned in one
 const RATE = 24;
 // Where nobody says how long it is.
@@ -48,7 +48,7 @@ function secondsOf(runtime) {
  * @param {object | null} [card] - its graphics card: what it is likely to do until it was tried
  */
 function estimate(level, { seconds, type }, speeds, card = null) {
-    const speed = (speeds && speeds[level]) || REFERENCE[level] * (powerOf(card) || 1);
+    const speed = (speeds && speeds[level]) || REFERENCE[level] * (powerOf(card, level) || 1);
     if (!speed) return null;
     return (seconds || usual(type).seconds) * RATE * (SHARE[type] || 1) / speed;
 }
