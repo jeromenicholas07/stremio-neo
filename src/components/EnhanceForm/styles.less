@@ -48,6 +48,50 @@
         text-overflow: ellipsis;
     }
 
+    // What to do with the film: side by side, as either one or the other.
+    .tasks {
+        display: flex;
+        flex-direction: row;
+        gap: 0.6rem;
+    }
+
+    .task {
+        flex: 1 1 0;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        padding: 0.6rem 0.8rem;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        border-radius: var(--border-radius);
+
+        &:hover,
+        &:focus {
+            background-color: var(--overlay-color);
+        }
+
+        &.chosen {
+            border-color: var(--enhance-color-light);
+            background-color: var(--enhance-tint);
+        }
+    }
+
+    .hint {
+        margin-top: 0.4rem;
+        color: var(--enhance-color-light);
+    }
+
+    .facts {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+    }
+
+    .inside {
+        display: inline;
+        text-decoration: underline;
+        color: inherit;
+    }
+
     .options,
     .copies {
         display: flex;

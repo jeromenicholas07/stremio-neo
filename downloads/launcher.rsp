@@ -50,6 +50,8 @@
 /resource:downloads/ai/setup.json,downloads.ai/setup.json
 /resource:downloads/ai/sound.py,downloads.ai/sound.py
 /resource:downloads/ai/unpack.py,downloads.ai/unpack.py
+/resource:downloads/ai/unwrap.py,downloads.ai/unwrap.py
+/resource:downloads/ai/upscale.py,downloads.ai/upscale.py
 /resource:downloads/ai/voice/LICENSE,downloads.ai/voice/LICENSE
 /resource:downloads/ai/voice/__init__.py,downloads.ai/voice/__init__.py
 /resource:downloads/ai/voice/model.py,downloads.ai/voice/model.py

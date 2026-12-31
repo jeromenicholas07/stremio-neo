@@ -26,6 +26,13 @@ The echo removal in `sound.py` is Neo's own form of Weighted Prediction Error (N
 2010). The motion in `carry.py` is found by OpenCV (Apache License 2.0); the search for it in
 `between.py` is Neo's own form of the method of Lucas and Kanade (1981).
 
+**NVIDIA Video Effects** (`nvidia-vfx`, Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES), which
+makes clean films larger, is not part of Neo either. It is proprietary: the setup downloads it from
+NVIDIA (<https://pypi.nvidia.com/nvidia-vfx/>) to the PC it is used on, unchanged and only once it is asked for,
+and there it is used under the
+[NVIDIA Software License Agreement](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-software-license-agreement/),
+which lies beside it with the notices of what it contains (`nvidia_vfx-*.dist-info/licenses`).
+
 The models themselves are not part of Neo. The setup downloads them from their authors' pages
 and checks them against fixed checksums (`setup.json`); `convert.py` makes one lean file of
 VOVR's and DINOv2's.

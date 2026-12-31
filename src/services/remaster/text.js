@@ -11,7 +11,9 @@ const LEVELS = [
     { id: 'ultra', name: 'Ultra', gives: 'Best for every single frame, steadiest in fast action' },
 ];
 const DEFAULT_LEVEL = 'standard';
-const levelName = (id) => (LEVELS.find((level) => level.id === id) || LEVELS[1]).name;
+// Not a quality like those: for a clean film, which is only made larger.
+const UPSCALE = 'uhd';
+const levelName = (id) => (id === UPSCALE ? '4K' : (LEVELS.find((level) => level.id === id) || LEVELS[1]).name);
 
 // Frames a second for a full 1920 x 1080 picture on an RTX 5070 Ti: until Neo
 // has tried this PC itself.
@@ -23,6 +25,8 @@ const USUAL = { movie: { seconds: 2 * 3600, name: 'a two-hour film' }, series: {
 const usual = (type) => USUAL[type] || USUAL.movie;
 // Films are mostly wide, so there is less picture to do than in a show.
 const SHARE = { movie: 0.77, series: 1 };
+// Bytes a second of a film in 4K, for a full picture.
+const LARGE_BYTES = 3200000;
 
 /** "2h 7min", "127 min" or "2:07:00" in seconds; null when it says nothing. */
 function secondsOf(runtime) {
@@ -36,13 +40,14 @@ function secondsOf(runtime) {
 }
 
 /**
- * How long a level takes, in seconds.
+ * How long a level takes, in seconds; null for 4K until Neo has tried it here.
  * @param {string} level
  * @param {{ seconds: number | null, type: string }} film
  * @param {object | null} speeds - of this PC, from the engine
  */
 function estimate(level, { seconds, type }, speeds) {
     const speed = (speeds && speeds[level]) || REFERENCE[level];
+    if (!speed) return null;
     return (seconds || usual(type).seconds) * RATE * (SHARE[type] || 1) / speed;
 }
 
@@ -51,6 +56,9 @@ function estimateSound({ seconds, type }, speeds) {
     const speed = speeds && speeds.standard ? speeds.standard / REFERENCE.standard : 1;
     return (seconds || usual(type).seconds) / SOUND / speed;
 }
+
+/** About how large a film in 4K gets. */
+const upscaledBytes = ({ seconds, type }) => (seconds || usual(type).seconds) * LARGE_BYTES * (SHARE[type] || 1);
 
 /** "about 2 h 10 min": no more exact than it can be. */
 function aboutText(seconds) {
@@ -96,6 +104,7 @@ const WAITING = {
 const WORKING = { studying: 'Looking at the film', starting: 'Starting the AI', finishing: 'Putting the film together' };
 const ERRORS = {
     hdr: 'This copy is HDR, which is left as it is',
+    sharp: 'This copy is as good as 4K already',
     unreadable: 'The film’s file can’t be read',
     card: 'The graphics card doesn’t have enough memory for this level. Try a lower one.',
     'no-card': 'The graphics card isn’t answering. Restart the PC, then try again.',
@@ -111,6 +120,8 @@ function levelsOf(item) {
 
 /** Whether another level would replace the one there is: the engine is older than this page until Neo is started again. */
 const mustRestart = (engine, levels) => engine.several !== true && levels.length > 0;
+/** Whether the engine can make a clean film larger; one from before 2027 can't. */
+const canUpscale = (engine) => engine.setup.needs[UPSCALE] !== undefined;
 
 /**
  * What goes on with the AI, as far as it is why this level waits: another
@@ -136,15 +147,17 @@ const DOWNLOAD = { paused: 'Waiting: the film’s download is paused', error: 'W
  * @param {object | null} engine - the engine's own state (`state.remaster`)
  */
 function statusText(remaster, item, engine) {
-    const { status, reason, percent, soundPercent, missing } = remaster;
+    const { level, status, reason, percent, soundPercent, missing } = remaster;
     switch (status) {
         case 'done': return isPlayable(remaster) ? 'Ready to play' : UNPLAYABLE[item.missing] || 'Can be played once the film is downloaded again';
         case 'paused': return percent > 0 ? `Paused at ${percent}%` : 'Paused';
-        case 'error': return ERRORS[reason] || 'It stopped with an error. Try again, or choose another level.';
+        case 'error':
+            if (level === UPSCALE && reason === 'card') return 'The graphics card doesn’t have enough memory for 4K';
+            return ERRORS[reason] || (level === UPSCALE ? 'It stopped with an error. Try again.' : 'It stopped with an error. Try again, or choose another level.');
         case 'working':
             if (reason === 'sound') return `Cleaning the sound, ${soundPercent || 0}%`;
             if (WORKING[reason]) return WORKING[reason];
-            return `Enhancing, ${percent}%`;
+            return `${level === UPSCALE ? 'Upscaling' : 'Enhancing'}, ${percent}%`;
         default: {
             const setup = setupOf(remaster, engine);
             if (item.status === 'downloading') return `Downloading the film, ${percentOf(item)}%`;
@@ -189,4 +202,4 @@ const progressOf = ({ status, reason, percent, soundPercent, needsAi }, item, en
 const hasWork = ({ status, ready, percent }) => status !== 'done' && !ready && percent > 0;
 const isActive = ({ status }) => ['waiting', 'working'].includes(status);
 
-module.exports = { LEVELS, DEFAULT_LEVEL, levelName, levelsOf, mustRestart, secondsOf, usual, progressOf, isPlayable, playText, asideText, hasWork, estimate, estimateSound, aboutText, unfitText, setupText, setupFailed, statusText, isActive };
+module.exports = { LEVELS, DEFAULT_LEVEL, UPSCALE, upscaledBytes, canUpscale, levelName, levelsOf, mustRestart, secondsOf, usual, progressOf, isPlayable, playText, asideText, hasWork, estimate, estimateSound, aboutText, unfitText, setupText, setupFailed, statusText, isActive };

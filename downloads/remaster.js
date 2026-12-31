@@ -8,6 +8,8 @@
 // pieces with both sounds and the film's subtitles. Before that it can be
 // watched already, as far as it is (growing.js).
 //
+// One level is for clean films: it only makes them larger, up to 4K (UPSCALE).
+//
 // A film can be done at several levels: each is a job and a file of its own,
 // kept with the download it is about (`item.remasters`, in the order asked for):
 //   { level, sound, status, reason, done, total, file, made, size, attempt, work }
@@ -17,7 +19,7 @@ const fsp = require('fs/promises');
 const path = require('path');
 const readline = require('readline');
 const { AiSetup } = require('./aiSetup');
-const { studyFile, probe, StudyError } = require('./study');
+const { studyFile, planUpscale, probe, StudyError } = require('./study');
 const { GrowingFilm, PART_SECONDS, HEAD_MS } = require('./growing');
 const policy = require('./policy');
 
@@ -26,6 +28,11 @@ const policy = require('./policy');
 const LEVELS = { quick: 1.6, standard: 1, best: 0.32, ultra: 0.18 };
 const PART = { quick: 'relay', standard: 'relay', best: 'detail', ultra: 'detail' };
 const DEFAULT_LEVEL = 'standard';
+// A clean film made larger (ai/upscale.py): another thing than all of these, so
+// its speed says nothing about theirs. It is last, and of several what plays first.
+const UPSCALE = 'uhd';
+LEVELS[UPSCALE] = null;
+PART[UPSCALE] = 'upscaler';
 const STATUSES = ['waiting', 'working', 'paused', 'error', 'done'];
 
 // The least card this can be done on, and the oldest driver its libraries take.
@@ -43,6 +50,10 @@ const PASSING = ['hot', 'again', 'running', 'memory'];
 const PASSING_MS = 30 * 60 * 1000;
 // Bytes a second of the finished film, for looking whether it fits. Generous.
 const SIZE_PER_SECOND = { quick: 1300000, standard: 1300000, best: 1900000, ultra: 1900000 };
+SIZE_PER_SECOND[UPSCALE] = 6000000; // with much grain (upscale.py keeps it below that)
+// The picture that and the speeds are counted for.
+const FULL = 1920 * 1080;
+const fullOf = (level) => (level === UPSCALE ? 4 * FULL : FULL);
 // How the sound is cleaned (ai/sound.py): 2 since it is even in volume, too. A
 // film finished with less can have it done again.
 const SOUND_MADE = 2;
@@ -62,7 +73,7 @@ const TEST = {
         'noise=alls=12:allf=t,noise=alls=60:allf=t:enable=\'gt(mod(t,3.5),2.1)\'',
 };
 // How fast Best is depends on how much moves: it is worked out from Ultra, which always does the same.
-const TESTED = ['quick', 'standard', 'ultra'];
+const TESTED = ['quick', 'standard', 'ultra', UPSCALE];
 // Times taken before the AI left frames out (ai/between.py, 2026-12-31) are turned
 // into those of now, until the next film shows them.
 const SPEEDS_MADE = 2;
@@ -91,7 +102,7 @@ class RemasterError extends Error {
     }
 }
 
-const nameOf = (level) => level[0].toUpperCase() + level.slice(1);
+const nameOf = (level) => (level === UPSCALE ? '4K' : level[0].toUpperCase() + level.slice(1));
 const folderFor = (id, level) => `${id}-${level}`;
 const inOrder = (remasters) => Object.keys(LEVELS).flatMap((level) => remasters.filter((remaster) => remaster.level === level));
 
@@ -193,14 +204,14 @@ function unfitReason(card) {
     return parseInt(card.driver, 10) < LEAST_DRIVER ? 'old-driver' : null;
 }
 
-/** Frames a second for one of 1920 x 1080: how long any other takes goes by its size. */
-const fullSizeSpeed = (fps, { width, height }) => fps * width * height / (1920 * 1080);
+/** Frames a second for a full picture (1920 x 1080, or 4K): how long any other takes goes by its size. */
+const fullSizeSpeed = (level, fps, { width, height }) => fps * width * height / fullOf(level);
 
 class Remaster {
     /**
      * @param {object} engine - the download engine: items, `playingNow`, `save`, ...
      * @param {{ dir: string, tools: string, scripts?: string, manifest?: object,
-     *   study?: Function, card?: Function, python?: string, run?: Function,
+     *   study?: Function, plan?: Function, card?: Function, python?: string, run?: Function,
      *   runToEnd?: Function, probe?: Function, keepAwake?: (on: boolean) => void }} options
      *   `dir`: where the AI lives, `tools`: where ffmpeg.exe is, `keepAwake`:
      *   whether the PC may go to sleep by itself. The rest is replaced in tests.
@@ -290,11 +301,13 @@ class Remaster {
         if (!(level in LEVELS)) throw new RemasterError('bad-request');
         if (this.unfit) throw new RemasterError(this.unfit);
         const before = this.of(item, level);
-        if (before && before.status !== 'error') return this.changeSound(item, before, Boolean(sound));
+        // A clean film's sound is as good as its picture.
+        const cleaned = Boolean(sound) && level !== UPSCALE;
+        if (before && before.status !== 'error') return this.changeSound(item, before, cleaned);
         if (before) await this.drop(item, before);
         // Pressed twice: the other one was quicker.
         if (this.of(item, level) !== null) return undefined;
-        item.remasters.push({ level, sound: Boolean(sound), status: 'waiting', reason: null, done: 0, total: 0, file: null, made: null, size: 0, attempt: 0, work: folderFor(item.id, level) });
+        item.remasters.push({ level, sound: cleaned, status: 'waiting', reason: null, done: 0, total: 0, file: null, made: null, size: 0, attempt: 0, work: folderFor(item.id, level) });
         // Asked for by hand: it is not cleaned up by itself after watching.
         item.auto = false;
         this.movedAt = this.engine.now();
@@ -507,7 +520,7 @@ class Remaster {
         if (!job || !job.about || job.joining) return null;
         const { about } = job;
         const table = this.speedTable();
-        const speed = job.fps || (table && table[remaster.level] * 1920 * 1080 / (about.width * about.height));
+        const speed = job.fps || (table && table[remaster.level] * fullOf(remaster.level) / (about.width * about.height));
         if (!(speed > 0)) return null;
         const since = (this.engine.now() - job.stepAt) / 1000;
         let seconds = (Math.max(0, Math.min(about.frames, place / 1000 * about.rate) - remaster.done) + PIECE_MORE) / speed;
@@ -545,21 +558,37 @@ class Remaster {
 
     /** Called by the engine every few seconds, and whenever something changed. */
     tick() {
+        this.stepAside();
         this.goOn();
         this.keepAwake();
         for (const { item, remaster } of [...this.later.values()]) this.clearAway(item, remaster);
         for (const film of this.films.values()) if (film.readers === 0 && this.engine.now() - film.usedAt > LEFT_MS) film.rest();
     }
 
+    // Those that could be worked on now.
+    next() {
+        const now = this.engine.now();
+        return this.all().filter(({ item, remaster }) => item.status === 'done' && !item.missing && remaster.status === 'waiting' &&
+            this.canRun(remaster) && !(remaster.retryAt > now) && !this.isOpen(item, remaster));
+    }
+
+    // Making a clean film larger is for watching it that evening, and done in a
+    // fraction of the time: what may take all night steps aside for it, and goes
+    // on after it. Not what somebody watches meanwhile, or what is all but finished.
+    stepAside() {
+        const { job } = this;
+        if (this.stopped || !job || !job.remaster || job.stopping || job.joining || job.remaster.level === UPSCALE) return;
+        if (this.isWatched(job.item, job.remaster) || !this.next().some(({ remaster }) => remaster.level === UPSCALE)) return;
+        this.stopJob('aside');
+    }
+
     goOn() {
         if (this.stopped || !this.engine.started || this.job || this.testing) return;
-        const now = this.engine.now();
-        // The one that is furthest, then in the order they were asked for.
-        const next = this.all()
-            .filter(({ item, remaster }) => item.status === 'done' && !item.missing && remaster.status === 'waiting' &&
-                this.canRun(remaster) && !(remaster.retryAt > now) && !this.isOpen(item, remaster))
-            .sort((a, b) => b.remaster.done / (b.remaster.total || 1) - a.remaster.done / (a.remaster.total || 1) || a.item.order - b.item.order)[0];
-        if (next) this.run(next.item, next.remaster);
+        // That first, then the one that is furthest, then in the order they were asked for.
+        const large = ({ remaster }) => (remaster.level === UPSCALE ? 1 : 0);
+        const [first] = this.next()
+            .sort((a, b) => large(b) - large(a) || b.remaster.done / (b.remaster.total || 1) - a.remaster.done / (a.remaster.total || 1) || a.item.order - b.item.order);
+        if (first) this.run(first.item, first.remaster);
     }
 
     async stopJobOf(remaster) {
@@ -600,7 +629,7 @@ class Remaster {
             remaster.short = error.short || null;
             return;
         }
-        if (['hdr', 'unreadable', 'card', 'no-card'].includes(code)) return this.set(remaster, 'error', code);
+        if (['hdr', 'sharp', 'unreadable', 'card', 'no-card'].includes(code)) return this.set(remaster, 'error', code);
         remaster.attempt = (remaster.attempt || 0) + 1;
         this.log(`remastering ${this.engine.label(item)} stopped (${code}${error.said ? `: ${error.said.trim().split('\n').pop().slice(0, 200)}` : ''}), try ${remaster.attempt}`);
         if (remaster.attempt >= MOST_CRASHES) return this.set(remaster, 'error', code);
@@ -640,7 +669,7 @@ class Remaster {
                 remaster.done = Math.min(line.at, about.frames);
                 if (line.fps > 0) job.fps = line.fps;
             }).finally(() => beside).finally(() => this.follow(remaster));
-            if (told.fps > 0) await this.learn(remaster.level, fullSizeSpeed(told.fps, about));
+            if (told.fps > 0) await this.learn(remaster.level, fullSizeSpeed(remaster.level, told.fps, about));
         }
         job.joining = true;
         remaster.reason = 'finishing';
@@ -694,7 +723,8 @@ class Remaster {
         this.close(job.remaster);
         await fsp.rm(work, { recursive: true, force: true, maxRetries: 5 });
         await fsp.mkdir(work, { recursive: true });
-        const about = await (this.options.study || studyFile)({ ffmpeg: this.ffmpeg, ffprobe: this.ffprobe, file: source, signal: job.controller.signal });
+        const look = level === UPSCALE ? this.options.plan || planUpscale : this.options.study || studyFile;
+        const about = await look({ ffmpeg: this.ffmpeg, ffprobe: this.ffprobe, file: source, signal: job.controller.signal });
         const written = this.describe({ ...about, part: Math.round(PART_SECONDS * about.rate), same, input: source, level, work });
         await fsp.writeFile(`${file}.part`, JSON.stringify(written));
         await fsp.rename(`${file}.part`, file);
@@ -703,13 +733,13 @@ class Remaster {
 
     describe(about) {
         const weights = Object.fromEntries(['wan', 'flash', 'detail', 'voice'].map((name) => [name, this.setup.model(`${name}.safetensors`)]));
-        return { ...about, ffmpeg: this.ffmpeg, weights };
+        return { ...about, ffmpeg: this.ffmpeg, weights, upscaler: this.setup.model('nvidia') };
     }
 
     // The pieces and the finished film both have to fit for a while.
     async requireSpace({ item, remaster }, about, work) {
         const beside = Math.min(item.size || Infinity, BESIDE_PER_SECOND * about.seconds);
-        const size = SIZE_PER_SECOND[remaster.level] * about.seconds * about.width * about.height / (1920 * 1080) + (remaster.sound ? SOUND_PER_SECOND * about.seconds : 0) + beside;
+        const size = SIZE_PER_SECOND[remaster.level] * about.seconds * about.width * about.height / fullOf(remaster.level) + (remaster.sound ? SOUND_PER_SECOND * about.seconds : 0) + beside;
         const [here, there] = await Promise.all([this.engine.freeSpace(work), this.engine.freeSpace(item.root)]);
         const together = path.parse(work).root.toLowerCase() === path.parse(item.root).root.toLowerCase();
         const floor = 2 * policy.GB;
@@ -863,7 +893,9 @@ class Remaster {
                 this.testing.step++;
                 const folder = path.join(work, level);
                 await fsp.mkdir(folder, { recursive: true });
-                const about = { source: { width: 1920, height: 1080 }, width: 1920, height: 1080, fps: '24', rate: 24, frames: TEST.seconds * 24, matrix: 'bt709', crop: null, need: 0.35, study: null };
+                const size = { width: 1920, height: 1080 };
+                const about = { source: size, ...size, fps: '24', rate: 24, frames: TEST.seconds * 24, matrix: 'bt709', crop: null, need: 0.35, study: null,
+                    ...(level === UPSCALE ? { from: size, width: 3840, height: 2160, need: 0 } : {}) };
                 await fsp.writeFile(path.join(folder, 'job.json'), JSON.stringify(this.describe({ ...about, input, level, work: folder, most: TEST.most })));
                 for (let attempt = 1; attempt <= TEST_TRIES; attempt++) {
                     try {
@@ -893,17 +925,19 @@ class Remaster {
         await fsp.writeFile(this.speedsPath, JSON.stringify({ card: this.card && this.card.name, made: SPEEDS_MADE, levels: this.speeds })).catch(() => { /* known until the next start */ });
     }
 
-    /** Frames a second at each level, for 1920 x 1080; null while nothing is known. */
+    /** Frames a second at each level, for a full picture; null while nothing is known. */
     speedTable() {
-        const known = Object.keys(LEVELS).filter((level) => this.speeds[level] > 0);
-        if (known.length === 0) return null;
+        const redrawn = Object.keys(LEVELS).filter((level) => level !== UPSCALE);
+        const known = redrawn.filter((level) => this.speeds[level] > 0);
+        const larger = this.speeds[UPSCALE] > 0 ? { [UPSCALE]: this.speeds[UPSCALE] } : {};
+        if (known.length === 0) return larger[UPSCALE] ? larger : null;
         const estimated = (level) => {
             // Rather from a level done by the same AI.
             const alike = known.filter((other) => PART[other] === PART[level]);
             const from = alike.length > 0 ? alike : known;
             return Math.round(from.reduce((sum, other) => sum + this.speeds[other] / LEVELS[other], 0) / from.length * LEVELS[level] * 100) / 100;
         };
-        return Object.fromEntries(Object.keys(LEVELS).map((level) => [level, this.speeds[level] > 0 ? this.speeds[level] : estimated(level)]));
+        return { ...Object.fromEntries(redrawn.map((level) => [level, this.speeds[level] > 0 ? this.speeds[level] : estimated(level)])), ...larger };
     }
 
     // ─── What the interface sees ─────────────────────────────────────────
@@ -978,4 +1012,4 @@ async function readJson(file) {
     try { return JSON.parse(await fsp.readFile(file, 'utf8')); } catch { return null; }
 }
 
-module.exports = { Remaster, RemasterError, readRemasters, forOlder, inOrder, nameOf, readCard, unfitReason, LEVELS, DEFAULT_LEVEL };
+module.exports = { Remaster, RemasterError, readRemasters, forOlder, inOrder, nameOf, readCard, unfitReason, LEVELS, DEFAULT_LEVEL, UPSCALE };

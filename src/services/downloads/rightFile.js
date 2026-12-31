@@ -37,8 +37,8 @@ function episodesIn(text) {
     return found;
 }
 
-/** Whether a file's name says it was recorded in a cinema. */
-const fromCinema = (name) => CINEMA.test(plain(name));
+/** Whether a file's name says it was recorded in a cinema. Its own title says nothing: there is a film called "Cam". */
+const fromCinema = (name, title) => CINEMA.test(title ? plain(name).split(plain(title)).join(' ') : plain(name));
 
 /**
  * @param {object} stream - as an add-on gives it

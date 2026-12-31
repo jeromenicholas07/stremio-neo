@@ -7,6 +7,13 @@
    "name": "detail.safetensors",
    "size": 3240547304,
    "with": "convert.py"
+  },
+  {
+   "for": "upscaler",
+   "name": "nvidia/nvvfx/libs/nvngx_vsr.dll",
+   "size": 59122288,
+   "takes": 564121767,
+   "with": "unwrap.py"
   }
  ],
  "files": [
@@ -316,6 +323,14 @@
    "url": "https://huggingface.co/VCLab-PolyU/VOVR/resolve/525d81109ca516d555732b3c3ba673502e7e50b8/release/dit_g02_2k_ema.pt",
    "size": 5824307520,
    "sha256": "99faf81bca34ab6351fcce2a60f1d9b2299bdb7d4638a304e5fdeb35df1636fe"
+  },
+  {
+   "kind": "source",
+   "for": "upscaler",
+   "name": "nvidia_vfx-0.2.1.0-cp312-abi3-win_amd64.whl",
+   "url": "https://pypi.nvidia.com/nvidia-vfx/nvidia_vfx-0.2.1.0-cp312-abi3-win_amd64.whl",
+   "size": 436607092,
+   "sha256": "2170cb0ae71e6bfe8524b7945dd21c6a81dbb3cb9292daa803cda2cb38b2f69d"
   }
  ]
 }

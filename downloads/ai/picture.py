@@ -56,9 +56,14 @@ def fast(x):
 
 
 class Colors:
-    """YUV 4:2:0, 10 bit, as ffmpeg reads and writes it."""
+    """YUV 4:2:0, 10 bit, as ffmpeg reads and writes it.
 
-    def __init__(self, matrix, device):
+    `beside`: each color is taken for that of every second pixel of a line, as films and
+    players have it. Otherwise for what lies between two of them: a quarter to half a pixel
+    off, which no filmed screen shows, but a clean film made larger does."""
+
+    def __init__(self, matrix, device, beside=False):
+        self.beside = beside
         kr, kb = {"bt601": (0.299, 0.114), "bt2020": (0.2627, 0.0593)}.get(matrix, (0.2126, 0.0722))
         kg = 1 - kr - kb
         self.back = torch.tensor([[1, 0, 2 * (1 - kr)], [1, -2 * (1 - kb) * kb / kg, -2 * (1 - kr) * kr / kg], [1, 2 * (1 - kb), 0]], device=device)
@@ -74,7 +79,11 @@ class Colors:
         uv = planes[size:size + 2 * quarter].view(1, 2, height // 2, width // 2).float().sub_(512).div_(896)
         if clean > 0:
             uv = clean_color(uv, F.avg_pool2d(y, 2), clean)
-        uv = F.interpolate(uv, size=(height, width), mode="bilinear", align_corners=False)
+        if self.beside:
+            uv = F.interpolate(uv, size=(height, width // 2), mode="bilinear", align_corners=False)
+            uv = torch.stack([uv, torch.lerp(uv, torch.cat([uv[..., 1:], uv[..., -1:]], -1), 0.5)], -1).flatten(-2)
+        else:
+            uv = F.interpolate(uv, size=(height, width), mode="bilinear", align_corners=False)
         return torch.einsum("cd,bdhw->bchw", self.back, torch.cat([y, uv], 1)).clamp_(0, 1)
 
     def to_p010(self, rgb):
@@ -82,7 +91,12 @@ class Colors:
         yuv = torch.einsum("cd,bdhw->bchw", self.there, rgb)
         # A touch of noise below one step: smooth walls and skies get no bands.
         y = yuv[:, 0:1].mul(876).add_(64).add_(torch.rand_like(yuv[:, 0:1])).floor_().clamp_(64, 940)
-        uv = F.avg_pool2d(yuv[:, 1:], 2).mul_(896).add_(512.5).floor_().clamp_(64, 960)
+        if self.beside:
+            rows = F.avg_pool2d(yuv[:, 1:], (2, 1))
+            uv = rows[..., ::2].mul(2).add_(rows[..., 1::2]).add_(torch.cat([rows[..., :1], rows[..., 1:-1:2]], -1)).div_(4)
+        else:
+            uv = F.avg_pool2d(yuv[:, 1:], 2)
+        uv = uv.mul_(896).add_(512.5).floor_().clamp_(64, 960)
         joined = torch.cat([y.flatten(), uv[0].permute(1, 2, 0).flatten()])
         return joined.mul_(64).sub_(32768).to(torch.int16).bitwise_xor_(-32768)
 

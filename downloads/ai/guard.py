@@ -49,6 +49,8 @@ WAYS = {
     "ultra": DETAILED,
     "sound": [({}, 2.4, 0, 3.4)],
 }
+# Its pictures are finished in 4K: four full ones.
+WAYS["uhd"] = [({}, 1.5, 0.3, 3.6)]
 EASE = 1.0  # GB more must be free for the ways that take more than they have to
 # So many GB past what a way takes Windows refuses more. The figures above are what it
 # comes to, within a tenth: with nothing in hand the AI ended itself every few minutes.

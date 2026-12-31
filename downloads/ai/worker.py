@@ -27,6 +27,7 @@ LEVELS = {  # width the AI starts from (it draws four times that), and the finis
     "standard": (480, 1920),
 }
 DETAILED = ("best", "ultra")  # done by another AI at the picture's own size (redraw.py)
+UPSCALED = "uhd"  # a clean film, only made larger (upscale.py)
 PIECE = 480  # frames in a piece, then at the next cut: this much is lost at most when stopped
 PIECE_MOST = 900
 SCALE = 4  # the AI's picture, in each direction
@@ -43,14 +44,17 @@ class Stopped(Exception):
 
 
 class Film:
-    """Reads the film: frames of yuv420p10le, cropped, at the size the copy is looked at in."""
+    """Reads the film: frames of yuv420p10le, cropped, at the size the copy is looked at in,
+    or the clean film is made larger from."""
 
     def __init__(self, job, first):
-        self.height, self.width = job["height"], job["width"]
+        size = job.get("from", job)
+        self.height, self.width = size["height"], size["width"]
         self.bytes = self.height * self.width * 3
         crop = job.get("crop")
         soft = [round(v * job["need"], 2) for v in (1.2, 1, 5, 5)]
-        filters = [f"fps={job['fps']}"]
+        filters = ["bwdif=mode=send_frame:deint=interlaced"] if job.get("interlaced") else []
+        filters.append(f"fps={job['fps']}")
         if crop:
             filters.append("crop={w}:{h}:{x}:{y}".format(**crop))
         filters += [f"scale={self.width}:{self.height}:flags=area" if (crop["w"] if crop else job["source"]["width"]) > self.width else f"scale={self.width}:{self.height}:flags=bicubic", "format=yuv420p10le"]
@@ -108,9 +112,11 @@ class Piece:
         # Watched while it is made, a film consists of parts (growing.js): each
         # begins with a frame that can be shown without those before it.
         alone = ["-force_key_frames", f"expr:not(mod(n+{first},{job['part']}))", "-forced-idr", "1"] if job.get("part") else []
+        # Grain is what fills a file: no more of it than a disc has.
+        limit = ["-maxrate", "48M", "-bufsize", "96M"] if job["level"] == UPSCALED else []
         self.process = subprocess.Popen(
             [job["ffmpeg"], "-nostdin", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "p010le", "-s", f"{width}x{height}", "-r", str(job["fps"]), "-i", "-",
-             "-an", "-c:v", "hevc_nvenc", "-preset", "p5", "-profile:v", "main10", "-rc", "vbr", "-cq", str(job.get("quality", 23)), "-b:v", "0", "-spatial-aq", "1", "-bf", "0", *alone,
+             "-an", "-c:v", "hevc_nvenc", "-preset", "p5", "-profile:v", "main10", "-rc", "vbr", "-cq", str(job.get("quality", 23)), "-b:v", "0", *limit, "-spatial-aq", "1", "-bf", "0", *alone,
              "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-f", "matroska", self.path + ".part"],
             stdin=subprocess.PIPE, creationflags=NO_WINDOW)
 
@@ -372,6 +378,43 @@ class Remaster:
             card=round(torch.cuda.max_memory_allocated() / 2**30, 2))
 
 
+class Upscaled(Remaster):
+    """A clean film made larger. Every frame by itself, and nothing else is done to it: what
+    a filmed screen needs would only take from it."""
+
+    def __init__(self, job):
+        import torch
+
+        import picture
+        from upscale import Upscaler
+
+        self.torch, self.job = torch, job
+        card_limit()
+        self.colors = picture.Colors(job.get("matrix", "bt709"), "cuda", beside=True)
+        self.size = (job["height"], job["width"])
+        self.larger = Upscaler(job["upscaler"], *self.size)
+        self.level = self
+        self.film = None
+
+    def shots(self):
+        """Cuts don't matter here: a piece of the film after the other."""
+        self.waiting = self.film.next()
+        while self.waiting is not None:
+            yield self.frames_of_piece()
+
+    def frames_of_piece(self):
+        for _ in range(PIECE):
+            if self.waiting is None:
+                return
+            yield self.waiting
+            self.waiting = self.film.next()
+
+    def shot(self, frames):
+        for data in frames:
+            planes = self.torch.frombuffer(data, dtype=self.torch.int16).to("cuda")
+            yield self.larger(self.colors.to_rgb(planes, self.film.height, self.film.width))
+
+
 class Relayed:
     """Quick, Standard and High: RelayVSR (model.py), from a smaller picture."""
 
@@ -540,7 +583,7 @@ def main():
 
             Sound(job, say).run()
         else:
-            Remaster(job).run(job.get("most"))
+            (Upscaled if job["level"] == UPSCALED else Remaster)(job).run(job.get("most"))
         say(done=True)
         return 0
     except Exception as error:

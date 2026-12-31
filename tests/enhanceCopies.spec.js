@@ -2,12 +2,42 @@
 const mockStorage = new Map();
 global.localStorage = { getItem: (k) => (mockStorage.has(k) ? mockStorage.get(k) : null), setItem: (k, v) => mockStorage.set(k, String(v)), removeItem: (k) => mockStorage.delete(k) };
 
-const { copiesOf, describeCopy, keyOf, isHdr } = require('../src/services/remaster/copies');
+const { copiesOf, copiesFor, taskOf, taskOfFile, describeCopy, keyOf, isHdr, REDRAW, LARGER } = require('../src/services/remaster/copies');
 const { getGlobalAutoPickSettings } = require('../src/common/autoPick');
 
 const GB = 1024 ** 3;
 const copy = (filename, more = {}) => ({ name: '[RD+] Torrentio\n1080p', description: filename, url: `https://debrid.example/${filename}`, behaviorHints: { filename, videoSize: 3 * GB }, ...more });
 const names = (streams) => copiesOf(streams, getGlobalAutoPickSettings()).map((stream) => stream.behaviorHints.filename);
+
+describe('what suits a film', () => {
+    const [cam, web] = [copy('Film.2026.1080p.HDCAM.mkv'), copy('Film.2026.1080p.WEB.mkv')];
+
+    it('a cam is redrawn, a clean one made larger', () => {
+        expect(taskOf([web, cam], 'Film')).toBe(LARGER);
+        expect(taskOf([cam, web], 'Film')).toBe(REDRAW);
+        expect(taskOf([], 'Film')).toBe(REDRAW);
+        expect(taskOf([copy('Cam.2018.1080p.WEB.mkv')], 'Cam')).toBe(LARGER);
+    });
+
+    it('where nearly all are cams, a clean one is hardly what it says', () => {
+        expect(taskOf([web, cam, copy('Film.2026.TELESYNC.mkv')], 'Film')).toBe(REDRAW);
+    });
+
+    it('one that is here goes on with what was begun', () => {
+        expect(taskOfFile('Film.2026.HDTS.x264.mkv', [], 'Film')).toBe(REDRAW);
+        expect(taskOfFile('Film.1080p.BluRay.mkv', [], 'Film')).toBe(LARGER);
+        // The kind of file, not where it was filmed.
+        expect(taskOfFile('Film.1080p.HDTV.ts', [], 'Film')).toBe(LARGER);
+        expect(taskOfFile('Film.1080p.BluRay.mkv', [{ level: 'best' }], 'Film')).toBe(REDRAW);
+        expect(taskOfFile('Film.2026.HDTS.x264.mkv', [{ level: 'uhd' }, { level: 'best' }], 'Film')).toBe(LARGER);
+    });
+
+    it('what is 4K already is not made larger, and cams come last', () => {
+        const large = copy('Film.2160p.WEB.mkv', { name: 'x\n4k' });
+        expect(copiesFor(LARGER, [large, cam, web], 'Film')).toEqual([web, cam]);
+        expect(copiesFor(REDRAW, [large, cam, web], 'Film')).toEqual([large, cam, web]);
+    });
+});
 
 describe('the copies to choose from', () => {
     it('are never HDR, but HDRip is not HDR', () => {

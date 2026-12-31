@@ -3,6 +3,9 @@
 
 const { MIN_BYTES, isDownloadable, rankStreams, streamKey, sizeOf } = require('../downloads/streams');
 const { formatBytes } = require('../downloads/format');
+const { fromCinema } = require('../downloads/rightFile');
+const { detectQuality } = require('../../common/autoPick');
+const { UPSCALE } = require('./text');
 
 // Not "HDRip", which is an ordinary picture and often a poor one.
 const HDR = /\bhdr(?:10\+?)?\b|\bdolby\s*vision\b|\bdv\b/i;
@@ -33,4 +36,36 @@ function describeCopy(stream) {
     return { file: file || from || 'Copy', size, from: [from, size !== null ? formatBytes(size) : null].filter(Boolean).join(', ') };
 }
 
-module.exports = { copiesOf, describeCopy, keyOf: streamKey, isHdr };
+// ─── What suits it ───────────────────────────────────────────────────────
+
+// Two things can be done with a film: a poor copy is redrawn, a clean one made
+// larger. Which it is to be is a guess until the person says so.
+const REDRAW = 'redraw';
+const LARGER = 'larger';
+
+const textOf = (stream) => `${stream.name || ''} ${stream.description || stream.title || ''} ${((stream.behaviorHints || {}).filename || '').replace(/\.[a-z0-9]{2,4}$/i, '')}`;
+const isCam = (stream, title) => fromCinema(textOf(stream), title);
+const is4k = (stream) => detectQuality(stream).startsWith('4k');
+
+/** What suits a film that isn't here yet. Where most copies are from a cinema there is hardly a clean one, whatever the others are called. */
+function taskOf(copies, title) {
+    if (copies.length === 0) return REDRAW;
+    const cams = copies.filter((stream) => isCam(stream, title));
+    return cams.includes(copies[0]) || cams.length * 2 > copies.length ? REDRAW : LARGER;
+}
+
+/** What suits one that is here. */
+function taskOfFile(file, levels, title) {
+    if (levels.length > 0) return levels.some(({ level }) => level === UPSCALE) ? LARGER : REDRAW;
+    return isCam({ behaviorHints: { filename: file } }, title) ? REDRAW : LARGER;
+}
+
+/** The copies to do it with. To be made larger a copy must not be 4K already, and what was filmed in a cinema comes last. */
+function copiesFor(task, copies, title) {
+    if (task !== LARGER) return copies;
+    const small = copies.filter((stream) => !is4k(stream));
+    const cams = small.filter((stream) => isCam(stream, title));
+    return small.filter((stream) => !cams.includes(stream)).concat(cams);
+}
+
+module.exports = { copiesOf, describeCopy, keyOf: streamKey, isHdr, is4k, taskOf, taskOfFile, copiesFor, REDRAW, LARGER };

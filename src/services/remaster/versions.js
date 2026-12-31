@@ -39,8 +39,8 @@ const addressOf = ([own, ...others]) => ['edl://!no_chapters;!no_clip', quoted(o
     // The codec is only there to be told before the file is opened.
     .concat(others.flatMap(({ url }) => ['!new_stream;!no_chapters;!no_clip;!delay_open,media_type=video,codec=h264', quoted(url)])).join(';');
 
-/** In the order they are offered in: the film as downloaded, then from quick to ultra. */
-const inOrder = (versions) => ['original', 'quick', 'standard', 'best', 'ultra'].flatMap((id) => versions.filter((version) => version.id === id));
+/** In the order they are offered in: the film as downloaded, from quick to ultra, then in 4K. */
+const inOrder = (versions) => ['original', 'quick', 'standard', 'best', 'ultra', 'uhd'].flatMap((id) => versions.filter((version) => version.id === id));
 
 const fullName = ({ id, name }) => (id === 'original' ? name : `Enhanced, ${name}`);
 

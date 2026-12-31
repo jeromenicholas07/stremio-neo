@@ -15,7 +15,7 @@ const EnhanceButton = ({ className, open, onToggle }) => {
     return (
         <Button
             className={classnames(className, styles['enhance-button'], { [styles['open']]: open })}
-            title={open ? 'Close AI Enhance' : 'Have an AI redraw a poor copy in finer detail'}
+            title={open ? 'Close AI Enhance' : 'Have an AI redraw a poor copy, or make a clean film 4K'}
             aria-expanded={open}
             onClick={onToggle}
         >

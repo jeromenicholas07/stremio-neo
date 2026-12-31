@@ -938,6 +938,7 @@ const StreamsList = ({ className, video, type, metaId, videoId, metaName, releas
                         <EnhanceCard
                             type={type}
                             videoId={videoId}
+                            name={metaName}
                             seconds={secondsOf(runtime)}
                             streams={allReadyStreams}
                             searching={countLoadingAddons > 0}

@@ -7,10 +7,13 @@ const EnhanceForm = require('stremio/components/EnhanceForm');
 const ModalDialog = require('stremio/components/ModalDialog');
 const { episodeLabel } = require('stremio/services/downloads');
 const { useRemasterActions, levelsOf } = require('stremio/services/remaster');
+const { taskOfFile } = require('stremio/services/remaster/copies');
 const styles = require('./styles');
 
 const EnhanceDialog = ({ item, engine, onClose }) => {
     const { start } = useRemasterActions();
+    const file = item.sourceName || item.stream.filename || item.fileName;
+    const [task, setTask] = React.useState(() => taskOfFile(file, levelsOf(item), item.name));
     const onStart = async (level, sound) => {
         if (!await start(item.id, level, sound)) return false;
         onClose();
@@ -24,7 +27,9 @@ const EnhanceDialog = ({ item, engine, onClose }) => {
                     seconds={null}
                     engine={engine}
                     levels={levelsOf(item)}
-                    copy={{ file: item.sourceName || item.stream.filename || item.fileName, size: item.size, from: null, here: true }}
+                    task={task}
+                    onTask={setTask}
+                    copy={{ file, size: item.size, from: null, here: true }}
                     copies={null}
                     onStart={onStart}
                 />

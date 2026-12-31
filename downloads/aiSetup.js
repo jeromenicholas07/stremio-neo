@@ -2,10 +2,11 @@
 // files (ai/setup.json: fixed addresses, sizes and checksums), checks every one
 // and puts them where the worker finds them. Everything can stop and go on.
 //
-// What every level needs is the base; each of the two AIs for the picture is a
-// part of its own (`for` in the list), fetched when a level first needs it. A
-// file of the kind "source" is not used as it is: ai/convert.py makes one lean
-// file out of a part's sources (`made` in the list).
+// What every level needs is the base; each of the AIs for the picture is a part
+// of its own (`for` in the list), fetched when a level first needs it. A file of
+// the kind "source" is not used as it is: ai/convert.py makes one lean file out
+// of a part's sources, ai/unwrap.py unpacks NVIDIA's (`made` in the list: the
+// file that shows it is there, and what all of it `takes`).
 
 const crypto = require('crypto');
 const { setMaxListeners } = require('events');
@@ -93,7 +94,7 @@ class AiSetup {
 
     /** What is here of it takes this much of the disk. */
     takes() {
-        const placed = (part) => this.filesOf(part).filter(({ kind }) => kind === 'model').concat(this.madeFor(part)).reduce((sum, { size }) => sum + size, 0);
+        const placed = (part) => this.filesOf(part).filter(({ kind }) => kind === 'model').concat(this.madeFor(part)).reduce((sum, { size, takes = size }) => sum + takes, 0);
         const { unpacked = 0 } = this.options.manifest;
         return Array.from(this.have).reduce((sum, part) => sum + placed(part) + (part === BASE ? unpacked : 0), 0) + (this.work === null && !this.have.has(BASE) ? this.received : 0);
     }

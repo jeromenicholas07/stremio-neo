@@ -1,7 +1,8 @@
 // What kind of copy a downloaded film is, before the AI starts on it: its colors
 // (grade.js), how soft it is and where the cinema's screen sits in it (look.js),
 // from samples across the whole film. Also what the worker needs to know about
-// the video itself: its rate, its size, its black bars.
+// the video itself: its rate, its size, its black bars. A clean film that is only
+// made larger needs no more than the last (`planUpscale`).
 
 const { spawn } = require('child_process');
 const fsp = require('fs/promises');
@@ -31,6 +32,14 @@ const PIXELS = 1920 * 1080;
 // 50 or 60 pictures a second in such a copy are the film's own, shown twice
 // or more, and would only take twice as long.
 const MOST_RATE = 31;
+// A clean film has what it says it has.
+const MOST_RATE_CLEAN = 61;
+// What a clean film is made larger to: 4K, but no more than four times itself,
+// and nothing that is nearly there.
+const LARGE = { width: 3840, height: 2160 };
+const MOST_LARGER = 4;
+const LEAST_LARGER = 1.4;
+const INTERLACED = /^(tt|bb|tb|bt)$/;
 
 class StudyError extends Error {
     constructor(code) {
@@ -82,7 +91,7 @@ const ratio = (text) => {
 async function probe({ ffprobe, file, signal }) {
     const text = await run(ffprobe, [
         '-v', 'error', '-select_streams', 'v:0', '-show_entries',
-        'stream=codec_name,width,height,avg_frame_rate,r_frame_rate,color_space,color_transfer,start_time,duration:stream_disposition=attached_pic:format=duration,start_time',
+        'stream=codec_name,width,height,sample_aspect_ratio,field_order,avg_frame_rate,r_frame_rate,color_space,color_transfer,start_time,duration:stream_disposition=attached_pic:format=duration,start_time',
         '-of', 'json', file,
     ], { signal, timeoutMs: PROBE_MS, maxBytes: 1024 * 1024 });
     let info;
@@ -95,11 +104,11 @@ async function probe({ ffprobe, file, signal }) {
 }
 
 /** The rate to work at, as ffmpeg writes it, and as a number. */
-function rateOf({ avg_frame_rate: average, r_frame_rate: base }) {
+function rateOf({ avg_frame_rate: average, r_frame_rate: base }, most = MOST_RATE) {
     const known = ratio(average) !== null ? average : base;
     let value = ratio(known) || 24;
     let [over, under = 1] = (ratio(known) ? known : '24').split('/').map(Number);
-    while (value > MOST_RATE) {
+    while (value > most) {
         value /= 2;
         under *= 2;
     }
@@ -222,6 +231,10 @@ function cropOf(wholes, { width, height }) {
     return crop.w >= 160 && crop.h >= 90 ? crop : null;
 }
 
+const matrixOf = ({ color_space: space, width, height }) => (space === 'bt2020nc' ? 'bt2020'
+    : /470|601|170m|fcc/.test(space || '') || (!/bt709/.test(space || '') && width < 1280 && height < 720) ? 'bt601' : 'bt709');
+const isHdr = ({ color_transfer: transfer }) => /smpte2084|arib-std-b67/.test(transfer || '');
+
 /** The size the picture is worked on in: 1920 wide, less where it is tall. */
 function sizeFor(aspect) {
     const width = 16 * Math.round(Math.min(WIDTH, Math.sqrt(PIXELS * aspect)) / 16);
@@ -236,7 +249,7 @@ function sizeFor(aspect) {
  */
 async function studyFile({ ffmpeg, ffprobe, file, signal, onProgress = () => { /* nobody looks */ } }) {
     const video = await probe({ ffprobe, file, signal });
-    if (/smpte2084|arib-std-b67/.test(video.color_transfer || '')) throw new StudyError('hdr');
+    if (isHdr(video)) throw new StudyError('hdr');
     const { width, height, seconds } = video;
     const pictures = await picturesOf({ ffmpeg, file, width, height, seconds, signal, onProgress });
     if (pictures.length < SAMPLES / 3) throw new StudyError('unreadable');
@@ -257,7 +270,7 @@ async function studyFile({ ffmpeg, ffprobe, file, signal, onProgress = () => { /
         seconds, fps, rate,
         frames: Math.round(seconds * rate),
         late: video.late,
-        matrix: video.color_space === 'bt2020nc' ? 'bt2020' : /470|601|170m|fcc/.test(video.color_space || '') || (!/bt709/.test(video.color_space || '') && width < 1280 && height < 720) ? 'bt601' : 'bt709',
+        matrix: matrixOf(video),
         crop,
         ...sizeFor(look.screen ? look.screen.aspect : shown.width / shown.height),
         need: SOFTEN * look.need,
@@ -265,4 +278,40 @@ async function studyFile({ ffmpeg, ffprobe, file, signal, onProgress = () => { /
     };
 }
 
-module.exports = { studyFile, probe, rateOf, cropOf, sizeFor, StudyError };
+/**
+ * The size a clean film is taken in (`from`, with square pixels) and made to;
+ * null when it is as good as 4K already.
+ */
+function largerSize({ width, height, sample_aspect_ratio: shape }) {
+    const even = (value) => 2 * Math.round(value / 2);
+    const pixel = ratio(String(shape || '').replace(':', '/')) || 1;
+    // Never narrower than it is: pixels that stand tall are spread upwards.
+    const from = pixel >= 1 ? { width: even(width * pixel), height: even(height) } : { width: even(width), height: even(height / pixel) };
+    const times = Math.min(MOST_LARGER, LARGE.width / from.width, LARGE.height / from.height);
+    return times < LEAST_LARGER ? null : { from, width: even(from.width * times), height: even(from.height * times) };
+}
+
+/**
+ * What the worker's job says about a clean film that is made larger. Nothing is
+ * cut off or corrected: bars, colors and light stay what they are.
+ * Fails with a StudyError: 'unreadable', 'hdr', 'sharp' or 'stopped'.
+ */
+async function planUpscale({ ffprobe, file, signal }) {
+    const video = await probe({ ffprobe, file, signal });
+    if (isHdr(video)) throw new StudyError('hdr');
+    const size = largerSize(video);
+    if (size === null) throw new StudyError('sharp');
+    const { fps, rate } = rateOf(video, MOST_RATE_CLEAN);
+    return {
+        source: { width: video.width, height: video.height },
+        seconds: video.seconds, fps, rate,
+        frames: Math.round(video.seconds * rate),
+        late: video.late,
+        matrix: matrixOf(video),
+        interlaced: INTERLACED.test(video.field_order || ''),
+        crop: null, need: 0, study: null,
+        ...size,
+    };
+}
+
+module.exports = { studyFile, planUpscale, largerSize, probe, rateOf, cropOf, sizeFor, StudyError };

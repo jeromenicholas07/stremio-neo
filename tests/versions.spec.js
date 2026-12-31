@@ -17,6 +17,11 @@ describe('the versions of what plays', () => {
         expect(inOrder(versionsOf(film, enhanced('standard'))).map(fullName)).toEqual(['Original', 'Enhanced, Quick', 'Enhanced, Standard']);
     });
 
+    test('the one in 4K is offered last', () => {
+        const film = item([level('uhd'), level('best')]);
+        expect(inOrder(versionsOf(film, enhanced('uhd'))).map(fullName)).toEqual(['Original', 'Enhanced, Best', 'Enhanced, 4K']);
+    });
+
     test('one that is still being made can be compared, but not gone to from another', () => {
         const film = { ...item([level('quick')]), remasters: [level('quick'), level('best', { status: 'working', ready: false, play: making })] };
         expect(versionsOf(film, making).map(({ id }) => id)).toEqual(['best', 'original', 'quick']);

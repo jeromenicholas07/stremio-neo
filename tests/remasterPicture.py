@@ -105,6 +105,38 @@ class White(unittest.TestCase):
         self.assertLess(float(out[380]), 0.95)
 
 
+class WhereTheColorsStand(unittest.TestCase):
+    """A clean film made larger: its colors must not slide off what they belong to."""
+
+    def planes(self, across):
+        """A frame whose colors run evenly from left to right, as a film has them."""
+        height, width = 32, 64
+        y = torch.full((height, width), 500.0)
+        u = across(torch.arange(0, width, 2).float()).expand(height // 2, -1)
+        return torch.cat([y.flatten(), u.flatten(), torch.full((height // 2 * (width // 2),), 512.0)]).to(torch.int16), height, width
+
+    def test_every_pixel_gets_the_color_of_its_place(self):
+        run = lambda x: 412 + 4 * x
+        planes, height, width = self.planes(run)
+        colors = picture.Colors("bt709", "cpu", beside=True)
+        rgb = colors.to_rgb(planes, height, width)
+        blue = torch.einsum("cd,bdhw->bchw", colors.there, rgb)[0, 1] * 896 + 512
+        there = run(torch.arange(width).float())
+        self.assertLess(float((blue[:, :-2] - there[:-2]).abs().max()), 0.6)
+        # As the others take it, it is off by a quarter of a pixel or more.
+        plain = picture.Colors("bt709", "cpu")
+        off = torch.einsum("cd,bdhw->bchw", plain.there, plain.to_rgb(planes, height, width))[0, 1] * 896 + 512
+        self.assertGreater(float((off[:, 2:-2] - there[2:-2]).abs().min()), 0.9)
+
+    def test_there_and_back_nothing_moves(self):
+        planes, height, width = self.planes(lambda x: 412 + 4 * x)
+        colors = picture.Colors("bt709", "cpu", beside=True)
+        back = colors.to_p010(colors.to_rgb(planes, height, width))
+        back = back.bitwise_xor(torch.tensor(-32768, dtype=torch.int16)).float().add(32768).div(64)
+        u = back[height * width:].view(height // 2, width // 2, 2)[..., 0]
+        self.assertLess(float((u - planes[height * width:height * width + u.numel()].view_as(u))[:, 1:-1].abs().max()), 1.01)
+
+
 class AfterTheAi(unittest.TestCase):
     def test_black_is_the_copys(self):
         copy = stage(640, 1440)

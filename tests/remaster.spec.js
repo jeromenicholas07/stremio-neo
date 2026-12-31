@@ -7,14 +7,14 @@ const { Engine } = require('../downloads/engine');
 const { createServer } = require('../downloads/server');
 const { readRemasters, readCard, unfitReason } = require('../downloads/remaster');
 const { AiSetup } = require('../downloads/aiSetup');
-const { rateOf, sizeFor, cropOf } = require('../downloads/study');
+const { rateOf, sizeFor, cropOf, largerSize } = require('../downloads/study');
 const { usedBytes, GB } = require('../downloads/policy');
 const text = require('../src/services/remaster/text');
 
 jest.setTimeout(30000);
 
 const CARD = { name: 'NVIDIA GeForce RTX 5070 Ti', memory: 16, driver: '621.47' };
-const MANIFEST = { version: 'test', files: [{ kind: 'model', for: 'relay', name: 'wan.safetensors', size: 3 }, { kind: 'model', for: 'detail', name: 'detail.safetensors', size: 3 }] };
+const MANIFEST = { version: 'test', files: [{ kind: 'model', for: 'relay', name: 'wan.safetensors', size: 3 }, { kind: 'model', for: 'detail', name: 'detail.safetensors', size: 3 }, { kind: 'model', for: 'upscaler', name: 'upscaler', size: 3 }] };
 const ABOUT = { seconds: 100, rate: 24, fps: '24', frames: 2400, late: 0, width: 1920, height: 800, study: null };
 const ID = '0123456789abcdef';
 
@@ -419,7 +419,7 @@ describe('a remaster', () => {
             engine.remaster.setup.have.add(part);
             return Promise.resolve();
         };
-        expect(engine.state().remaster.setup.needs).toEqual({ quick: 0, standard: 0, best: 3, ultra: 3 });
+        expect(engine.state().remaster.setup.needs).toEqual({ quick: 0, standard: 0, best: 3, ultra: 3, uhd: 3 });
         await engine.remaster.request(engine.find(ID), 'standard');
         await until(() => now(engine).status === 'done', 'done');
         expect(started).toEqual([]);
@@ -779,6 +779,80 @@ describe('a remaster', () => {
         });
     });
 
+    describe('of a clean film, which is only made larger', () => {
+        const LARGE = { ...ABOUT, width: 3840, height: 1600, from: { width: 1920, height: 800 }, need: 0 };
+        const large = { remaster: { study: async () => { throw new Error('looked at as a cam'); }, plan: async () => LARGE }, installed: ['relay', 'detail', 'upscaler'] };
+        const levelOf = (jobFile) => JSON.parse(fs.readFileSync(jobFile, 'utf8')).level;
+
+        test('is looked at in its own way, keeps its sound, and is called 4K', async () => {
+            const jobs = [];
+            const joined = [];
+            const engine = await makeEngine({ ...large, joined, guard: (jobFile, ...rest) => { jobs.push(JSON.parse(fs.readFileSync(jobFile, 'utf8'))); return finishes(jobFile, ...rest); } });
+            await engine.remaster.request(engine.find(ID), 'uhd', true);
+            await until(() => now(engine).status === 'done', 'done');
+            expect(jobs).toHaveLength(1);
+            expect(jobs[0]).toMatchObject({ level: 'uhd', width: 3840, height: 1600, from: { width: 1920, height: 800 }, need: 0, study: null, upscaler: path.join(dir, 'ai', 'models', 'nvidia') });
+            expect(now(engine)).toMatchObject({ level: 'uhd', sound: false, ready: true });
+            expect(joined[0]).not.toContain('sound.mka');
+            expect(fs.existsSync(made('4K'))).toBe(true);
+            // Asked for again, there is nothing to do.
+            await engine.remaster.request(engine.find(ID), 'uhd', true);
+            expect(now(engine).status).toBe('done');
+        });
+
+        test('what takes all night steps aside for it, and goes on after it', async () => {
+            const seen = [];
+            let end = null;
+            const engine = await makeEngine({ ...large, remaster: { ...large.remaster, study: async () => ABOUT }, guard: (jobFile, ...rest) => {
+                seen.push(levelOf(jobFile));
+                return levelOf(jobFile) === 'uhd' ? new Promise((resolve) => { end = () => resolve(finishes(jobFile, ...rest)); }) : untilStopped([])(jobFile, ...rest);
+            } });
+            await engine.remaster.request(engine.find(ID), 'best');
+            await until(() => now(engine, 'best').percent === 25, 'a quarter');
+            await engine.remaster.request(engine.find(ID), 'uhd');
+            await until(() => end !== null, 'its turn');
+            expect(now(engine, 'best')).toMatchObject({ status: 'waiting', percent: 25 });
+            engine.tick();
+            end();
+            await until(() => now(engine, 'uhd').status === 'done' && seen.length === 3, 'goes on');
+            expect(seen).toEqual(['best', 'uhd', 'best']);
+        });
+
+        test('but not while somebody watches that, and not for one that can’t begin', async () => {
+            const seen = [];
+            const engine = await makeEngine({ ...large, remaster: { ...large.remaster, study: async () => ABOUT }, guard: (jobFile, ...rest) => { seen.push(levelOf(jobFile)); return untilStopped([])(jobFile, ...rest); } });
+            await engine.remaster.request(engine.find(ID), 'best');
+            await until(() => now(engine, 'best').percent === 25, 'a quarter');
+            engine.remaster.isWatched = () => true;
+            await engine.remaster.request(engine.find(ID), 'uhd');
+            engine.tick();
+            expect(now(engine, 'best').status).toBe('working');
+            engine.remaster.isWatched = () => false;
+            engine.remaster.set(engine.find(ID).remasters.find(({ level }) => level === 'uhd'), 'waiting', 'memory', engine.now() + 60000);
+            engine.tick();
+            expect(now(engine, 'best').status).toBe('working');
+            expect(seen).toEqual(['best']);
+        });
+
+        test('how long it takes has nothing to do with the others', async () => {
+            const engine = await makeEngine();
+            expect(engine.state().remaster.speeds).toBe(null);
+            engine.remaster.speeds = { uhd: 30 };
+            expect(engine.state().remaster.speeds).toEqual({ uhd: 30 });
+            engine.remaster.speeds = { standard: 20 };
+            expect(engine.state().remaster.speeds.uhd).toBeUndefined();
+            expect(engine.state().remaster.speeds.best).toBeGreaterThan(0);
+        });
+
+        test('one that is 4K already says so and is not tried again', async () => {
+            const { StudyError } = require('../downloads/study');
+            const engine = await makeEngine({ ...large, remaster: { plan: async () => { throw new StudyError('sharp'); } }, guard: finishes });
+            await engine.remaster.request(engine.find(ID), 'uhd');
+            await until(() => now(engine).status === 'error', 'said so');
+            expect(text.statusText(now(engine), { status: 'done' }, null)).toBe('This copy is as good as 4K already');
+        });
+    });
+
     describe('begun by a Neo that knew one level a film', () => {
         // As it was saved: one `remaster`, and its work in a folder named after the film alone.
         const saved = { level: 'standard', sound: true, status: 'waiting', reason: 'busy', done: 1200, total: 2400, file: null, made: null, size: 0, attempt: 0, retryAt: null, short: null };
@@ -1081,9 +1155,11 @@ describe('the setup', () => {
         expect(listed.filter(({ kind }) => kind === 'model').map(({ name }) => name).sort()).toEqual(['flash.safetensors', 'voice.safetensors', 'wan.safetensors']);
         // What convert.py looks for is what is fetched for it.
         const sources = Array.from(fs.readFileSync(path.join(__dirname, '../downloads/ai/convert.py'), 'utf8').matchAll(/"(\w+\.pth?)"/g), ([, name]) => name);
-        expect(listed.filter(({ kind }) => kind === 'source').map(({ name }) => name).sort()).toEqual(sources.sort());
+        expect(listed.filter(({ kind, for: part }) => kind === 'source' && part === 'detail').map(({ name }) => name).sort()).toEqual(sources.sort());
+        // NVIDIA's comes from NVIDIA, and unwrap.py looks for it under that name.
+        expect(listed.filter(({ for: part }) => part === 'upscaler').map(({ kind, name, url }) => [kind, url.startsWith(`https://pypi.nvidia.com/nvidia-vfx/${name}`)])).toEqual([['source', true]]);
         listed.forEach(({ url, size, sha256 }) => {
-            expect(url).toMatch(/^https:\/\/(www\.python\.org|download\.pytorch\.org|download-r2\.pytorch\.org|files\.pythonhosted\.org|huggingface\.co|dl\.fbaipublicfiles\.com)\//);
+            expect(url).toMatch(/^https:\/\/(www\.python\.org|download\.pytorch\.org|download-r2\.pytorch\.org|files\.pythonhosted\.org|pypi\.nvidia\.com|huggingface\.co|dl\.fbaipublicfiles\.com)\//);
             expect(size).toBeGreaterThan(0);
             expect(sha256).toMatch(/^[0-9a-f]{64}$/);
         });
@@ -1133,6 +1209,21 @@ describe('a film before the AI sees it', () => {
         expect(width / height).toBeCloseTo(4 / 3, 2);
     });
 
+    test('a clean one is made larger to 4K, whatever its size and the shape of its pixels', () => {
+        const to = (width, height, shape) => { const size = largerSize({ width, height, sample_aspect_ratio: shape }); return size && [size.from.width, size.from.height, size.width, size.height]; };
+        expect(to(1920, 1080, '1:1')).toEqual([1920, 1080, 3840, 2160]);
+        expect(to(1920, 800)).toEqual([1920, 800, 3840, 1600]);
+        expect(to(1280, 720, '0:1')).toEqual([1280, 720, 3840, 2160]);
+        expect(to(1440, 1080, '4:3')).toEqual([1920, 1080, 3840, 2160]);
+        // A DVD: at most four times as large.
+        expect(to(720, 576, '64:45')).toEqual([1024, 576, 3840, 2160]);
+        expect(to(720, 480, '8:9')).toEqual([720, 540, 2880, 2160]);
+        expect(to(640, 272)).toEqual([640, 272, 2560, 1088]);
+        expect(to(3840, 1600)).toBe(null);
+        expect(to(3200, 1800)).toBe(null);
+        expect(rateOf({ avg_frame_rate: '50/1' }, 61)).toEqual({ fps: '50', rate: 50 });
+    });
+
     test('grey bars are cut off, as a camera makes them', () => {
         const wholes = Array.from({ length: 10 }, (_, i) => picture(scene(i)));
         const crop = cropOf(wholes, { width: 1920, height: 1080 });
@@ -1171,6 +1262,17 @@ describe('in words', () => {
         // Before anything is known of this PC there are still numbers.
         expect(text.estimate('standard', { seconds: null, type: 'series' }, null)).toBeGreaterThan(3600);
         expect(text.aboutText(text.estimateSound(film, null))).toBe('about 8 min');
+    });
+
+    test('4K has a time once this PC has tried it, and a name of its own', () => {
+        const film = { seconds: 7200, type: 'movie' };
+        expect(text.estimate('uhd', film, null)).toBe(null);
+        expect(text.estimate('uhd', film, { standard: 14 })).toBe(null);
+        expect(text.estimate('uhd', film, { uhd: 40 })).toBeCloseTo(7200 * 24 * 0.77 / 40);
+        expect([text.levelName('uhd'), text.levelName('best')]).toEqual(['4K', 'Best']);
+        expect(text.statusText({ level: 'uhd', status: 'working', reason: null, percent: 34 }, { status: 'done' }, null)).toBe('Upscaling, 34%');
+        expect(text.canUpscale({ setup: { needs: { quick: 0 } } })).toBe(false);
+        expect(text.canUpscale({ setup: { needs: { quick: 0, uhd: 0 } } })).toBe(true);
     });
 
     test('without a length it is that of a usual film or episode', () => {
