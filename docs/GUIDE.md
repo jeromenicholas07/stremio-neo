@@ -91,9 +91,9 @@ Under **Settings → Modern UI → Downloads** you can also let downloads finish
 
 ## AI Enhance
 
-An AI redraws a poor copy of a film on your PC, clean and in much finer detail. It takes hours, but it runs in the background and the result is a film you can play like any other. Windows only, with an NVIDIA RTX card with 8 GB or more.
+An AI redraws a poor copy of a film on your PC, clean and in much finer detail, or [makes a clean film 4K](#a-clean-film-in-4k). Redrawing takes hours, but it runs in the background and the result is a film you can play like any other. Windows only, with an NVIDIA RTX card with 8 GB or more.
 
-1. On a film's or episode's page, press the purple **AI Enhance** button at the bottom left. A card opens above the streams.
+1. On a film's or episode's page, press the purple **AI Enhance** button at the bottom left. A card opens above the streams, with **Redraw it** chosen for a cam and **Upscale to 4K** for a clean film. If Neo guessed wrong, choose the other one.
 2. The card shows the copy it will use, Auto-Pick's first choice. Press **Change** to use another one. If the film is already downloaded, that copy is used.
 3. Pick a quality and press **Start**. The time beside each one is for this film on your graphics card.
 4. It gets a line of its own at the top of the streams, with a bar and the time left. Its play button opens after a short while already (see below).
@@ -118,6 +118,15 @@ You can start more than one quality of the same film. Each has its own line and 
 - Enhanced films are up to 1920 wide and the player enlarges them to your screen. Having the AI draw them in 4K took about four times as long and looked hardly better.
 - Auto-Pick and **Play** use the best enhanced version you have. The film as it was downloaded stays as its own line.
 - The AIs are [RelayVSR](https://github.com/kopperx/RelayVSR) (Apache 2.0) for Quick and Standard, [VOVR](https://huggingface.co/VCLab-PolyU/VOVR) (MIT) with [DINOv2](https://github.com/facebookresearch/dinov2) (Apache 2.0) for Best and Ultra, and [Inworld Voice Isolator](https://huggingface.co/inworld/voice-isolator-v1.5) (Apache 2.0) for the sound.
+
+### A clean film in 4K
+
+For films that look good already, such as an old one that only came out in 1080p, choose **Upscale to 4K**. On a 4K screen its edges and fine detail get crisper than the player makes them. It stays true to the film, so don't expect a different picture. The sound isn't touched.
+
+- It takes far less time than redrawing. A quality that is being made steps aside for it, so you can start it before you watch, and goes on afterwards.
+- The first time, Neo downloads NVIDIA's upscaler (about 0.4 GB) and tries it for a few seconds. Then the card shows the time for your graphics card. The upscaler comes from NVIDIA and is used under [NVIDIA's license](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-software-license-agreement/).
+- The file is large: about 15 to 20 GB for a two-hour film, up to twice that for one with much grain.
+- If the list has a real 4K copy, the card says so. That one shows more than any upscaling. HDR copies are left as they are.
 
 ## Optional extras
 

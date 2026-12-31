@@ -12,10 +12,14 @@ were hard to tell apart, and it could only do a fraction of this.
   for this film*. The sound switch is on by default (the user's wish, 2026-12-30).
 - Every quality that was started is a line of its own, at the top of the streams and under its film in
   Downloads: a bar and the time left, pause, cancel; then play and delete. They are made one after the other.
+- The card asks what to do with the film (since 2026-12-31, the user's wish): **Redraw it**, for a cam or poor
+  copy, or **Upscale to 4K**, for a clean film. Neo guesses which from the names of the copies, and the person
+  can change it. 4K has no levels, leaves the sound as it is, says when the list has a real 4K copy, and
+  shows a time once this PC has tried it.
 - It can be watched before it is finished (since 2026-12-30, the user's wish): the play button is there from
   the start and says how long until the first 3 minutes are made. Caught up with the AI, the film waits
   for another minute of film, with the time that takes, and goes on by itself.
-- The first time a quality needs it, its AI is downloaded (base 3.5 GB, RelayVSR 10.2 GB, VOVR 6.4 GB),
+- The first time a quality needs it, its AI is downloaded (base 3.5 GB, RelayVSR 10.2 GB, VOVR 6.4 GB, NVIDIA's upscaler 0.4 GB),
   then tried out on this PC for the real times.
 - Closing Neo's window leaves it running by the clock; after a restart it goes on where it was.
 
@@ -29,6 +33,7 @@ were hard to tell apart, and it could only do a fraction of this.
 | fast colors | `downloads/ai/kernels/colors.py` | the slowest steps of `picture.py` as kernels for the card |
 | second AI | `downloads/ai/vovr/`, `detail.py` | VOVR (MIT), rewritten lean: makes up believable detail, in tiles of about 512 |
 | paces | `downloads/ai/redraw.py`, `carry.py` | Best: draws every 1st, 2nd or 4th frame by how fast things move; carries the detail to the rest |
+| 4K | `downloads/ai/upscale.py`, `Upscaled` in `worker.py`, `planUpscale` in `study.js` | a clean film made larger by NVIDIA's Video Super Resolution, and nothing else done to it |
 | sound | `downloads/ai/sound.py`, `voice/` | echo removal, voices apart from the rest (Inworld, Apache-2.0), hiss, even volume, tone, width |
 | conversion | `downloads/ai/convert.py` | VOVR's 6.4 GB of files into one of 3.2 GB, tensor by tensor, nothing in them can run |
 | jobs | `downloads/remaster.js` | queue, setup, resume, joining the pieces with the film's own sound and subtitles |
@@ -49,6 +54,18 @@ Cause: Windows' memory allowance (RAM + page file) ran out; memory on the card c
 7. The big model works on one frame in 35, so its 30 blocks can wait in a file and come to the card
    one at a time, read ahead (`model.py`, `Away`). Same picture, 4.5 GB less on the card and of the
    allowance, about 7 thousandths of a second more per frame. Used when memory is short.
+
+## 4K for clean films (level `uhd`)
+- Another thing than the four levels: no correction, no cut-off bars, no softening, no cuts looked for. The film is
+  read in its own size (pixels that aren't square are made so, interlaced pictures are woven) and made as large as
+  fits into 3840 x 2160, at most four times itself. Less than 1.4 times is refused: it is as good as 4K already.
+- Colors are taken from where they stand in the picture (`Colors(beside=True)`). The redrawing levels take them for a
+  quarter to half a pixel further on, which no filmed screen shows.
+- NVIDIA's files aren't Neo's to give away: the setup gets them from NVIDIA, once they are asked for, and leaves them
+  as they are, in `models/nvidia` with their license. That license forbids publishing how fast or good its software was
+  measured to be: no such figures in this repository, and the page shows only what it measured on the PC it runs on.
+- It takes a fraction of what the levels take and is meant for the same evening: a level that is being made steps aside
+  for it and goes on afterwards, unless somebody is watching that one.
 
 ## Comparing versions (`versions.js`, `useVersions.js`, `VersionsMenu`)
 - Only while an enhanced version was opened: one button with the version's name as its badge, and a menu like
