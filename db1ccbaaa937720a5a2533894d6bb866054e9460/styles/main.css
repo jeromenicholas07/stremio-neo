@@ -5296,6 +5296,42 @@ kbd {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.enhance-form-CRGNc .tasks-XjACf {
+  display: flex;
+  flex-direction: row;
+  gap: 0.6rem;
+}
+.enhance-form-CRGNc .task-F_Mqe {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: var(--border-radius);
+}
+.enhance-form-CRGNc .task-F_Mqe:hover,
+.enhance-form-CRGNc .task-F_Mqe:focus {
+  background-color: var(--overlay-color);
+}
+.enhance-form-CRGNc .task-F_Mqe.chosen-fVf1q {
+  border-color: var(--enhance-color-light);
+  background-color: var(--enhance-tint);
+}
+.enhance-form-CRGNc .hint-qO4bW {
+  margin-top: 0.4rem;
+  color: var(--enhance-color-light);
+}
+.enhance-form-CRGNc .facts-_rfXD {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.enhance-form-CRGNc .inside-TuqP0 {
+  display: inline;
+  text-decoration: underline;
+  color: inherit;
+}
 .enhance-form-CRGNc .options-xGpuM,
 .enhance-form-CRGNc .copies-yfRR0 {
   display: flex;
