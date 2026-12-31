@@ -344,7 +344,7 @@ class Remaster:
         torch = self.torch
         finished = Finished(self.job, *self.size)
         total = self.job["frames"]
-        say(at=finished.first, of=total, **({"eight": True} if getattr(self.level, "eight", False) else {}))
+        say(at=finished.first, of=total, **({"eight": self.level.eight} if hasattr(self.level, "eight") else {}))
         self.film = Film(self.job, finished.first)
         began, said, done = None, time.time(), 0
         try:

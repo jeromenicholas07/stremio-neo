@@ -800,8 +800,8 @@ class Remaster {
                 try { line = JSON.parse(text); } catch { return; }
                 if (line.finished || line.stopped) result = line;
                 if (line.fps > 0) told.fps = line.fps;
-                if (line.eight && !this.eight) {
-                    this.eight = true;
+                if (typeof line.eight === 'boolean' && line.eight !== this.eight) {
+                    this.eight = line.eight;
                     this.keepSpeeds();
                 }
                 onLine(line);
