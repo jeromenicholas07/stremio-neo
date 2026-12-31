@@ -254,6 +254,8 @@ describe('watching it through the engine', () => {
     let base;
     let ai;
 
+    const fromNowhere = (args) => args.some((arg, i) => /^-map(_metadata|_chapters)?$/.test(args[i - 1]) && parseInt(arg, 10) >= args.filter((other) => other === '-i').length);
+
     // The AI hands over a piece whenever the test says so.
     async function start({ sound = false, breaks = false } = {}) {
         ai = null;
@@ -276,7 +278,8 @@ describe('watching it through the engine', () => {
             remaster: {
                 dir: tools, tools: 'x', manifest: { version: 't', files: [{ kind: 'model', for: 'relay', name: 'wan.safetensors', size: 3 }] }, card: async () => ({ name: 'NVIDIA GeForce RTX 5070 Ti', memory: 16, driver: '621.47' }),
                 study: async () => { const { part, ...film } = ABOUT; return film; }, probe: async () => ({ width: 1920 }), // eslint-disable-line no-unused-vars
-                runToEnd: async (program, args) => { const target = args[args.length - 1]; if (breaks && target.endsWith('beside.mkv')) throw new RemasterError('join'); fs.writeFileSync(target, target.endsWith('beside.mkv') ? beside(300) : 'the finished film'); },
+                // Like ffmpeg, it fails when something is to come from an input that isn't there.
+                runToEnd: async (program, args) => { const target = args[args.length - 1]; if (breaks && target.endsWith('beside.mkv')) throw new RemasterError('join'); if (fromNowhere(args)) throw new RemasterError('join'); fs.writeFileSync(target, target.endsWith('beside.mkv') ? beside(300) : 'the finished film'); },
             },
         });
         engine.remaster.streamsOf = async () => [{ codec_type: 'audio', codec_name: 'aac' }];

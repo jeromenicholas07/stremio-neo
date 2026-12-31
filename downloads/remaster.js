@@ -445,7 +445,7 @@ class Remaster {
             if (any) {
                 await this.withSubtitles(tracks, (subtitles) => {
                     const rest = restOf(streams, cleaned, subtitles, 0);
-                    return ['-nostdin', '-y', '-loglevel', 'error', '-i', source, ...rest.inputs, ...rest.maps, '-map_metadata', '1', '-c', 'copy',
+                    return ['-nostdin', '-y', '-loglevel', 'error', '-i', source, ...rest.inputs, ...rest.maps, '-map_metadata', '0', '-c', 'copy',
                         ...rest.names, '-max_muxing_queue_size', '4096', '-f', 'matroska', path.join(work, 'beside.mkv')];
                 }, options);
             }
