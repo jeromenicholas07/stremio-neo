@@ -834,6 +834,34 @@ describe('a remaster', () => {
             expect(seen).toEqual(['best']);
         });
 
+        test('a drive that fills up meanwhile stops it, and what is there tells how much more it needs', async () => {
+            const engine = await makeEngine({ ...large, guard: (jobFile, job, onLine) => {
+                const { work } = JSON.parse(fs.readFileSync(jobFile, 'utf8'));
+                fs.writeFileSync(path.join(work, '00000.mkv'), Buffer.alloc(4000));
+                fs.writeFileSync(path.join(work, 'pieces.json'), JSON.stringify({ frames: [1200] }));
+                const running = untilStopped([])(jobFile, job, onLine);
+                onLine({ at: 1300, kept: 1200, of: 2400, fps: 20 });
+                return running;
+            } });
+            const job = engine.find(ID);
+            let free = 1000 * GB;
+            engine.freeSpace = async () => free;
+            free = 100 * GB;
+            const asked = engine.remaster.requireSpace.bind(engine.remaster);
+            const enough = (pieces, bytes) => { free = bytes; return asked({ item: job, remaster: job.remasters[0] }, { ...LARGE, seconds: 7200, frames: 2400 }, path.join(dir, 'ai', 'work', `${ID}-uhd`), pieces).then(() => true, ({ code }) => code); };
+            await engine.remaster.request(job, 'uhd');
+            await until(() => now(engine).percent > 50, 'half of it');
+            // Two hours, by rule of thumb, or by the half that is there: 4000 bytes.
+            expect([await enough([], 40 * GB), await enough([], 60 * GB)]).toEqual(['space', true]);
+            expect([await enough([1200], 6 * GB), await enough([1200], 7.1 * GB)]).toEqual(['space', true]);
+            free = 2 * GB;
+            engine.remaster.job.kept = 0;
+            await engine.remaster.watchSpace(engine.remaster.job, dir);
+            await until(() => now(engine).status === 'waiting', 'stopped');
+            expect(now(engine)).toMatchObject({ reason: 'space', percent: 54 });
+            expect(text.statusText(now(engine), { status: 'done' }, engine.state().remaster)).toBe('Waiting for space on the drive (54%)');
+        });
+
         test('how long it takes has nothing to do with the others', async () => {
             const engine = await makeEngine();
             expect(engine.state().remaster.speeds).toBe(null);

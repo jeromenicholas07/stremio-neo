@@ -50,7 +50,11 @@ const PASSING = ['hot', 'again', 'running', 'memory'];
 const PASSING_MS = 30 * 60 * 1000;
 // Bytes a second of the finished film, for looking whether it fits. Generous.
 const SIZE_PER_SECOND = { quick: 1300000, standard: 1300000, best: 1900000, ultra: 1900000 };
-SIZE_PER_SECOND[UPSCALE] = 6000000; // with much grain (upscale.py keeps it below that)
+SIZE_PER_SECOND[UPSCALE] = 4000000; // half as much again with much grain
+// From this much of a film on, its pieces tell better how large it gets.
+const TELLING = 0.05;
+// With less than this left on the drive it stops, until there is more.
+const LEAST_ROOM = 3 * policy.GB;
 // The picture that and the speeds are counted for.
 const FULL = 1920 * 1080;
 const fullOf = (level) => (level === UPSCALE ? 4 * FULL : FULL);
@@ -621,6 +625,7 @@ class Remaster {
     onFailure(job, error) {
         const { item, remaster } = job;
         const now = this.engine.now();
+        if (job.stopping === 'space') return this.set(remaster, 'waiting', 'space', now + RETRY_MS.space);
         // Paused by hand it stays so: anything else would start again at once.
         if (job.stopping) return this.set(remaster, job.stopping === 'paused' ? 'paused' : 'waiting', null);
         const code = error instanceof RemasterError || error instanceof StudyError ? error.code : 'failed';
@@ -645,9 +650,9 @@ class Remaster {
         const about = await this.prepare(job, source, work);
         job.about = about;
         remaster.total = about.frames;
-        await this.requireSpace(job, about, work);
-        if (remaster.sound) await this.cleanSound(job, about, work);
         const saved = await readJson(path.join(work, 'pieces.json'));
+        await this.requireSpace(job, about, work, saved ? saved.frames : []);
+        if (remaster.sound) await this.cleanSound(job, about, work);
         const finished = !saved && remaster.made !== null && await exists(path.join(item.root, remaster.file));
         remaster.done = finished ? about.frames : saved ? saved.frames.reduce((sum, count) => sum + count, 0) : 0;
         if (!finished && (!saved || !saved.whole)) {
@@ -662,6 +667,10 @@ class Remaster {
                 if (line.started) remaster.reason = null;
                 if (!Number.isInteger(line.at)) return;
                 if (line.kept > (this.filmOf(remaster) || { made: 0 }).made) this.follow(remaster);
+                if (line.kept > (job.kept || 0)) {
+                    job.kept = line.kept;
+                    this.watchSpace(job, work);
+                }
                 if (line.at > remaster.done) {
                     remaster.attempt = 0;
                     this.movedAt = this.engine.now();
@@ -736,15 +745,27 @@ class Remaster {
         return { ...about, ffmpeg: this.ffmpeg, weights, upscaler: this.setup.model('nvidia') };
     }
 
-    // The pieces and the finished film both have to fit for a while.
-    async requireSpace({ item, remaster }, about, work) {
-        const beside = Math.min(item.size || Infinity, BESIDE_PER_SECOND * about.seconds);
-        const size = SIZE_PER_SECOND[remaster.level] * about.seconds * about.width * about.height / fullOf(remaster.level) + (remaster.sound ? SOUND_PER_SECOND * about.seconds : 0) + beside;
+    // The pieces and the finished film both have to fit for a while. `pieces`:
+    // how many frames each has that is there already.
+    async requireSpace({ item, remaster }, about, work, pieces) {
+        const beside = Math.min(item.size || Infinity, BESIDE_PER_SECOND * about.seconds) + (remaster.sound ? SOUND_PER_SECOND * about.seconds : 0);
+        const done = Math.min(1, pieces.reduce((sum, count) => sum + count, 0) / about.frames);
+        const sizes = await Promise.all(pieces.map((_, index) => fsp.stat(path.join(work, pieceName(index))).then(({ size }) => size, () => 0)));
+        const film = remaster.made !== null ? remaster.size : done >= TELLING ? sizes.reduce((sum, size) => sum + size, 0) / done :
+            SIZE_PER_SECOND[remaster.level] * about.seconds * about.width * about.height / fullOf(remaster.level);
+        const still = remaster.made !== null ? 0 : film * (1 - done);
         const [here, there] = await Promise.all([this.engine.freeSpace(work), this.engine.freeSpace(item.root)]);
         const together = path.parse(work).root.toLowerCase() === path.parse(item.root).root.toLowerCase();
         const floor = 2 * policy.GB;
         // Beside the pieces lies a part of the AI while it works (model.py's Away).
-        if (here < size * (together ? 2 : 1) + 5 * policy.GB + floor || there < size + floor) throw new RemasterError('space');
+        if (here < still + beside + (together ? film + beside : 0) + 5 * policy.GB + floor || there < film + beside + floor) throw new RemasterError('space');
+    }
+
+    // How large a film gets is only known once it is made: a full drive would
+    // be one for all programs.
+    async watchSpace(job, work) {
+        const free = await this.engine.freeSpace(work).catch(() => Infinity);
+        if (free < LEAST_ROOM && this.job === job && !job.joining) this.stopJob('space');
     }
 
     /** Runs one job file to its end. `onLine` gets what the worker says on the way. */
@@ -790,7 +811,7 @@ class Remaster {
         if (!finished && made < about.frames * 0.9) throw new RemasterError('incomplete');
         // With its length written next to each piece: added up from the files
         // themselves, rounding would pull picture and sound apart.
-        const list = frames.map((count, index) => `file '${String(index).padStart(5, '0')}.mkv'\nduration ${(count / about.rate).toFixed(6)}`).join('\n');
+        const list = frames.map((count, index) => `file '${pieceName(index)}'\nduration ${(count / about.rate).toFixed(6)}`).join('\n');
         await fsp.writeFile(path.join(work, 'list.txt'), `ffconcat version 1.0\n${list}\n`);
         const file = this.fileOf(item, remaster);
         const target = path.join(item.root, file);
@@ -1003,6 +1024,9 @@ function restOf(streams, cleaned, subtitles, film) {
         names: cleaned ? ['-metadata:s:a:0', 'title=Cleaned up', ...(language ? ['-metadata:s:a:0', `language=${language}`] : []), '-disposition:a', '0', '-disposition:a:0', 'default'] : [],
     };
 }
+
+// As worker.py calls them.
+const pieceName = (index) => `${String(index).padStart(5, '0')}.mkv`;
 
 const exists = (file) => fsp.access(file).then(() => true, () => false);
 
