@@ -69,6 +69,10 @@ class Detail:
             module.eval().requires_grad_(False)
         for module in (self.encoder, self.decoder):
             module.to(memory_format=torch.channels_last)  # a fifth faster
+        for module in (self.encoder, self.decoder, self.eye):
+            for part in module.modules():  # else autocast turns them anew at every step
+                if isinstance(part, (torch.nn.Conv2d, torch.nn.Linear)):
+                    part.to(dtype=torch.bfloat16)
         self.dit.prepare()
         self.mean, self.std = (torch.tensor(v, device="cuda").view(1, 16, 1, 1, 1) for v in (MEAN, STD))
         self.tiles = {}

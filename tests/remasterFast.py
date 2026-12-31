@@ -1,6 +1,6 @@
-"""The faster way of Quick and Standard: the picture's slowest steps as kernels
-(downloads/ai/kernels/colors.py) against the same steps in picture.py, and the frames that
-are not drawn (downloads/ai/between.py). By hand, with Neo's own Python on a PC with an
+"""What makes the levels fast, against the plain way: the picture's slowest steps as kernels
+(downloads/ai/kernels/colors.py), the AIs' products in 8 bits (kernels/eight.py), and the
+frames that are not drawn (downloads/ai/between.py). By hand, with Neo's own Python on a PC with an
 NVIDIA card: python tests/remasterFast.py"""
 
 import os
@@ -14,7 +14,10 @@ import torch  # noqa: E402
 import torch.nn.functional as F  # noqa: E402
 
 import between  # noqa: E402
+import kernels  # noqa: E402
 import picture  # noqa: E402
+from relay.quant import quantize_linear  # noqa: E402
+from vovr import dit  # noqa: E402
 
 on_the_card = unittest.skipUnless(picture.kernels_here(), "needs an NVIDIA card, and Triton to work")
 
@@ -36,6 +39,102 @@ def both(step):
         return with_them, step()
     finally:
         picture.kernels_here = here
+
+
+@unittest.skipUnless(kernels.in_eight(), "needs an RTX 40 or 50, and Triton to work")
+class InEightBits(unittest.TestCase):
+    def off(self, plain, fast):
+        self.assertEqual(plain.shape, fast.shape)
+        return float((plain.float() - fast.float()).pow(2).mean().sqrt() / plain.float().pow(2).mean().sqrt())
+
+    @torch.no_grad()
+    def test_a_block_of_the_drawing_ai(self):
+        """A row of five latent frames: a chunk, one that sees it, and a last one of half the length."""
+        torch.manual_seed(3)
+        block = dit.Block().cuda().to(torch.bfloat16)
+        block.modulation.data.normal_(0, 0.3)
+        time, frame = torch.randn(1, 6, dit.DIM, device="cuda") * 0.3, 27 * 32
+        context = torch.randn(1, 1024, dit.DIM, device="cuda", dtype=torch.bfloat16)
+        swift, places, caches = dit.SwiftBlock(block, time), dit.Places("cuda"), ({}, {})
+        ready = kernels.in_eight().ready(context[0])
+        for first, frames in ((0, 2), (2, 2), (4, 2), (6, 1)):
+            x = torch.randn(1, frames * frame, dit.DIM, device="cuda")
+            where = places.of((frames, 27, 32), first)
+            with torch.autocast("cuda", dtype=torch.bfloat16):
+                plain = block(x, time, where, context, caches[0], frame)
+                fast = x[0].clone()
+                swift(fast, [part[0, :, 0] for part in where], ready, caches[1], frame)
+            with self.subTest(first=first):
+                # What it adds, by itself. On random numbers 8 bits alone are 5 % off: in a
+                # picture most of that cancels out. Anything done wrong is off by far more.
+                self.assertLess(self.off(plain[0] - x[0], fast - x[0]), 0.08)
+
+    @torch.no_grad()
+    def test_numbers_that_lie_crosswise_in_memory(self):
+        do = kernels.in_eight()
+        torch.manual_seed(6)
+        x = torch.randn(1536, 300, device="cuda").t()
+        self.assertFalse(x.is_contiguous())
+        for one, other in zip(do.ready(x), do.ready(x.contiguous())):
+            self.assertTrue(torch.equal(one, other))
+        # Changed in place, it can't be put in order first.
+        layer = do.Matrix.of(torch.nn.Linear(1536, 1536, device="cuda"))
+        y, s = do.ready(x)
+        with self.assertRaises(ValueError):
+            do.added(x, layer(y), s, layer, torch.ones(1536, device="cuda"))
+
+    @torch.no_grad()
+    def test_the_drawing_ai_as_a_whole(self):
+        """Its blocks as they are put together there: what comes in lies crosswise."""
+        before, dit.LAYERS = dit.LAYERS, 2
+        try:
+            torch.manual_seed(7)
+            plain = dit.Redrawer().cuda()
+            for block in plain.blocks:
+                block.modulation.data.normal_(0, 0.3)
+            fast = dit.Redrawer().cuda()
+            fast.load_state_dict(plain.state_dict())
+        finally:
+            dit.LAYERS = before
+        here = kernels.in_eight
+        fast.prepare()
+        kernels.in_eight = lambda: None
+        try:
+            plain.prepare()
+            caches, seen = (plain.new_cache(), fast.new_cache()), torch.randn(1, 1024, 768, device="cuda")
+            for first, frames in ((0, 2), (2, 2), (4, 1)):
+                x = torch.randn(1, 32, frames, 54, 64, device="cuda")
+                kernels.in_eight = lambda: None
+                one = plain(x, seen, caches[0], first)
+                kernels.in_eight = here
+                with self.subTest(first=first):
+                    self.assertLess(self.off(one, fast(x, seen, caches[1], first)), 0.06)
+        finally:
+            kernels.in_eight = here
+
+    @torch.no_grad()
+    def test_a_layer_of_the_big_ai(self):
+        torch.manual_seed(4)
+        layer = quantize_linear(torch.nn.Linear(3072, 14336, device="cuda", dtype=torch.bfloat16), device=torch.device("cuda"))
+        x = torch.randn(2, 500, 3072, device="cuda", dtype=torch.bfloat16)
+        fast, here = layer(x), kernels.in_eight
+        kernels.in_eight = lambda: None
+        try:
+            plain = layer(x)
+        finally:
+            kernels.in_eight = here
+        self.assertLess(self.off(plain, fast), 0.08)
+
+    def test_attention(self):
+        torch.manual_seed(5)
+        q, k, v = (torch.randn(1, n, 12, 128, device="cuda", dtype=torch.bfloat16) for n in (864, 2592, 2592))
+        fast, here = dit.attention(q, k, v), kernels.in_eight
+        kernels.in_eight = lambda: None
+        try:
+            plain = dit.attention(q, k, v)
+        finally:
+            kernels.in_eight = here
+        self.assertLess(self.off(plain, fast), 0.01)
 
 
 @on_the_card

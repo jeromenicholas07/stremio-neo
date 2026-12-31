@@ -4,6 +4,7 @@ libraries are not: they don't come with the Python that Neo installs. Without th
 fell back to a method that is slower and takes more of the card than a level may have.
 Here is what those programs need: Python.h, and the program library Python itself runs from."""
 
+import functools
 import os
 import subprocess
 import sys
@@ -15,6 +16,25 @@ def ready():
     from triton import knobs
 
     knobs.build.impl = build
+
+
+@functools.cache
+def in_eight():
+    """kernels/eight.py, or None: where Triton doesn't work, and on cards from before the
+    RTX 40, which have no products in 8 bits."""
+    try:
+        import torch
+
+        from relay import backends
+
+        ready()
+        if torch.cuda.get_device_capability() >= (8, 9) and backends.triton_available():
+            from kernels import eight
+
+            return eight
+    except Exception:
+        pass  # slower, but it goes
+    return None
 
 
 def build(name, source, folder, library_dirs, include_dirs, libraries):

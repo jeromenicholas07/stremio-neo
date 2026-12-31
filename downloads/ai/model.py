@@ -162,7 +162,7 @@ class Model:
         try:  # a fifth faster, where the compiler works
             for block in self.flash.backbone.blocks:
                 block.feed_forward.compile(dynamic=False)
-            for block in self.wan.blocks:
+            for block in self.wan.blocks if kernels.in_eight() is None else ():  # else it has kernels of its own
                 block.ffn.compile(dynamic=False)
             torch._dynamo.config.suppress_errors = True
         except Exception:

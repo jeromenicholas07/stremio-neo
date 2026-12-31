@@ -6,6 +6,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from vovr.dit import attention
+
 BLOCKS = 9
 SIDE = 448
 MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
@@ -18,8 +20,7 @@ class Attention(nn.Module):
         self.proj = nn.Linear(768, 768)
 
     def forward(self, x):
-        q, k, v = (part.transpose(1, 2) for part in self.qkv(x).unflatten(-1, (3, 12, 64)).unbind(2))
-        return self.proj(F.scaled_dot_product_attention(q, k, v).transpose(1, 2).flatten(2))
+        return self.proj(attention(*self.qkv(x).unflatten(-1, (3, 12, 64)).unbind(2)).flatten(2))
 
 
 class Scale(nn.Module):

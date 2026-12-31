@@ -24,6 +24,7 @@
 /resource:downloads/ai/kernels/Python.h,downloads.ai/kernels/Python.h
 /resource:downloads/ai/kernels/__init__.py,downloads.ai/kernels/__init__.py
 /resource:downloads/ai/kernels/colors.py,downloads.ai/kernels/colors.py
+/resource:downloads/ai/kernels/eight.py,downloads.ai/kernels/eight.py
 /resource:downloads/ai/model.py,downloads.ai/model.py
 /resource:downloads/ai/picture.py,downloads.ai/picture.py
 /resource:downloads/ai/redraw.py,downloads.ai/redraw.py
