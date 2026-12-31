@@ -2,10 +2,13 @@
 // on: until Neo has tried it. It goes by what a card can calculate (trillions of
 // steps a second, NVIDIA's own figures), which is how image AIs compare within a
 // tenth or so. The largest cards gain a little less than that. A laptop's card is
-// a smaller one of the same name, on less power.
+// a smaller one of the same name, and how fast depends on the power the laptop
+// gives it: about the middle of what NVIDIA states.
 
 const REFERENCE = 43.9; // RTX 5070 Ti
 const LARGE = 0.85;
+// With 8 GB the AI has to do it in a way that takes less memory (ai/guard.py).
+const LITTLE = { memory: 10, slower: 0.85 };
 
 const DESKTOP = {
     '2060 SUPER': 7.2, '2060': 6.5, '2070 SUPER': 9.1, '2070': 7.5, '2080 Ti': 13.4, '2080 SUPER': 11.2, '2080': 10.1,
@@ -14,7 +17,7 @@ const DESKTOP = {
     '5050': 13.2, '5060 Ti': 23.7, '5060': 19.2, '5070 Ti': 43.9, '5070': 30.9, '5080': 56.3, '5090': 104.8,
 };
 const LAPTOP = {
-    '3070 Ti': 17, '3070': 16, '3080 Ti': 23, '3080': 19,
+    '3070 Ti': 16, '3070': 16, '3080 Ti': 20, '3080': 19,
     '4060': 13, '4070': 17, '4080': 29, '4090': 34,
     '5050': 11, '5060': 14, '5070 Ti': 23, '5070': 18, '5080': 30, '5090': 36,
 };
@@ -31,7 +34,7 @@ function powerOf(card) {
     const steps = found ? (found.laptop ? LAPTOP : DESKTOP)[found.model] : undefined;
     if (!steps) return null;
     const times = steps / REFERENCE;
-    return times > 1 ? times ** LARGE : times;
+    return (times > 1 ? times ** LARGE : times) * (card.memory < LITTLE.memory ? LITTLE.slower : 1);
 }
 
 /** What to call it: "RTX 4070 Laptop". */

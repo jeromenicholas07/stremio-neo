@@ -1327,6 +1327,9 @@ describe('in words', () => {
         expect(on('RTX 4070 Ti SUPER')).toBeLessThan(on('RTX 4070 Ti'));
         expect(on('RTX 4090 Laptop GPU')).toBeGreaterThan(on('RTX 4090') * 1.9);
         expect(text.estimateSound(film, null, { name: 'NVIDIA GeForce RTX 3060' })).toBeGreaterThan(3 * text.estimateSound(film, null));
+        // The same card with less memory takes longer.
+        const memory = (gigabytes) => text.estimate('standard', film, null, { name: 'NVIDIA GeForce RTX 5060 Ti', memory: gigabytes });
+        expect(memory(8)).toBeGreaterThan(memory(16) * 1.1);
         // One nobody knows yet is taken for that one; what was measured counts for more.
         expect(on('RTX 7090')).toBeCloseTo(known);
         expect(on('RTX 4060', { standard: 30 })).toBeCloseTo(7200 * 24 * 0.77 / 30);
