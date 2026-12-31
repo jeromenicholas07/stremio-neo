@@ -43,7 +43,7 @@ const Facts = ({ takes, bytes }) => (
     <div className={styles['facts']}>
         <div className={styles['line']}>
             <span className={styles['option-name']}>Takes</span>
-            <span className={styles['time']}>{takes === null ? 'less than the film lasts' : aboutText(takes)}</span>
+            <span className={styles['time']}>{takes === null ? 'shown after a short try-out' : aboutText(takes)}</span>
         </div>
         <div className={styles['line']}>
             <span className={styles['option-name']}>File size</span>
@@ -177,7 +177,7 @@ const EnhanceForm = ({ type, seconds, engine, levels, task, onTask, copy, copies
         newerSound ? 'Neo cleans the sound better by now: voices and noise are even in volume.' : null,
         onlySound && existing.ready ? 'Only the sound is changed. That takes minutes, and the film can be played meanwhile.' : null,
         chosen === 'best' || chosen === 'ultra' ? 'What the copy barely shows, the AI has to guess: a small or blurry face can come out a little different.' : null,
-        larger && takes(chosen) === null ? 'Neo measures the exact time on your graphics card first.' :
+        larger && takes(chosen) === null ? null :
             `${larger ? 'The time is' : 'Times are'} ${engine.speeds !== null ? 'for your graphics card' : 'rough until Neo has tried your graphics card'}${seconds ? '' : `, for ${usual(type).name}`}.`,
     ].filter(Boolean);
     return (

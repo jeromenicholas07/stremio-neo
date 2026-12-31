@@ -3,10 +3,10 @@
 Edges and fine lines get sharper than plain enlarging leaves them, and it stays close to the
 film. For a film in 1080p its mode for good sources is used: what the others do against the
 traces of strong compression takes grain and skin along. A smaller one has more of those than
-grain, and its edges are steps: there the usual mode came closer to the real film.
+grain, and its edges are steps: that is what the usual mode is for.
 
-Pictures go in and come out with 10 bits a color. Its usual way keeps 8 and cuts off the
-rest: a night sky gets bands, and everything a touch darker.
+Pictures go in and come out with 10 bits a color. By default it keeps 8, which are too few
+for a night sky without bands.
 """
 
 import sys

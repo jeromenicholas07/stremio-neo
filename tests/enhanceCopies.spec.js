@@ -28,6 +28,8 @@ describe('what suits a film', () => {
         expect(taskOfFile('Film.1080p.BluRay.mkv', [], 'Film')).toBe(LARGER);
         // The kind of file, not where it was filmed.
         expect(taskOfFile('Film.1080p.HDTV.ts', [], 'Film')).toBe(LARGER);
+        expect(taskOf([copy('Film.1080p.HDTV.ts')], 'Film')).toBe(LARGER);
+        expect(taskOfFile('Film.2026.1080p.TS', [], 'Film')).toBe(REDRAW);
         expect(taskOfFile('Film.1080p.BluRay.mkv', [{ level: 'best' }], 'Film')).toBe(REDRAW);
         expect(taskOfFile('Film.2026.HDTS.x264.mkv', [{ level: 'uhd' }, { level: 'best' }], 'Film')).toBe(LARGER);
     });

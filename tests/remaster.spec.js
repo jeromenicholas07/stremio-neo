@@ -834,6 +834,29 @@ describe('a remaster', () => {
             expect(seen).toEqual(['best']);
         });
 
+        test('one that found no room when it was its turn doesn’t interrupt the other again and again', async () => {
+            const seen = [];
+            const engine = await makeEngine({ ...large, remaster: { ...large.remaster, study: async () => ABOUT }, guard: (jobFile, ...rest) => {
+                seen.push(levelOf(jobFile));
+                return levelOf(jobFile) === 'uhd' ? fails('memory', { short: { ram: 1 } })() : untilStopped([])(jobFile, ...rest);
+            } });
+            await engine.remaster.request(engine.find(ID), 'best');
+            await until(() => now(engine, 'best').percent === 25, 'a quarter');
+            await engine.remaster.request(engine.find(ID), 'uhd');
+            await until(() => seen.length === 3, 'goes on');
+            for (let i = 0; i < 3; i++) {
+                skew += 61000;
+                engine.tick();
+                await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            expect(seen).toEqual(['best', 'uhd', 'best']);
+            expect(now(engine, 'best').status).toBe('working');
+            // Its turn comes when that is done, or paused.
+            engine.remaster.guard = (jobFile, ...rest) => { seen.push(levelOf(jobFile)); return finishes(jobFile, ...rest); };
+            await engine.remaster.pause(engine.find(ID), 'best');
+            await until(() => now(engine, 'uhd').status === 'done', 'done after all');
+        });
+
         test('a drive that fills up meanwhile stops it, and what is there tells how much more it needs', async () => {
             const engine = await makeEngine({ ...large, guard: (jobFile, job, onLine) => {
                 const { work } = JSON.parse(fs.readFileSync(jobFile, 'utf8'));

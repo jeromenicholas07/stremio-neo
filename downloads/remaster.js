@@ -48,6 +48,9 @@ const AWAKE_MS = 10000; // after the last step: another film may follow
 // getting any further: a shortage of memory may last all night.
 const PASSING = ['hot', 'again', 'running', 'memory'];
 const PASSING_MS = 30 * 60 * 1000;
+// What one in 4K may have met when it was its turn: nothing steps aside for it a
+// second time, or it would again at every try, and lose its start each time.
+const MET = ['memory', 'space', 'hot', 'again'];
 // Bytes a second of the finished film, for looking whether it fits. Generous.
 const SIZE_PER_SECOND = { quick: 1300000, standard: 1300000, best: 1900000, ultra: 1900000 };
 SIZE_PER_SECOND[UPSCALE] = 5000000; // a little more still with much grain (worker.py's limit)
@@ -582,7 +585,7 @@ class Remaster {
     stepAside() {
         const { job } = this;
         if (this.stopped || !job || !job.remaster || job.stopping || job.joining || job.remaster.level === UPSCALE) return;
-        if (this.isWatched(job.item, job.remaster) || !this.next().some(({ remaster }) => remaster.level === UPSCALE)) return;
+        if (this.isWatched(job.item, job.remaster) || !this.next().some(({ remaster }) => remaster.level === UPSCALE && !MET.includes(remaster.reason))) return;
         this.stopJob('aside');
     }
 

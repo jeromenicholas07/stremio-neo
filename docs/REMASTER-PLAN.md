@@ -61,9 +61,9 @@ Cause: Windows' memory allowance (RAM + page file) ran out; memory on the card c
   fits into 3840 x 2160, at most four times itself. Less than 1.4 times is refused: it is as good as 4K already.
 - Colors are taken from where they stand in the picture (`Colors(beside=True)`). The redrawing levels take them for a
   quarter to half a pixel further on, which no filmed screen shows.
-- NVIDIA's code gets and gives 10 bits a color. The way its examples show keeps 8, which cut skies into bands and made
-  everything half a step darker. A film in 1080p is made larger in its mode for good sources, a smaller one in the usual
-  mode: each came closest to the real 4K film.
+- NVIDIA's code gets and gives 10 bits a color. By default it keeps 8, too few for a night sky without bands. A film in
+  1080p is made larger in its mode for good sources, a smaller one in the usual mode, which also cleans traces of
+  compression.
 - NVIDIA's files aren't Neo's to give away: the setup gets them from NVIDIA, once they are asked for, and leaves them
   as they are, in `models/nvidia` with their license. That license forbids publishing how fast or good its software was
   measured to be: no such figures in this repository, and the page shows only what it measured on the PC it runs on.

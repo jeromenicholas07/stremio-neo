@@ -43,8 +43,9 @@ function describeCopy(stream) {
 const REDRAW = 'redraw';
 const LARGER = 'larger';
 
-const textOf = (stream) => `${stream.name || ''} ${stream.description || stream.title || ''} ${((stream.behaviorHints || {}).filename || '').replace(/\.[a-z0-9]{2,4}$/i, '')}`;
-const isCam = (stream, title) => fromCinema(textOf(stream), title);
+const textOf = (stream) => [stream.name, stream.description || stream.title, (stream.behaviorHints || {}).filename].filter(Boolean).join('\n');
+// ".ts" at the end is a kind of file, ".TS" a recording from a cinema.
+const isCam = (stream, title) => fromCinema(textOf(stream).replace(/\.(?:m2)?ts$/gm, ''), title);
 const is4k = (stream) => detectQuality(stream).startsWith('4k');
 
 /** What suits a film that isn't here yet. Where most copies are from a cinema there is hardly a clean one, whatever the others are called. */
