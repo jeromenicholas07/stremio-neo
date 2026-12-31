@@ -267,7 +267,7 @@ describe('watching it through the engine', () => {
         fs.writeFileSync(path.join(tools, 'python', 'python.exe'), '');
         fs.writeFileSync(path.join(tools, 'installed.json'), '{"version":"t"}');
         fs.writeFileSync(path.join(tools, 'models', 'wan.safetensors'), 'abc');
-        fs.writeFileSync(path.join(tools, 'speeds.json'), JSON.stringify({ card: 'NVIDIA GeForce RTX 5070 Ti', made: 2, levels: { standard: 2 * 800 / 1080 } }));
+        fs.writeFileSync(path.join(tools, 'speeds.json'), JSON.stringify({ card: 'NVIDIA GeForce RTX 5070 Ti', made: 3, levels: { standard: 2 * 800 / 1080 } }));
         const item = {
             id, token: 'a'.repeat(48), kind: 'torrent', type: 'movie', metaId: 'tt1', videoId: 'tt1', name: 'Film', season: null, episode: null, year: '2012', auto: false, order: 1, status: 'done', size: 12, received: 12,
             addedAt: 1, doneAt: 2, root: films, file: 'Film.mkv', sourceName: 'Film.mkv', addon: { id: 'x', name: 'x' }, tried: [], subtitles: [], stream: { name: 'x', filename: 'Film.mkv', infoHash: 'b'.repeat(40), fileIdx: 0, sources: [] },
