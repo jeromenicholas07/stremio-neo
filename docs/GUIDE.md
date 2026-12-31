@@ -125,7 +125,7 @@ For films that look good already, such as an old one that only came out in 1080p
 
 - It takes far less time than redrawing. A quality that is being made steps aside for it, so you can start it before you watch, and goes on afterwards.
 - The first time, Neo downloads NVIDIA's upscaler (about 0.4 GB) and tries it for a few seconds. Then the card shows the time for your graphics card. The upscaler comes from NVIDIA and is used under [NVIDIA's license](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-software-license-agreement/).
-- The file is large: about 15 to 20 GB for a two-hour film, up to twice that for one with much grain.
+- The file is large: about 20 GB for a two-hour film, up to twice that for one with much grain.
 - If the list has a real 4K copy, the card says so. That one shows more than any upscaling. HDR copies are left as they are.
 
 ## Optional extras

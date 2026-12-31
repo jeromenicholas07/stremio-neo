@@ -166,7 +166,7 @@ class Finished:
                     return
                 if piece is None:
                     piece = Piece(self.job, len(self.pieces), sum(self.pieces), *self.size)
-                piece.write(entry[0].numpy().tobytes())
+                piece.write(memoryview(entry[0].numpy()).cast("B"))  # a copy would hold everything else up
                 self.at += 1
         except Exception as error:
             self.failed = error
@@ -392,7 +392,7 @@ class Upscaled(Remaster):
         card_limit()
         self.colors = picture.Colors(job.get("matrix", "bt709"), "cuda", beside=True)
         self.size = (job["height"], job["width"])
-        self.larger = Upscaler(job["upscaler"], *self.size)
+        self.larger = Upscaler(job["upscaler"], *self.size, times=job["width"] / job["from"]["width"])
         self.level = self
         self.film = None
 

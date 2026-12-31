@@ -26,7 +26,7 @@ const usual = (type) => USUAL[type] || USUAL.movie;
 // Films are mostly wide, so there is less picture to do than in a show.
 const SHARE = { movie: 0.77, series: 1 };
 // Bytes a second of a film in 4K, for a full picture.
-const LARGE_BYTES = 3200000;
+const LARGE_BYTES = 4000000;
 
 /** "2h 7min", "127 min" or "2:07:00" in seconds; null when it says nothing. */
 function secondsOf(runtime) {

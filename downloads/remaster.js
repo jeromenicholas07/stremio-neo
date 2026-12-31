@@ -50,7 +50,7 @@ const PASSING = ['hot', 'again', 'running', 'memory'];
 const PASSING_MS = 30 * 60 * 1000;
 // Bytes a second of the finished film, for looking whether it fits. Generous.
 const SIZE_PER_SECOND = { quick: 1300000, standard: 1300000, best: 1900000, ultra: 1900000 };
-SIZE_PER_SECOND[UPSCALE] = 4000000; // half as much again with much grain
+SIZE_PER_SECOND[UPSCALE] = 5000000; // a little more still with much grain (worker.py's limit)
 // From this much of a film on, its pieces tell better how large it gets.
 const TELLING = 0.05;
 // With less than this left on the drive it stops, until there is more.
