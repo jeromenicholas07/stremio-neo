@@ -8,7 +8,7 @@ const classnames = require('classnames');
 const { default: Button } = require('stremio/components/Button');
 const { default: Toggle } = require('stremio/components/Toggle');
 const { formatBytes } = require('stremio/services/downloads/format');
-const { LEVELS, DEFAULT_LEVEL, UPSCALE, levelName, mustRestart, canUpscale, usual, estimate, estimateSound, upscaledBytes, aboutText, unfitText, hasWork } = require('stremio/services/remaster/text');
+const { LEVELS, DEFAULT_LEVEL, UPSCALE, levelName, mustRestart, canUpscale, usual, estimate, estimateSound, basisText, upscaledBytes, aboutText, unfitText, hasWork } = require('stremio/services/remaster/text');
 const { describeCopy, is4k, REDRAW, LARGER } = require('stremio/services/remaster/copies');
 const styles = require('./styles');
 
@@ -171,14 +171,14 @@ const EnhanceForm = ({ type, seconds, engine, levels, task, onTask, copy, copies
         copy !== null && !copy.here ? `the film${copy.size ? ` (${formatBytes(copy.size)})` : ''}` : null,
         needed > 0 ? `${larger ? 'NVIDIA’s upscaler' : 'the AI for this quality'} (${formatBytes(needed)}, once)` : null,
     ].filter(Boolean);
-    const takes = (id) => estimate(id, { seconds, type }, engine.speeds);
+    const takes = (id) => estimate(id, { seconds, type }, engine.speeds, engine.card);
     const notes = [
         first.length > 0 ? `Neo downloads ${first.join(' and ')} first.` : null,
         newerSound ? 'Neo cleans the sound better by now: voices and noise are even in volume.' : null,
         onlySound && existing.ready ? 'Only the sound is changed. That takes minutes, and the film can be played meanwhile.' : null,
         chosen === 'best' || chosen === 'ultra' ? 'What the copy barely shows, the AI has to guess: a small or blurry face can come out a little different.' : null,
         larger && takes(chosen) === null ? null :
-            `${larger ? 'The time is' : 'Times are'} ${engine.speeds !== null ? 'for your graphics card' : 'rough until Neo has tried your graphics card'}${seconds ? '' : `, for ${usual(type).name}`}.`,
+            `${larger ? 'The time is' : 'Times are'} ${basisText(engine.speeds, engine.card)}${seconds ? '' : `, for ${usual(type).name}`}.`,
     ].filter(Boolean);
     return (
         <div className={styles['enhance-form']}>
@@ -224,7 +224,7 @@ const EnhanceForm = ({ type, seconds, engine, levels, task, onTask, copy, copies
                             <span className={styles['words']}>
                                 <span className={styles['line']}>
                                     <span className={styles['option-name']}>Clean up the sound</span>
-                                    <span className={styles['time']}>{`+ ${time(estimateSound({ seconds, type }, engine.speeds))}`}</span>
+                                    <span className={styles['time']}>{`+ ${time(estimateSound({ seconds, type }, engine.speeds, engine.card))}`}</span>
                                 </span>
                                 <span className={styles['small']}>Less echo and audience, clearer voices, even volume. The original stays as a second track.</span>
                             </span>

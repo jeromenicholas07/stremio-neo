@@ -3,6 +3,7 @@
 // remaster (downloads/remaster.js).
 
 const { formatBytes, formatTimeLeft, percentOf } = require('../downloads/format');
+const { powerOf, shortName } = require('./cards');
 
 const LEVELS = [
     { id: 'quick', name: 'Quick', gives: 'Clean and steady, less fine detail' },
@@ -44,17 +45,24 @@ function secondsOf(runtime) {
  * @param {string} level
  * @param {{ seconds: number | null, type: string }} film
  * @param {object | null} speeds - of this PC, from the engine
+ * @param {object | null} [card] - its graphics card: what it is likely to do until it was tried
  */
-function estimate(level, { seconds, type }, speeds) {
-    const speed = (speeds && speeds[level]) || REFERENCE[level];
+function estimate(level, { seconds, type }, speeds, card = null) {
+    const speed = (speeds && speeds[level]) || REFERENCE[level] * (powerOf(card) || 1);
     if (!speed) return null;
     return (seconds || usual(type).seconds) * RATE * (SHARE[type] || 1) / speed;
 }
 
 /** How long cleaning the sound takes on top, in seconds. */
-function estimateSound({ seconds, type }, speeds) {
-    const speed = speeds && speeds.standard ? speeds.standard / REFERENCE.standard : 1;
+function estimateSound({ seconds, type }, speeds, card = null) {
+    const speed = speeds && speeds.standard ? speeds.standard / REFERENCE.standard : powerOf(card) || 1;
     return (seconds || usual(type).seconds) / SOUND / speed;
+}
+
+/** What the times are based on, in words. */
+function basisText(speeds, card) {
+    if (speeds !== null) return 'for your graphics card';
+    return powerOf(card) !== null ? `estimated for your ${shortName(card)} until Neo has tried it` : 'rough until Neo has tried your graphics card';
 }
 
 /** About how large a film in 4K gets. */
@@ -202,4 +210,4 @@ const progressOf = ({ status, reason, percent, soundPercent, needsAi }, item, en
 const hasWork = ({ status, ready, percent }) => status !== 'done' && !ready && percent > 0;
 const isActive = ({ status }) => ['waiting', 'working'].includes(status);
 
-module.exports = { LEVELS, DEFAULT_LEVEL, UPSCALE, upscaledBytes, canUpscale, levelName, levelsOf, mustRestart, secondsOf, usual, progressOf, isPlayable, playText, asideText, hasWork, estimate, estimateSound, aboutText, unfitText, setupText, setupFailed, statusText, isActive };
+module.exports = { LEVELS, DEFAULT_LEVEL, UPSCALE, upscaledBytes, canUpscale, levelName, levelsOf, mustRestart, secondsOf, usual, progressOf, isPlayable, playText, asideText, hasWork, estimate, estimateSound, basisText, aboutText, unfitText, setupText, setupFailed, statusText, isActive };

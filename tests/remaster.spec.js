@@ -1315,6 +1315,26 @@ describe('in words', () => {
         expect(text.aboutText(text.estimateSound(film, null))).toBe('about 8 min');
     });
 
+    test('until this PC was tried, its graphics card says about how long it takes', () => {
+        const film = { seconds: 7200, type: 'movie' };
+        const on = (name, speeds = null) => text.estimate('standard', film, speeds, { name: `NVIDIA GeForce ${name}` });
+        const known = text.estimate('standard', film, null);
+        expect(on('RTX 5070 Ti')).toBeCloseTo(known);
+        expect(on('RTX 4060') / known).toBeCloseTo(2.9, 1);
+        expect(on('RTX 4090')).toBeLessThan(known * 0.65);
+        expect(on('RTX 5090')).toBeLessThan(on('RTX 4090'));
+        // Its name is all of it: a Ti is another card, and one in a laptop, too.
+        expect(on('RTX 4070 Ti SUPER')).toBeLessThan(on('RTX 4070 Ti'));
+        expect(on('RTX 4090 Laptop GPU')).toBeGreaterThan(on('RTX 4090') * 1.9);
+        expect(text.estimateSound(film, null, { name: 'NVIDIA GeForce RTX 3060' })).toBeGreaterThan(3 * text.estimateSound(film, null));
+        // One nobody knows yet is taken for that one; what was measured counts for more.
+        expect(on('RTX 7090')).toBeCloseTo(known);
+        expect(on('RTX 4060', { standard: 30 })).toBeCloseTo(7200 * 24 * 0.77 / 30);
+        expect(text.basisText(null, { name: 'NVIDIA GeForce RTX 4070 Laptop GPU' })).toBe('estimated for your RTX 4070 Laptop until Neo has tried it');
+        expect(text.basisText(null, { name: 'NVIDIA GeForce RTX 7090' })).toBe('rough until Neo has tried your graphics card');
+        expect(text.basisText({ standard: 30 }, CARD)).toBe('for your graphics card');
+    });
+
     test('4K has a time once this PC has tried it, and a name of its own', () => {
         const film = { seconds: 7200, type: 'movie' };
         expect(text.estimate('uhd', film, null)).toBe(null);
