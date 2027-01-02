@@ -256,6 +256,21 @@ function fuseCredits(evidence) {
         };
     }
 
+    // Shared sound no longer than logos run is most likely their jingle, and
+    // the credits come before it: a database entry for this very cut that
+    // starts earlier is right then (Common Side Effects, when its picture
+    // could not be read). Not the season's credits theme once confirmed.
+    const beforeLogos = chain && chain.end - chain.start <= LOGO_SECONDS
+        && !chain.matches.some((match) => (match.weight || 1) >= 2)
+        && !(evidence.creditsPicture && evidence.creditsPicture.roll)
+        ? databases.find((entry) => entry.sameCut === true && entry.votes >= 3
+            && entry.start < chain.start - START_TOLERANCE && entry.start >= duration - CREDITS_REACH)
+        : null;
+    if (beforeLogos) {
+        const edges = snapToMarks(beforeLogos, marks);
+        return { type, start: edges.start, end: edges.end, confidence: 'medium', sources: [beforeLogos.source] };
+    }
+
     if (chain) {
         const support = chain.matches
             .filter((match) => Math.abs(match.start - chain.start) <= START_TOLERANCE)

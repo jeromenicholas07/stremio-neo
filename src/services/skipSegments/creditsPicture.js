@@ -25,6 +25,12 @@ const SINGLE_READ_SECONDS = 240;
 const DARK_RUN_SHARE = 0.6;
 // A run over footage must last this long: a page of text in a scene does not.
 const MIN_RUN_SECONDS = 20;
+// Credits on black that run out the file are sure sooner: Common Side Effects
+// shows 18 s of cards, then its logos. At least this share of their text is on
+// black (6 to 8 of 9 frames there, a page full of names is not); a poster in a
+// dim alley (V for Vendetta) is dark for as long, with none of it on black.
+const MIN_BLACK_RUN_SECONDS = 12;
+const BLACK_RUN_SHARE = 0.5;
 // Over footage a card shows for a few seconds, then the scene alone for one
 // or two: at least this share of a run is credits or black.
 const RUN_SHARE = 0.55;
@@ -137,7 +143,8 @@ function darkShareIn(window, run) {
  * scene does not); a roll on black may stop before it (a scene after the
  * credits). Lone lines of text count too, in a run that reaches the end
  * (credits one line at a time at the bottom of the picture), when no run
- * of columns of text does.
+ * of columns of text does. Last, credits on black too short for all that,
+ * with nothing but logos after them.
  */
 function pickRun(window, atEnd) {
     const options = { start: window.from, fps: window.fps, minSeconds: MIN_RUN_SECONDS, share: RUN_SHARE, atEnd };
@@ -156,6 +163,8 @@ function pickRun(window, atEnd) {
     ].filter(Boolean).sort((a, b) => a.start - b.start);
     if (out.length > 0) return out[0];
     if (strong && (strong.runsOut === null || darkShareIn(window, strong) >= DARK_RUN_SHARE)) return { ...strong, weak: false };
+    const short = atEnd ? findTextRun(window.verdicts, { ...options, minSeconds: MIN_BLACK_RUN_SECONDS }) : null;
+    if (short && short.runsOut === true && darkShareIn(window, short) >= BLACK_RUN_SHARE) return { ...short, weak: false };
     return null;
 }
 

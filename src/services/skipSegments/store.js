@@ -90,14 +90,19 @@ async function addCreditsLength(metaId, season, sample) {
 // are looked at again where that can change them: an end only seen, no
 // credits (lost past the end of a shorter file), or an end so close to the
 // file's own that it may be a preview's (creditsCurrent).
-const CREDITS_SEARCH = 5;
+// 6: short credits on black are seen too (Common Side Effects, 18 s). Results
+// whose credits were not seen in the picture are looked at again, unless
+// they were certain.
+const CREDITS_SEARCH = 6;
 // Closing logos after a preview, or after a real scene, take up to this long.
 const AFTER_SCENE_SECONDS = 20;
 function creditsCurrent(result) {
     if (result.credits === CREDITS_SEARCH) return true;
-    if (result.credits !== 3 && result.credits !== 4) return false;
+    if (![3, 4, 5].includes(result.credits)) return false;
     const credits = result.segments.find((segment) => segment.type === 'credits');
-    if (!credits || credits.story === 'seen') return false;
+    if (!credits || (credits.confidence !== 'high' && !credits.sources.includes('picture'))) return false;
+    if (result.credits === 5) return true;
+    if (credits.story === 'seen') return false;
     return credits.story !== 'heard' || credits.end - credits.start >= AFTER_SCENE_SECONDS;
 }
 // The intro search likewise: before 2, two episodes with a cut-down title
@@ -133,12 +138,13 @@ const setSeasonMisses = (metaId, season, count) => set(`miss${ALGORITHM}|${metaI
 // How many episodes of a season the picture showed no credits for, since
 // the text detector (`tmiss`; the dark-frame test's old `pmiss` counts are
 // dropped, they counted credits over footage the detector now sees). After
-// a few, frames are not read for it for a while.
+// a few, frames are not read for it for a while. Misses of an older search
+// do not count: it may have missed what this one sees.
 async function getPictureMisses(metaId, season) {
     const misses = await get(`tmiss${ALGORITHM}|${metaId}|${season}`);
-    return misses && Date.now() - misses.at < SEASON_MISS_MAX_AGE_MS ? misses.count : 0;
+    return misses && misses.credits === CREDITS_SEARCH && Date.now() - misses.at < SEASON_MISS_MAX_AGE_MS ? misses.count : 0;
 }
-const setPictureMisses = (metaId, season, count) => set(`tmiss${ALGORITHM}|${metaId}|${season}`, { count, at: Date.now() });
+const setPictureMisses = (metaId, season, count) => set(`tmiss${ALGORITHM}|${metaId}|${season}`, { count, credits: CREDITS_SEARCH, at: Date.now() });
 
 // ── Clean-up ────────────────────────────────────────────────────────────────
 

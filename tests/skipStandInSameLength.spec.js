@@ -58,7 +58,7 @@ describe('stored results and the same-length rule', () => {
 
     it('stamps new results with the current search', async () => {
         await store.setResult('tt1:1:1', 'f', { segments: [credits('heard')], complete: true });
-        expect(mockMemory.get('res3|tt1:1:1|f').credits).toBe(5);
+        expect(mockMemory.get('res3|tt1:1:1|f').credits).toBe(6);
     });
 
     // Before search 5 a preview of the next episode was waited for as a scene
@@ -81,7 +81,7 @@ describe('stored results and the same-length rule', () => {
         expect(await redone([intro, credits('heard')])).toBe(false);
         expect(await redone([{ type: 'credits', start: 2480, end: 2490, confidence: 'high', sources: ['chapter'] }])).toBe(false);
         // Found by the current search: nothing there, or a scene after the credits.
-        expect(await redone([intro], 5)).toBe(false);
-        expect(await redone([{ ...credits('heard'), start: 1327.6, end: 1334.7 }], 5)).toBe(false);
+        expect(await redone([intro], 6)).toBe(false);
+        expect(await redone([{ ...credits('heard'), start: 1327.6, end: 1334.7 }], 6)).toBe(false);
     });
 });
